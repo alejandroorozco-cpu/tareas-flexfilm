@@ -10,6 +10,7 @@ import {
   PackageSearch,
   ShoppingCart,
   Calendar,
+  FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -31,6 +32,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
+    { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
   ],
   supervisor: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
@@ -42,6 +44,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
+    { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
   ],
   operador: [
     { to: "/operador", label: "Dashboard", icon: LayoutDashboard },
@@ -72,11 +75,11 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
         )}
       >
         <div className="h-16 flex items-center gap-3 px-5 border-b border-slate-800">
-          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shrink-0 overflow-hidden">
+          <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center shrink-0 overflow-hidden p-1">
             <img
               src="/logo-flex.png"
-              alt="Flex Film"
-              className="w-7 h-7 object-contain"
+              alt="Flex Americas"
+              className="w-full h-full object-contain"
             />
           </div>
           <div className="leading-tight">
@@ -147,4 +150,3 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
     </>
   );
 }
-

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>upload_xhboka4e2du4o3judb2zxgmigt.pdf</title>
+<style>
+/* pdf2html base stylesheet — fixed-layout, faithful page reproduction. */
+html, body { margin: 0; padding: 0; }
+body { background: #e8e8e8; }
+
+/* One page = a positioning context sized to the PDF page box (CSS px). isolation:isolate makes it a
+   stacking context so each page's per-element paint-order z-indexes stay self-contained (and the fixed
+   sidebars keep sitting above every page's content, form fields included). */
+.page {
+	position: relative;
+	isolation: isolate;
+	margin: 8px auto;
+	background: #fff;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+	overflow: hidden;
+}
+
+/* The text-suppressed background raster (vectors + images), behind the text. */
+.bg {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 0;
+	user-select: none;
+	-webkit-user-select: none;
+	pointer-events: none;
+}
+
+/* Type3-only transparent overlay (Type3Mode.IMAGE): Type3 glyph shapes above the background, below text. */
+.t3o {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 0;
+	user-select: none;
+	-webkit-user-select: none;
+	pointer-events: none;
+	image-orientation: none;
+}
+
+/* A positioned text run. transform + font-size carry position/rotation/scale; the pooled style class
+   carries font-family/size/color. Runs are emitted in logical reading order (tagged PDFs) but carry an
+   inline z-index equal to their paint sequence, so visual stacking is unaffected by the DOM order. */
+.t {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	white-space: pre;
+	line-height: 1;
+	transform-origin: 0 0;
+	display: inline-block;
+}
+
+/* An extracted image. Each element carries an inline z-index equal to its paint sequence (this class value
+   is only a fallback), so images stack correctly over/under text and vectors no matter the DOM order. */
+.im {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	transform-origin: 0 0;
+	display: block;
+	/* PDF placement ignores EXIF Orientation; browsers honour it by default. Pass-through JPEGs may carry
+	   an Orientation tag, so pin it off to match the PDF (no-op for re-encoded images, which have no EXIF). */
+	image-orientation: none;
+}
+
+/* An extracted vector layer (SVG). Carries an inline z-index equal to its group's paint sequence (this
+   class value is only a fallback), so it layers correctly against text and images regardless of DOM order. */
+.vec {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	overflow: visible;
+	pointer-events: none;
+}
+
+/* Zero-size internal-link target anchor at a destination's exact Y; scroll lands here, not the page top. */
+.dst {
+	position: absolute;
+	left: 0;
+	width: 0;
+	height: 0;
+	scroll-margin-top: 8px;
+}
+
+/* Zero-size holder for <clipPath> defs referenced by clipped vector paths; takes no layout space. */
+.cdefs {
+	position: absolute;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+}
+
+/* A detected ruled table (opt-in): a real, copyable/accessible <table> sized to the grid, laid over the
+   visual layer. Cells are transparent and border-less so the ruling lines and fills underneath show. */
+.tbl {
+	position: absolute;
+	z-index: 1000000000; /* above the paint-order content band (runs/images/vectors carry z-index = paint seq) */
+	border-collapse: collapse;
+	table-layout: fixed;
+	margin: 0;
+	color: #000;
+	line-height: 1.1;
+}
+.tbl td {
+	border: 0;
+	padding: 1px 2px;
+	overflow: hidden;
+	vertical-align: middle;
+	text-align: left;
+	white-space: normal;
+	word-break: break-word;
+}
+
+/* Interactive link boxes and form controls, above the text/image/table layer (which uses a paint-order
+   z-index band). Kept below the fixed sidebars (z-index:10 in the root context; each .page isolates its
+   own high z-indexes). */
+.lnk {
+	position: absolute;
+	z-index: 2000000000;
+	display: block;
+}
+
+.fld {
+	position: absolute;
+	z-index: 2000000000;
+	box-sizing: border-box;
+	font-size: 12px;
+	margin: 0;
+}
+
+/* Collapsible navigation sidebars (opt-in): outline (bookmarks) on the left, thumbnails on the right.
+   Both are fixed, scroll independently, sit above the pages and are hidden when printing. */
+.toc, .thumbs {
+	position: fixed;
+	top: 0;
+	bottom: 0;
+	z-index: 10;
+	background: rgba(250, 250, 250, .97);
+	box-shadow: 0 0 6px rgba(0, 0, 0, .25);
+	overflow: auto;
+	font-family: sans-serif;
+	font-size: 13px;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.toc {
+	left: 0;
+	width: 250px;
+}
+.thumbs {
+	right: 0;
+	width: 172px;
+}
+.toc summary, .thumbs summary {
+	cursor: pointer;
+	padding: 8px 10px;
+	font-weight: bold;
+	position: sticky;
+	top: 0;
+	background: inherit;
+	border-bottom: 1px solid #ddd;
+}
+.toc ul {
+	list-style: none;
+	margin: 0;
+	padding-left: 12px;
+}
+.toc li {
+	margin: 1px 0;
+}
+.toc a, .toc span {
+	display: block;
+	padding: 2px 6px;
+	text-decoration: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.toc a {
+	color: #06c;
+}
+.toc a:hover {
+	text-decoration: underline;
+	background: #eef4ff;
+}
+.toc span {
+	color: #333;
+}
+.thumbs ol {
+	list-style: none;
+	margin: 0;
+	padding: 8px;
+}
+.thumbs li {
+	margin: 0 0 10px;
+	text-align: center;
+}
+.thumbs a {
+	text-decoration: none;
+	color: #666;
+	font-size: 11px;
+}
+.thumbs img {
+	display: block;
+	width: 140px;
+	height: auto;
+	margin: 0 auto 2px;
+	border: 1px solid #bbb;
+	background: #fff;
+}
+.thumbs a:hover img {
+	border-color: #06c;
+	box-shadow: 0 0 0 2px #cfe0ff;
+}
+
+/* Print / PDF round-trip: one source page per printed page, no chrome margins or shadow.
+   The exact paper size is pinned by a generated @page rule when all pages share one size. */
+@media print {
+	body { background: #fff; }
+	.toc, .thumbs { display: none; }
+	.page { margin: 0; box-shadow: none; break-after: page; }
+	.page:last-child { break-after: auto; }
+}
+.c0{font-family:"f0", sans-serif;font-size:14.67px;color:#000000}
+.c1{font-family:"f1", sans-serif;font-size:11.33px;color:#1f4e79}
+.c2{font-family:"f0", sans-serif;font-size:11.33px;color:#000000}
+.c3{font-family:"f1", sans-serif;font-size:11.33px;color:#000000}
+.c4{font-family:"f2", monospace;font-size:11.33px;color:#188038}
+.c5{font-family:"f1", sans-serif;font-size:11.33px;color:#ffffff}
+.c6{font-family:"f0", sans-serif;font-size:10.67px;color:#000000}
+.c7{font-family:"f0", sans-serif;font-size:8px;color:#000000}
+.c8{font-family:"f3", sans-serif;font-size:11.33px;color:#000000}
+.c9{font-family:"f0", sans-serif;font-size:11.33px;color:#bdd7ee}
+@page{size:816px 1056px;margin:0}
+</style>
+</head>
+<body>
+<style>
+@font-face{font-family:"f0";src:url("/templates/fonts/f0.woff") format("woff");}
+@font-face{font-family:"f1";src:url("/templates/fonts/f1.woff") format("woff");}
+@font-face{font-family:"f2";src:url("/templates/fonts/f2.woff") format("woff");}
+@font-face{font-family:"f3";src:url("/templates/fonts/f3.woff") format("woff");}
+#p0{width:816px;height:1056px}
+</style>
+<div class="page" id="p0">
+<svg class="vec" style="z-index:2;left:70px;top:51px;overflow:hidden" width="680" height="700.92" viewBox="70 51 680 700.92"><path d="M72 125.1H216V149.1H72Z" fill="#d6e4f0"/><path d="M408 125.1H552V149.1H408Z" fill="#d6e4f0"/><path d="M72 149.1H216V173.1H72Z" fill="#d6e4f0"/><path d="M408 149.1H552V173.1H408Z" fill="#d6e4f0"/><path d="M72 173.1H216V212.1H72Z" fill="#d6e4f0"/><path d="M408 173.1H552V212.1H408Z" fill="#d6e4f0"/><path d="M72 230.2H216V254.2H72Z" fill="#d6e4f0"/><path d="M312 230.2H456V254.2H312Z" fill="#d6e4f0"/><path d="M552 230.2H648V254.2H552Z" fill="#d6e4f0"/><path d="M72 254.2H216V295.2H72Z" fill="#d6e4f0"/><path d="M312 254.2H456V295.2H312Z" fill="#d6e4f0"/><path d="M72 313.2H240V339.2H72Z" fill="#d6e4f0"/><path d="M72 339.2H240V363.2H72Z" fill="#d6e4f0"/><path d="M72 363.2H240V400.2H72Z" fill="#d6e4f0"/><path d="M72 418.2H296V442.2H72Z" fill="#1f4e79"/><path d="M296 418.2H408V442.2H296Z" fill="#1f4e79"/><path d="M408 418.2H520V442.2H408Z" fill="#1f4e79"/><path d="M520 418.2H632V442.2H520Z" fill="#1f4e79"/><path d="M632 418.2H744V442.2H632Z" fill="#1f4e79"/><path d="M71 484.3H297V508.3H71Z" fill="#1f4e79"/><path d="M297 484.3H523V508.3H297Z" fill="#1f4e79"/><path d="M523 484.3H749V508.3H523Z" fill="#1f4e79"/><path d="M72 700.9H744V750.9H72Z" fill="#fff2cc"/><path d="M72 52H192V107H72Z" fill="#1f4e79"/><path d="M192 52H624V107H192Z" fill="#1f4e79"/><path d="M624 52H744V107H624Z" fill="#1f4e79"/></svg>
+<svg class="vec" style="z-index:1721;left:69px;top:50.33px;overflow:hidden" width="682" height="703.33" viewBox="69 50.33 682 703.33"><path d="M72.7 124V213.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M216.7 124V213.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M408.7 124V213.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M552.7 124V213.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M744.7 124V213.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 124.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 148.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 172.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 212.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72.7 229.3V296" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M216.7 229.3V296" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M312.7 229.3V296" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M456.7 229.3V296" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M552.7 229.3V254.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M648.7 229.3V254.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M744.7 229.3V296" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 230H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 254H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 295.3H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72.7 312V401.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M240.7 312V401.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M744.7 312V401.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 312.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 339.3H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 363.3H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 400.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72.7 417.3V442.7" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M72.7 441.3V466.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M296.7 417.3V442.7" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M296.7 441.3V466.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M408.7 417.3V442.7" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M408.7 441.3V466.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M520.7 417.3V442.7" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M520.7 441.3V466.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M632.7 417.3V442.7" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M632.7 441.3V466.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M744.7 417.3V442.7" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M744.7 441.3V466.7" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 418H744" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M72 442H744" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M72 466H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M71.3 484V509.3" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M71.3 508V645.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M296.7 484V509.3" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M296.7 508V645.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M523.3 484V509.3" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M523.3 508V645.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M748.7 484V509.3" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M748.7 508V645.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M70.7 484.7H749.3" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M70.7 508.7H749.3" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M70.7 644.7H749.3" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72.7 677.3V752" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M744.7 677.3V752" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 678H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 700.7H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72 751.3H744" fill="none" stroke="#aaaaaa" stroke-width="1.33"/><path d="M72.7 52V108" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M744.7 52V108" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M72 52.7H744" fill="none" stroke="#1f4e79" stroke-width="1.33"/><path d="M72 107.3H744" fill="none" stroke="#1f4e79" stroke-width="1.33"/></svg>
+<div class="t c0" style="z-index:42;transform:matrix(1,0,0,1,72,28.48)"> </div>
+<div class="t c1" style="z-index:43;transform:matrix(1,0,0,1,72,109.8)">1. DATOS DEL EMPLEADO</div>
+<div class="t c2" style="z-index:64;transform:matrix(1,0,0,1,216.34,109.8)"> </div>
+<div class="t c3" style="z-index:65;transform:matrix(1,0,0,1,82,130.83)">Nombre Completo:</div>
+<div class="t c2" style="z-index:81;transform:matrix(1,0,0,1,183.95,130.83)"> </div>
+<div class="t c2" style="z-index:82;transform:matrix(1,0,0,1,226,130.83)">{{nombre_completo}}  </div>
+<div class="t c3" style="z-index:108;transform:matrix(1,0,0,1,418,130.83)">No. Empleado:</div>
+<div class="t c2" style="z-index:121;transform:matrix(1,0,0,1,497.3,130.83)"> </div>
+<div class="t c2" style="z-index:122;transform:matrix(1,0,0,1,562,130.83)">{{no_empleado}}  </div>
+<div class="t c3" style="z-index:126;transform:matrix(1,0,0,1,82,154.87)">Departamento / Área:</div>
+<div class="t c2" style="z-index:146;transform:matrix(1,0,0,1,196.57,154.87)"> </div>
+<div class="t c2" style="z-index:147;transform:matrix(1,0,0,1,226,154.87)">{{departamento}}   </div>
+<div class="t c3" style="z-index:157;transform:matrix(1,0,0,1,418,154.87)">Turno:</div>
+<div class="t c2" style="z-index:163;transform:matrix(1,0,0,1,453.02,154.87)"> </div>
+<div class="t c2" style="z-index:164;transform:matrix(1,0,0,1,562,154.87)">{{turno}}  </div>
+<div class="t c3" style="z-index:173;transform:matrix(1,0,0,1,82,186.37)">Puesto:</div>
+<div class="t c2" style="z-index:180;transform:matrix(1,0,0,1,123.54,186.37)"> </div>
+<div class="t c2" style="z-index:181;transform:matrix(1,0,0,1,226,186.37)">{{puesto}}   </div>
+<div class="t c3" style="z-index:195;transform:matrix(1,0,0,1,418,186.37)">Categoría:</div>
+<div class="t c2" style="z-index:205;transform:matrix(1,0,0,1,474.02,186.37)"> </div>
+<div class="t c4" style="z-index:206;transform:matrix(1,0,0,1,562,179.07)">{{cat_sindicalizado}}</div>
+<div class="t c2" style="z-index:209;transform:matrix(1,0,0,1,582.39,180.14)"> Sindicalizado   </div>
+<div class="t c4" style="z-index:226;transform:matrix(1,0,0,1,706,179.07)">{{cat_nosindicalizado}}</div>
+<div class="t c2" style="z-index:229;transform:matrix(1,0,0,1,726.39,180.14)"> </div>
+<div class="t c2" style="z-index:230;transform:matrix(1,0,0,1,562,193.84)">No Sindicalizado  </div>
+<div class="t c1" style="z-index:248;transform:matrix(1,0,0,1,72,214.88)">2. DATOS DEL TIEMPO EXTRA SOLICITADO </div>
+<div class="t c2" style="z-index:285;transform:matrix(1,0,0,1,312.42,214.88)"> </div>
+<div class="t c3" style="z-index:286;transform:matrix(1,0,0,1,82,235.91)">Fecha de Aplicación:</div>
+<div class="t c2" style="z-index:306;transform:matrix(1,0,0,1,195.31,235.91)"> </div>
+<div class="t c2" style="z-index:307;transform:matrix(1,0,0,1,226,235.91)">{{fecha_aplicacion}}  </div>
+<div class="t c3" style="z-index:319;transform:matrix(1,0,0,1,322,235.91)">Hora de Inicio:</div>
+<div class="t c2" style="z-index:334;transform:matrix(1,0,0,1,400.68,235.91)"> </div>
+<div class="t c2" style="z-index:335;transform:matrix(1,0,0,1,466,235.91)">{{hora_inicio}}  </div>
+<div class="t c3" style="z-index:342;transform:matrix(1,0,0,1,562,235.91)">Hora de Fin:</div>
+<div class="t c2" style="z-index:354;transform:matrix(1,0,0,1,62{{total_horas}}8,235.91)"> </div>
+<div class="t c2" style="z-index:355;transform:matrix(1,0,0,1,658,235.91)">{{hora_fin}}  </div>
+<div class="t c3" style="z-index:362;transform:matrix(1,0,0,1,82,268.37)">Total de Horas Extra:</div>
+<div class="t c2" style="z-index:383;transform:matrix(1,0,0,1,195.1,268.37)"> </div>
+<div class="t c2" style="z-index:384;transform:matrix(1,0,0,1,226,268.37)">{{total_horas}}  </div>
+<div class="t c3" style="z-index:389;transform:matrix(1,0,0,1,322,268.37)">Tipo de Día:</div>
+<div class="t c2" style="z-index:401;transform:matrix(1,0,0,1,386.62,268.37)"> </div>
+<div class="t c4" style="z-index:402;transform:matrix(1,0,0,1,466,260.11)">{{td_habil}}</div>
+<div class="t c2" style="z-index:405;transform:matrix(1,0,0,1,486.39,261.19)"> Día HÁBIL   </div>
+<div class="t c4" style="z-index:418;transform:matrix(1,0,0,1,562,260.11)">{{td_sabado}}</div>
+<div class="t c2" style="z-index:421;transform:matrix(1,0,0,1,582.39,261.19)"> Sábado   </div>
+<div class="t c4" style="z-index:431;transform:matrix(1,0,0,1,658,260.11)">{{td_domingo}}</div>
+<div class="t c2" style="z-index:434;transform:matrix(1,0,0,1,678.39,261.19)"> Domingo  </div>
+<div class="t c2" style="z-index:444;transform:matrix(1,0,0,1,466,276.13)"> </div>
+<div class="t c4" style="z-index:445;transform:matrix(1,0,0,1,514,275.06)">{{td_festivo}}</div>
+<div class="t c2" style="z-index:448;transform:matrix(1,0,0,1,534.39,276.13)"> Día Festivo  </div>
+<div class="t c1" style="z-index:462;transform:matrix(1,0,0,1,72,297.83)">3. JUSTIFICACIÓN OPERATIVA</div>
+<div class="t c2" style="z-index:488;transform:matrix(1,0,0,1,239,297.83)"> </div>
+<div class="t c3" style="z-index:489;transform:matrix(1,0,0,1,82,319.82)">Motivo / Razón:</div>
+<div class="t c2" style="z-index:504;transform:matrix(1,0,0,1,165.69,319.82)"> </div>
+<div class="t c4" style="z-index:505;transform:matrix(1,0,0,1,250,319.04)">{{mot_emergencia}}</div>
+<div class="t c2" style="z-index:508;transform:matrix(1,0,0,1,270.39,320.11)"> Emergencia operativa   </div>
+<div class="t c4" style="z-index:532;transform:matrix(1,0,0,1,394,319.04)">{{mot_cierre}}</div>
+<div class="t c2" style="z-index:535;transform:matrix(1,0,0,1,414.39,320.11)"> Cierre de producción   </div>
+<div class="t c4" style="z-index:559;transform:matrix(1,0,0,1,538,319.04)">{{mot_auditoria}}</div>
+<div class="t c2" style="z-index:562;transform:matrix(1,0,0,1,558.39,320.11)"> Auditoría / Cliente  </div>
+<div class="t c3" style="z-index:584;transform:matrix(1,0,0,1,82,344.81)">Descripción Detallada:</div>
+<div class="t c2" style="z-index:606;transform:matrix(1,0,0,1,204.13,344.81)"> </div>
+<div class="t c2" style="z-index:607;transform:matrix(1,0,0,1,250,344.81)">{{descripcion}} </div>
+<div class="t c3" style="z-index:643;transform:matrix(1,0,0,1,82,368.85)">¿Pudo haberse planeado </div>
+<div class="t c3" style="z-index:666;transform:matrix(1,0,0,1,82,381.88)">dentro del horario regular?</div>
+<div class="t c2" style="z-index:693;transform:matrix(1,0,0,1,227.4,381.88)"> </div>
+<div class="t c4" style="z-index:694;transform:matrix(1,0,0,1,250,369.02)">{{plan_no}}</div>
+<div class="t c2" style="z-index:697;transform:matrix(1,0,0,1,270.39,370.09)"> No   </div>
+<div class="t c4" style="z-index:703;transform:matrix(1,0,0,1,298,369.02)">{{plan_si}}</div>
+<div class="t c2" style="z-index:706;transform:matrix(1,0,0,1,318.39,370.09)"> Sí (Explicación: </div>
+<div class="t c4" style="z-index:724;transform:matrix(1,0,0,1,402.76,369.02)">N/A</div>
+<div class="t c2" style="z-index:727;transform:matrix(1,0,0,1,423.15,370.09)">)  </div>
+<div class="t c1" style="z-index:730;transform:matrix(1,0,0,1,72,402.91)">4. PERSONAL INVOLUCRADO</div>
+<div class="t c2" style="z-index:753;transform:matrix(1,0,0,1,235.01,402.91)"> </div>
+<div class="t c5" style="z-index:754;transform:matrix(1,0,0,1,124.2,423.94)">Nombre del Empleado</div>
+<div class="t c2" style="z-index:773;transform:matrix(1,0,0,1,243.8,423.94)"> </div>
+<div class="t c5" style="z-index:774;transform:matrix(1,0,0,1,314.23,423.94)">No. Empleado</div>
+<div class="t c2" style="z-index:786;transform:matrix(1,0,0,1,389.77,423.94)"> </div>
+<div class="t c5" style="z-index:787;transform:matrix(1,0,0,1,451.41,423.94)">Área</div>
+<div class="t c2" style="z-index:791;transform:matrix(1,0,0,1,476.59,423.94)"> </div>
+<div class="t c5" style="z-index:792;transform:matrix(1,0,0,1,559.95,423.94)">Horas</div>
+<div class="t c2" style="z-index:797;transform:matrix(1,0,0,1,592.05,423.94)"> </div>
+<div class="t c5" style="z-index:798;transform:matrix(1,0,0,1,643.93,423.94)">Firma Empleado</div>
+<div class="t c2" style="z-index:812;transform:matrix(1,0,0,1,732.07,423.94)"> </div>
+<div class="t c2" style="z-index:813;transform:matrix(1,0,0,1,82,447.98)">{{nombre_completo}} </div>
+<div class="t c2" style="z-index:838;transform:matrix(1,0,0,1,306,447.98)">{{no_empleado}} </div>
+<div class="t c2" style="z-index:841;transform:matrix(1,0,0,1,418,447.98)">{{departamento}}  </div>
+<div class="t c2" style="z-index:850;transform:matrix(1,0,0,1,530,447.98)">{{total_horas}} </div>
+<div class="t c6" style="z-index:854;transform:matrix(1,0,0,1,642,448.34)"> </div>
+<div class="t c1" style="z-index:855;transform:matrix(1,0,0,1,72,469.01)">5. AUTORIZACIONES</div>
+<div class="t c2" style="z-index:872;transform:matrix(1,0,0,1,186.34,469.01)"> </div>
+<div class="t c5" style="z-index:873;transform:matrix(1,0,0,1,154.41,490.04)">Supervisor</div>
+<div class="t c2" style="z-index:883;transform:matrix(1,0,0,1,213.59,490.04)"> </div>
+<div class="t c5" style="z-index:884;transform:matrix(1,0,0,1,366.24,490.04)">Gerente de Área </div>
+<div class="t c5" style="z-index:900;transform:matrix(1,0,0,1,613.66,490.04)">VP /HoD</div>
+<div class="t c2" style="z-index:907;transform:matrix(1,0,0,1,658.34,490.04)"> </div>
+<div class="t c2" style="z-index:908;transform:matrix(1,0,0,1,81,514.07)">Nombre:  </div>
+<div class="t c7" style="z-index:917;transform:matrix(1,0,0,1,81,529.66)"> </div>
+<div class="t c7" style="z-index:918;transform:matrix(1,0,0,1,81,541.53)"> </div>
+<div class="t c2" style="z-index:919;transform:matrix(1,0,0,1,81,553.5)">Firma: ___________________ </div>
+<div class="t c7" style="z-index:946;transform:matrix(1,0,0,1,81,569.09)"> </div>
+<div class="t c2" style="z-index:947;transform:matrix(1,0,0,1,81,581.07)">Fecha: ___________________ </div>
+<div class="t c6" style="z-index:974;transform:matrix(1,0,0,1,81,596.74)"> </div>
+<div class="t c8" style="z-index:975;transform:matrix(1,0,0,1,81,612.22)">☐</div>
+<div class="t c3" style="z-index:976;transform:matrix(1,0,0,1,92,611.7)"> Aprueba    </div>
+<div class="t c8" style="z-index:988;transform:matrix(1,0,0,1,153.69,612.22)">☐</div>
+<div class="t c3" style="z-index:989;transform:matrix(1,0,0,1,164.69,611.7)"> No Aprueba</div>
+<div class="t c2" style="z-index:1000;transform:matrix(1,0,0,1,232.03,611.7)"> </div>
+<div class="t c6" style="z-index:1001;transform:matrix(1,0,0,1,81,627.38)"> </div>
+<div class="t c2" style="z-index:1002;transform:matrix(1,0,0,1,298,514.07)">Nombre:  </div>
+<div class="t c7" style="z-index:1011;transform:matrix(1,0,0,1,298,529.66)"> </div>
+<div class="t c7" style="z-index:1012;transform:matrix(1,0,0,1,298,541.53)"> </div>
+<div class="t c2" style="z-index:1013;transform:matrix(1,0,0,1,298,553.5)">Firma: ___________________ </div>
+<div class="t c7" style="z-index:1040;transform:matrix(1,0,0,1,298,569.09)"> </div>
+<div class="t c2" style="z-index:1041;transform:matrix(1,0,0,1,298,581.07)">Fecha: ___________________ </div>
+<div class="t c6" style="z-index:1068;transform:matrix(1,0,0,1,298,596.74)"> </div>
+<div class="t c8" style="z-index:1069;transform:matrix(1,0,0,1,298,612.22)">☐</div>
+<div class="t c3" style="z-index:1070;transform:matrix(1,0,0,1,309,611.7)"> Aprueba    </div>
+<div class="t c8" style="z-index:1082;transform:matrix(1,0,0,1,370.69,612.22)">☐</div>
+<div class="t c3" style="z-index:1083;transform:matrix(1,0,0,1,381.69,611.7)"> No Aprueba</div>
+<div class="t c2" style="z-index:1094;transform:matrix(1,0,0,1,449.03,611.7)"> </div>
+<div class="t c6" style="z-index:1095;transform:matrix(1,0,0,1,298,627.38)"> </div>
+<div class="t c2" style="z-index:1096;transform:matrix(1,0,0,1,533,514.07)">Nombre:  </div>
+<div class="t c7" style="z-index:1105;transform:matrix(1,0,0,1,533,529.66)"> </div>
+<div class="t c7" style="z-index:1106;transform:matrix(1,0,0,1,533,541.53)"> </div>
+<div class="t c2" style="z-index:1107;transform:matrix(1,0,0,1,533,553.5)">Firma: ___________________ </div>
+<div class="t c7" style="z-index:1134;transform:matrix(1,0,0,1,533,569.09)"> </div>
+<div class="t c2" style="z-index:1135;transform:matrix(1,0,0,1,533,581.07)">Fecha: ___________________ </div>
+<div class="t c6" style="z-index:1162;transform:matrix(1,0,0,1,533,596.74)"> </div>
+<div class="t c8" style="z-index:1163;transform:matrix(1,0,0,1,533,612.22)">☐</div>
+<div class="t c3" style="z-index:1164;transform:matrix(1,0,0,1,544,611.7)"> Aprueba    </div>
+<div class="t c8" style="z-index:1176;transform:matrix(1,0,0,1,605.69,612.22)">☐</div>
+<div class="t c3" style="z-index:1177;transform:matrix(1,0,0,1,616.69,611.7)"> No Aprueba</div>
+<div class="t c2" style="z-index:1188;transform:matrix(1,0,0,1,684.03,611.7)"> </div>
+<div class="t c6" style="z-index:1189;transform:matrix(1,0,0,1,533,627.38)"> </div>
+<div class="t c6" style="z-index:1190;transform:matrix(1,0,0,1,72,647.64)"> </div>
+<div class="t c1" style="z-index:1191;transform:matrix(1,0,0,1,72,662.6)">6. NOTAS Y OBSERVACIONES</div>
+<div class="t c2" style="z-index:1215;transform:matrix(1,0,0,1,235.66,662.6)"> </div>
+<div class="t c6" style="z-index:1216;transform:matrix(1,0,0,1,82,683.61)"> </div>
+<div class="t c2" style="z-index:1217;transform:matrix(1,0,0,1,82,706.89)">IMPORTANTE: Conforme a los Lineamientos de Administración y Control de Tiempo Extra de FLEX AMERICAS, únicamente se </div>
+<div class="t c2" style="z-index:1333;transform:matrix(1,0,0,1,82,719.93)">validarán y procesarán las horas extra que cuenten con preaprobación del Gerente de Área y registro de asistencia </div>
+<div class="t c2" style="z-index:1447;transform:matrix(1,0,0,1,82,732.96)">correspondiente. Este formato debe entregarse a Recursos Humanos previo a la realización del tiempo extra. </div>
+<div class="t c6" style="z-index:1554;transform:matrix(1,0,0,1,72,753.97)"> </div>
+<div class="t c5" style="z-index:1555;transform:matrix(1,0,0,1,85.74,73.4)">FLEX AMERICAS</div>
+<div class="t c2" style="z-index:1568;transform:matrix(1,0,0,1,178.26,73.4)"> </div>
+<div class="t c5" style="z-index:1569;transform:matrix(1,0,0,1,262.61,57.7)">SOLICITUD DE PREAPROBACIÓN DE TIEMPO EXTRA </div>
+<div class="t c5" style="z-index:1612;transform:matrix(1,0,0,1,274.05,73.4)">AUTORIZACIÓN FUERA DE TIEMPO / OMISIONES</div>
+<div class="t c2" style="z-index:1652;transform:matrix(1,0,0,1,541.95,73.4)"> </div>
+<div class="t c9" style="z-index:1653;transform:matrix(1,0,0,1,317.02,89.1)">Overtime Pre-Authorization Request</div>
+<div class="t c2" style="z-index:1687;transform:matrix(1,0,0,1,498.98,89.1)"> </div>
+<div class="t c9" style="z-index:1688;transform:matrix(1,0,0,1,659.76,57.7)">No. Folio:</div>
+<div class="t c2" style="z-index:1698;transform:matrix(1,0,0,1,708.24,57.7)"> </div>
+<div class="t c5" style="z-index:1699;transform:matrix(1,0,0,1,658.8,73.4)">________</div>
+<div class="t c2" style="z-index:1707;transform:matrix(1,0,0,1,709.2,73.4)"> </div>
+<div class="t c9" style="z-index:1708;transform:matrix(1,0,0,1,654.09,89.1)">Versión: 1.1</div>
+<div class="t c2" style="z-index:1720;transform:matrix(1,0,0,1,713.91,89.1)"> </div>
+</div>
+</body>
+</html>

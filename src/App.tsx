@@ -18,6 +18,7 @@ import { PaginaInventarioGlobal } from "@/features/inventario/PaginaInventarioGl
 import { PaginaPedidos } from "@/features/pedidos/PaginaPedidos";
 import { SinPermiso } from "@/components/SinPermiso";
 import { RedirigirPorRol } from "@/components/RedirigirPorRol";
+import { PaginaTiempoExtra } from "@/features/tiempoExtra/PaginaTiempoExtra";
 export default function App() {
   useAuthListener();
   useInicializarCatalogos();
@@ -40,7 +41,7 @@ export default function App() {
             <Route path="/supervisor/inventario" element={<PaginaInventarioPersonal />} />
             <Route path="/supervisor/inventario-global" element={<PaginaInventarioGlobal />} />
             <Route path="/supervisor/pedidos" element={<PaginaPedidos />} />
-            <Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />
+            `<Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />`n            <Route path="/supervisor/tiempo-extra" element={<PaginaTiempoExtra />} />
           </Route>
         </Route>
 
@@ -60,5 +61,6 @@ export default function App() {
     </BrowserRouter>
   );
 }
+
 
 

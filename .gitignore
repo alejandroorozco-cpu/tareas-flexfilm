@@ -57,3 +57,5 @@ errores.txt
 # Compilados de config (usar .ts)
 vite.config.js
 vite.config.d.ts
+
+backups/
