@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function estaAutenticado() {
+      return request.auth != null;
+    }
+    function rolDe(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.rol;
+    }
+    function esAdminOSupervisor() {
+      return estaAutenticado() && rolDe(request.auth.uid) in ['admin', 'supervisor'];
+    }
+    function esAdmin() {
+      return estaAutenticado() && rolDe(request.auth.uid) == 'admin';
+    }
+
+    match /users/{uid} {
+      allow read: if estaAutenticado();
+      allow create: if esAdminOSupervisor();
+      allow update: if esAdminOSupervisor() || request.auth.uid == uid;
+      allow delete: if esAdmin();
+    }
+    match /tareas_activas/{numero} { allow read, write: if estaAutenticado(); }
+    match /tareas_historico/{numero} { allow read, write: if estaAutenticado(); }
+    match /incidencias/{numero} { allow read, write: if estaAutenticado(); }
+    match /montacargas/{id} { allow read, write: if estaAutenticado(); }
+    match /config/{doc} { allow read, write: if estaAutenticado(); }
+
+    match /inventario_personal/{id} {
+      allow read, write: if estaAutenticado();
+    }
+    match /inventario_movimientos/{id} {
+      allow read, write: if estaAutenticado();
+    }
+    match /pedidos/{id} {
+      allow read, write: if estaAutenticado();
+    }
+  }
+}

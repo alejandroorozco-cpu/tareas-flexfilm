@@ -1,0 +1,64 @@
+﻿import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Toaster } from "sonner";
+import { useAuthListener } from "@/features/auth/useAuthListener";
+import { useInicializarCatalogos } from "@/hooks/useInicializarCatalogos";
+import { LoginPage } from "@/features/auth/LoginPage";
+import { RutaProtegida } from "@/components/RutaProtegida";
+import { PanelLayout } from "@/components/PanelLayout";
+import { PanelSupervisor } from "@/features/tareas/PanelSupervisor";
+import { PanelOperador } from "@/features/tareas/PanelOperador";
+import { PaginaTareas } from "@/features/tareas/PaginaTareas";
+import { PaginaReporteSemanal } from "@/features/tareas/PaginaReporteSemanal";
+import { PaginaHistorial } from "@/features/historial/PaginaHistorial";
+import { PaginaIncidencias } from "@/features/incidencias/PaginaIncidencias";
+import { PaginaUsuarios } from "@/features/usuarios/PaginaUsuarios";
+import { PaginaConfiguracion } from "@/features/usuarios/PaginaConfiguracion";
+import { PaginaInventarioPersonal } from "@/features/inventario/PaginaInventarioPersonal";
+import { PaginaInventarioGlobal } from "@/features/inventario/PaginaInventarioGlobal";
+import { PaginaPedidos } from "@/features/pedidos/PaginaPedidos";
+import { SinPermiso } from "@/components/SinPermiso";
+import { RedirigirPorRol } from "@/components/RedirigirPorRol";
+export default function App() {
+  useAuthListener();
+  useInicializarCatalogos();
+
+  return (
+    <BrowserRouter>
+      <Toaster position="top-right" richColors />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        `<Route path="/sin-permiso" element={<SinPermiso />} />`n
+
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/supervisor" element={<PanelSupervisor />} />
+            <Route path="/supervisor/resumen" element={<PaginaReporteSemanal />} />
+            <Route path="/supervisor/tareas" element={<PaginaTareas />} />
+            <Route path="/supervisor/historial" element={<PaginaHistorial />} />
+            <Route path="/supervisor/incidencias" element={<PaginaIncidencias />} />
+            <Route path="/supervisor/usuarios" element={<PaginaUsuarios />} />
+            <Route path="/supervisor/inventario" element={<PaginaInventarioPersonal />} />
+            <Route path="/supervisor/inventario-global" element={<PaginaInventarioGlobal />} />
+            <Route path="/supervisor/pedidos" element={<PaginaPedidos />} />
+            <Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />
+          </Route>
+        </Route>
+
+        <Route element={<RutaProtegida rolesPermitidos={["operador"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/operador" element={<PanelOperador />} />
+            <Route path="/operador/inventario" element={<PaginaInventarioPersonal />} />
+            <Route path="/operador/pedidos" element={<PaginaPedidos />} />
+            <Route path="/operador/historial" element={<PaginaHistorial />} />
+            <Route path="/operador/incidencias" element={<PaginaIncidencias />} />
+          </Route>
+        </Route>
+
+        <Route path="/" element={<RedirigirPorRol />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+

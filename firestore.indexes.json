@@ -1,0 +1,46 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "tareas_activas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "estatus", "order": "ASCENDING" },
+        { "fieldPath": "creadaEn", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "tareas_activas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "asignadoA", "order": "ASCENDING" },
+        { "fieldPath": "estatus", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "incidencias",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "estatus", "order": "ASCENDING" },
+        { "fieldPath": "creadaEn", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "inventario_personal",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "operadorUid", "order": "ASCENDING" },
+        { "fieldPath": "linea", "order": "ASCENDING" },
+        { "fieldPath": "descripcion", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "inventario_personal",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "linea", "order": "ASCENDING" },
+        { "fieldPath": "descripcion", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
