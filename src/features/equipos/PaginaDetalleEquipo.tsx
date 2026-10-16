@@ -16,6 +16,8 @@ import {
   Trash2,
   QrCode,
   X,
+  CheckCircle2,
+  History,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Equipo, TablaEquipo } from "@/lib/equipos";
@@ -28,6 +30,7 @@ import {
 } from "@/lib/equiposOverrides";
 import { ModalEditarEquipo } from "./ModalEditarEquipo";
 import { ModalGenerarQrEquipo } from "./ModalGenerarQrEquipo";
+import { ModalCalibrarEquipo } from "./ModalCalibrarEquipo";
 import { urlOptimizada } from "@/lib/cloudinary";
 import { useAuthStore } from "@/store/authStore";
 
@@ -41,6 +44,7 @@ export function PaginaDetalleEquipo() {
   const [error, setError] = useState("");
   const [modalEditar, setModalEditar] = useState(false);
   const [modalQr, setModalQr] = useState(false);
+  const [modalCalibrar, setModalCalibrar] = useState(false);
   const [fotoAmpliada, setFotoAmpliada] = useState<string | null>(null);
 
   const esAdmin = usuario?.rol === "admin";
@@ -192,6 +196,15 @@ export function PaginaDetalleEquipo() {
 
           {/* Acciones */}
           <div className="flex flex-wrap gap-2 mt-4">
+            {(esAdmin || usuario?.rol === "supervisor") && (
+              <button
+                onClick={() => setModalCalibrar(true)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-600 text-white text-sm font-semibold shadow-lg shadow-green-600/20 hover:bg-green-700 transition"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Calibrar
+              </button>
+            )}
             <button
               onClick={() => setModalQr(true)}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-brand hover:text-brand transition"
@@ -373,6 +386,69 @@ export function PaginaDetalleEquipo() {
           </div>
         </div>
 
+        {/* Historial de calibraciones */}
+        {equipo._override?.historialCalibraciones &&
+          equipo._override.historialCalibraciones.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-2">
+                <History className="w-4 h-4" />
+                Historial de calibraciones ({equipo._override.historialCalibraciones.length})
+              </h2>
+              <div className="space-y-2">
+                {equipo._override.historialCalibraciones
+                  .slice()
+                  .reverse()
+                  .map((reg: any, idx: number) => (
+                    <div key={idx} className="border border-slate-200 rounded-lg p-3 text-sm">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {reg.fecha}
+                        </span>
+                        <span
+                          className={
+                            reg.resultado === "aprobado"
+                              ? "px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700"
+                              : reg.resultado === "condicional"
+                              ? "px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-700"
+                              : "px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700"
+                          }
+                        >
+                          {reg.resultado}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Técnico: {reg.tecnico || "—"}
+                      </p>
+                      {reg.notas && (
+                        <p className="text-xs text-slate-600 mt-1">{reg.notas}</p>
+                      )}
+                      {reg.foto && (
+                        <img
+                          src={urlOptimizada(reg.foto, 200, 200)}
+                          alt="Foto calibración"
+                          className="mt-2 w-20 h-20 object-cover rounded-lg border border-slate-200 cursor-pointer"
+                          onClick={() => setFotoAmpliada(reg.foto)}
+                        />
+                      )}
+                      {reg.certificados && reg.certificados.length > 0 && (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          {reg.certificados.map((url: string, i: number) => (
+                            <img
+                              key={i}
+                              src={urlOptimizada(url, 200, 200)}
+                              alt={`Certificado ${i + 1}`}
+                              className="w-16 h-16 object-cover rounded border border-slate-200 cursor-pointer"
+                              onClick={() => setFotoAmpliada(url)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
         {/* Footer */}
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-slate-500 flex-shrink-0 mt-0.5" />
@@ -412,6 +488,14 @@ export function PaginaDetalleEquipo() {
           equipo={equipo}
           tabla={equipo.tabla}
           onClose={() => setModalEditar(false)}
+          onGuardado={cargar}
+        />
+      )}
+      {modalCalibrar && (
+        <ModalCalibrarEquipo
+          equipo={equipo}
+          tabla={equipo.tabla}
+          onClose={() => setModalCalibrar(false)}
           onGuardado={cargar}
         />
       )}

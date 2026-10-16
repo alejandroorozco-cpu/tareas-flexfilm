@@ -37,7 +37,7 @@ export function ModalGenerarQrEquipo({ equipo, tabla, onClose, onGuardado }: Pro
 
       // QR como PNG base64
       const qrBase64 = await QRCode.toDataURL(qrUrl, {
-        width: 800,
+        width: 600,
         margin: 1,
         color: { dark: "#000000", light: "#FFFFFF" },
       });
@@ -45,46 +45,79 @@ export function ModalGenerarQrEquipo({ equipo, tabla, onClose, onGuardado }: Pro
       // Logo base64
       const logoBase64 = await cargarLogoBase64();
 
-      // Layout: QR a la izquierda, logo + TAG a la derecha
-      const qrSize = 3;
-      const qrX = 0.5;
-      const qrY = 0.5;
+      // Layout: 3 columnas de 2" × 4"
+      const anchoHoja = 6;
+      const altoHoja = 4;
+      const anchoColumna = anchoHoja / 3; // 2"
+      const padding = 0.15;
 
-      pdf.addImage(qrBase64, "PNG", qrX, qrY, qrSize, qrSize);
+      for (let col = 0; col < 3; col++) {
+        const xBase = col * anchoColumna;
 
-      if (logoBase64) {
-        const logoX = qrX + qrSize + 0.3;
-        const logoY = qrY + 0.3;
-        pdf.addImage(logoBase64, "PNG", logoX, logoY, 1.5, 0.75);
+        // Línea divisoria punteada entre columnas (solo entre 1-2 y 2-3)
+        if (col > 0) {
+          pdf.setDrawColor(180, 180, 180);
+          pdf.setLineDashPattern([0.03, 0.03], 0);
+          pdf.line(xBase, 0, xBase, altoHoja);
+        }
+
+        // Centrado horizontal de la columna
+        const centroX = xBase + anchoColumna / 2;
+
+        // 1. Logo (arriba, centrado)
+        if (logoBase64) {
+          const logoAncho = 1.2;
+          const logoAlto = 0.5;
+          pdf.addImage(
+            logoBase64,
+            "PNG",
+            centroX - logoAncho / 2,
+            padding,
+            logoAncho,
+            logoAlto
+          );
+        }
+
+        // 2. QR (centro)
+        const qrSize = 1.4;
+        const qrY = padding + 0.55;
+        pdf.addImage(
+          qrBase64,
+          "PNG",
+          centroX - qrSize / 2,
+          qrY,
+          qrSize,
+          qrSize
+        );
+
+        // 3. TAG del equipo (debajo del QR)
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(9);
+        pdf.setTextColor(15, 23, 42);
+        const tagLineas = pdf.splitTextToSize(equipo.tag, anchoColumna - 0.2);
+        const tagY = qrY + qrSize + 0.15;
+        pdf.text(tagLineas.slice(0, 2), centroX, tagY, { align: "center" });
+
+        // 4. Nombre del equipo (chico, abajo)
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(6);
+        pdf.setTextColor(100, 116, 139);
+        const nombreCorto = equipo.nombre.substring(0, 80);
+        const nombreLineas = pdf.splitTextToSize(nombreCorto, anchoColumna - 0.2);
+        pdf.text(
+          nombreLineas.slice(0, 3),
+          centroX,
+          tagY + 0.28,
+          { align: "center" }
+        );
+
+        // 5. Texto "Escanear" (al fondo)
+        pdf.setFontSize(6);
+        pdf.setTextColor(148, 163, 184);
+        pdf.text("Escanear para ver ficha", centroX, altoHoja - 0.1, {
+          align: "center",
+        });
       }
-
-      // TAG del equipo
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(11);
-      pdf.setTextColor(100, 116, 139);
-      pdf.text("TAG DEL EQUIPO", qrX + qrSize + 0.3, qrY + 1.3);
-
-      pdf.setFont("courier", "bold");
-      pdf.setFontSize(16);
-      pdf.setTextColor(15, 23, 42);
-      // Partir el tag en líneas si es muy largo
-      const tagLineas = pdf.splitTextToSize(equipo.tag, 2.2);
-      pdf.text(tagLineas, qrX + qrSize + 0.3, qrY + 1.6);
-
-      // Nombre del equipo (pequeño, abajo)
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      pdf.setTextColor(100, 116, 139);
-      const nombreLineas = pdf.splitTextToSize(
-        equipo.nombre.substring(0, 120),
-        2.2
-      );
-      pdf.text(nombreLineas.slice(0, 3), qrX + qrSize + 0.3, qrY + 2.4);
-
-      // Footer
-      pdf.setFontSize(8);
-      pdf.setTextColor(148, 163, 184);
-      pdf.text("Escanear para ver ficha", qrX + qrSize + 0.3, qrY + 3.4);
 
       // Descargar
       const tagLimpio = equipo.tag.replace(/[^a-zA-Z0-9]/g, "_").substring(0, 30);
@@ -96,7 +129,7 @@ export function ModalGenerarQrEquipo({ equipo, tabla, onClose, onGuardado }: Pro
         nombre: usuario.nombre,
       });
 
-      toast.success("QR generado y PDF descargado");
+      toast.success("QR generado con 3 etiquetas");
       onGuardado?.();
       onClose();
     } catch (e: any) {

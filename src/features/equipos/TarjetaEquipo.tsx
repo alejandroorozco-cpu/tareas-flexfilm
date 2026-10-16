@@ -23,7 +23,7 @@ export function TarjetaEquipo({ equipo }: Props) {
           `/equipos/${equipo.tabla}/${encodeURIComponent(equipo.tag)}`
         )
       }
-      className="bg-white rounded-2xl border border-slate-200 overflow-hidden text-left hover:border-brand hover:shadow-lg hover:shadow-brand/5 transition group flex flex-col"
+      className="bg-white rounded-2xl border border-slate-200 overflow-hidden text-left hover:border-brand hover:shadow-lg hover:shadow-brand/5 transition group flex flex-col h-full"
     >
       {/* Header */}
       <div className="p-4 pb-3 border-b border-slate-100">

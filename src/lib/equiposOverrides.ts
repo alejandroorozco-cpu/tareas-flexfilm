@@ -28,6 +28,18 @@ function idOverride(tabla: TablaEquipo, tag: string): string {
 // ------------------------------------------------------------
 // Override completo (o null si no existe)
 // ------------------------------------------------------------
+export interface RegistroCalibracionEquipo {
+  fecha: string;
+  tecnico: string;
+  resultado: "aprobado" | "condicional" | "rechazado";
+  notas?: string;
+  foto?: string;
+  certificados?: string[];
+  registradoEn: number;
+  registradoPor: string;
+  registradoPorNombre: string;
+}
+
 export interface OverrideEquipo {
   id: string;
   tabla: TablaEquipo;
@@ -62,6 +74,9 @@ export interface OverrideEquipo {
   // Foto + certificados
   foto?: string;
   certificados?: string[];
+  // Calibraciones
+  fechaUltimaCalibracion?: string;
+  historialCalibraciones?: RegistroCalibracionEquipo[];
 }
 
 // ------------------------------------------------------------
@@ -256,4 +271,99 @@ export function fusionarEquipo(
 
   fusionado._override = override;
   return fusionado;
+}
+// ------------------------------------------------------------
+// Registrar calibración
+// ------------------------------------------------------------
+export async function registrarCalibracion(
+  tabla: TablaEquipo,
+  tag: string,
+  registro: Omit<RegistroCalibracionEquipo, "registradoEn" | "registradoPor" | "registradoPorNombre">,
+  usuario: { uid: string; nombre: string }
+): Promise<void> {
+  const id = idOverride(tabla, tag);
+  const ref = doc(db, COLECCION, id);
+
+  const snap = await getDoc(ref);
+  const actual = snap.exists() ? (snap.data() as OverrideEquipo) : null;
+  const historial = actual?.historialCalibraciones || [];
+
+  const nuevoRegistro: RegistroCalibracionEquipo = {
+    ...registro,
+    registradoEn: Date.now(),
+    registradoPor: usuario.uid,
+    registradoPorNombre: usuario.nombre,
+  };
+
+  const payload: any = {
+    fechaUltimaCalibracion: registro.fecha,
+    historialCalibraciones: [...historial, nuevoRegistro],
+    editadoEn: Date.now(),
+    editadoPor: usuario.uid,
+    editadoPorNombre: usuario.nombre,
+  };
+
+  if (snap.exists()) {
+    await updateDoc(ref, payload);
+  } else {
+    await setDoc(ref, {
+      id,
+      tabla,
+      tag,
+      ...payload,
+    });
+  }
+}
+
+// ------------------------------------------------------------
+// Calcular próxima fecha según frecuencia
+// ------------------------------------------------------------
+export function calcularProximaFecha(
+  fechaISO: string,
+  frecuencia: string
+): string {
+  if (!fechaISO || !frecuencia) return "";
+
+  const fecha = new Date(fechaISO + "T12:00:00");
+  const frec = frecuencia.toLowerCase().trim();
+
+  let meses = 0;
+  let dias = 0;
+
+  if (frec.includes("anual") || frec.includes("year")) {
+    meses = 12;
+  } else if (frec.includes("semestral")) {
+    meses = 6;
+  } else if (frec.includes("trimestral")) {
+    meses = 3;
+  } else if (frec.includes("bimestral")) {
+    meses = 2;
+  } else if (frec.includes("mensual") || frec.includes("month")) {
+    meses = 1;
+  } else if (frec.includes("semanal") || frec.includes("week")) {
+    dias = 7;
+  } else if (frec.includes("diaria") || frec.includes("diario")) {
+    dias = 1;
+  } else {
+    // Default: anual
+    meses = 12;
+  }
+
+  if (meses > 0) {
+    fecha.setMonth(fecha.getMonth() + meses);
+  }
+  if (dias > 0) {
+    fecha.setDate(fecha.getDate() + dias);
+  }
+
+  return fecha.toISOString().split("T")[0];
+}
+
+// ------------------------------------------------------------
+// Formatear fecha ISO a DD/MM/YYYY
+// ------------------------------------------------------------
+export function formatearFechaISO(iso: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
 }

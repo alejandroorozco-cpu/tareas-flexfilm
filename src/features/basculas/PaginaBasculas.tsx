@@ -292,7 +292,7 @@ function TabBasculas({
           </h3>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
           {filtradas.map((b) => (
             <TarjetaBascula key={b.id} bascula={b} onClick={() => navigate(`/basculas/scan/${b.id}`)} />
           ))}
@@ -474,7 +474,7 @@ function TabEquipos({ tabla }: { tabla: TablaEquipo }) {
         <>
           {/* Activos */}
           {filtrados.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
               {filtrados.map((e, idx) => (
                 <div key={`${e.tag}-${idx}`} className="relative group">
                   <TarjetaEquipo equipo={e as any} />
