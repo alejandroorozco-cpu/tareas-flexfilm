@@ -1,6 +1,7 @@
 // ============================================================
 // Servicio de Básculas — CRUD + QR
-// IDs secuenciales: BAS-01, BAS-02, BAS-03, ...
+// IDs: BAS-01, BAS-02, ...
+// Lógica: reutiliza vírgenes, salta activos, ordena numérico
 // ============================================================
 import {
   collection,
@@ -20,8 +21,7 @@ import type { Bascula, RegistroCalibracion } from "@/types";
 const COLECCION = "basculas";
 
 // ------------------------------------------------------------
-// Formatear número a ID: 1 → BAS-01, 12 → BAS-12, 123 → BAS-123
-// Mínimo 2 dígitos, sin padding extra
+// Formatear número a ID: 1 → BAS-01, 12 → BAS-12
 // ------------------------------------------------------------
 export function formatearId(numero: number): string {
   if (numero < 10) return `BAS-0${numero}`;
@@ -37,56 +37,84 @@ export function extraerNumero(id: string): number {
 }
 
 // ------------------------------------------------------------
-// Obtener el número más alto de todos los IDs en Firestore
-// (incluyendo eliminados, para NO reutilizar)
-// ------------------------------------------------------------
-export async function obtenerSiguienteNumero(): Promise<number> {
-  const snap = await getDocs(collection(db, COLECCION));
-  if (snap.empty) return 1;
-
-  let max = 0;
-  snap.docs.forEach((d) => {
-    const num = extraerNumero(d.id);
-    if (num > max) max = num;
-  });
-
-  return max + 1;
-}
-
-// ------------------------------------------------------------
-// Generar N IDs consecutivos (a partir del máximo + 1)
-// Reserva cada uno en Firestore con virgen: true
+// Generar N IDs:
+//   1. Reutiliza vírgenes existentes (ordenados)
+//   2. Si faltan, crea nuevos desde max(activos) + 1
+//   3. Devuelve ordenado numérico ascendente
 // ------------------------------------------------------------
 export async function generarYReservarIds(
   cantidad: number,
   usuario: { uid: string; nombre: string }
 ): Promise<string[]> {
-  const siguiente = await obtenerSiguienteNumero();
-  const ids: string[] = [];
-  const batch = writeBatch(db);
+  // 1. Traer todos los documentos
+  const snap = await getDocs(collection(db, COLECCION));
 
-  for (let i = 0; i < cantidad; i++) {
-    const num = siguiente + i;
-    const id = formatearId(num);
-    ids.push(id);
+  const virgenes: number[] = [];
+  let maxActivo = 0;
 
-    const ref = doc(db, COLECCION, id);
-    batch.set(ref, {
-      id,
-      virgen: true,
-      creadoEn: Date.now(),
-      creadoPor: usuario.uid,
-      creadoPorNombre: usuario.nombre,
-      eliminada: false,
-    });
+  snap.docs.forEach((d) => {
+    const data = d.data() as Bascula;
+    const num = extraerNumero(d.id);
+    if (num === 0) return;
+
+    // Contar eliminados como "activos" para no reutilizar su ID
+    if (data.virgen === true && !data.eliminada) {
+      virgenes.push(num);
+    } else {
+      // Activos o eliminados → ocupan el número
+      if (num > maxActivo) maxActivo = num;
+    }
+  });
+
+  // 2. Ordenar vírgenes ascendente
+  virgenes.sort((a, b) => a - b);
+
+  // 3. Armar resultado
+  const resultado: number[] = [];
+
+  // 3a. Tomar vírgenes primero
+  for (const num of virgenes) {
+    if (resultado.length >= cantidad) break;
+    resultado.push(num);
   }
 
-  await batch.commit();
-  return ids;
+  // 3b. Si faltan, generar nuevos
+  let siguiente = maxActivo + 1;
+  const batch = writeBatch(db);
+  const nuevos: number[] = [];
+
+  while (resultado.length + nuevos.length < cantidad) {
+    // Saltar los que ya están en resultado (por vírgenes reutilizados)
+    if (!resultado.includes(siguiente) && !nuevos.includes(siguiente)) {
+      nuevos.push(siguiente);
+
+      const id = formatearId(siguiente);
+      const ref = doc(db, COLECCION, id);
+      batch.set(ref, {
+        id,
+        virgen: true,
+        creadoEn: Date.now(),
+        creadoPor: usuario.uid,
+        creadoPorNombre: usuario.nombre,
+        eliminada: false,
+      });
+    }
+    siguiente++;
+  }
+
+  // 4. Commit solo si hay nuevos
+  if (nuevos.length > 0) {
+    await batch.commit();
+  }
+
+  // 5. Unir todo y ordenar numérico ascendente
+  const todos = [...resultado, ...nuevos].sort((a, b) => a - b);
+
+  return todos.map((n) => formatearId(n));
 }
 
 // ------------------------------------------------------------
-// Verificar si un ID ya existe
+// Verificar si un ID existe
 // ------------------------------------------------------------
 export async function existeIdBascula(id: string): Promise<boolean> {
   const snap = await getDoc(doc(db, COLECCION, id));
@@ -94,7 +122,7 @@ export async function existeIdBascula(id: string): Promise<boolean> {
 }
 
 // ------------------------------------------------------------
-// Activar báscula virgen (al escanear + calibrar)
+// Activar báscula virgen
 // ------------------------------------------------------------
 export async function activarBascula(
   id: string,
@@ -115,7 +143,6 @@ export async function activarBascula(
     throw new Error(`El ID ${id} no está reservado. Genéralo primero.`);
   }
 
-  // Verificar nombre único
   const q = query(
     collection(db, COLECCION),
     where("nombre", "==", datos.nombre)
@@ -141,7 +168,7 @@ export async function activarBascula(
 }
 
 // ------------------------------------------------------------
-// Listar todas las básculas activas (virgen: false)
+// Listar básculas activas
 // ------------------------------------------------------------
 export async function listarBasculas(): Promise<Bascula[]> {
   const q = query(collection(db, COLECCION), orderBy("creadoEn", "desc"));
@@ -152,7 +179,7 @@ export async function listarBasculas(): Promise<Bascula[]> {
 }
 
 // ------------------------------------------------------------
-// Obtener una báscula por ID (retorna null si virgen o eliminada)
+// Obtener báscula activa
 // ------------------------------------------------------------
 export async function obtenerBascula(id: string): Promise<Bascula | null> {
   const snap = await getDoc(doc(db, COLECCION, id));
@@ -163,18 +190,18 @@ export async function obtenerBascula(id: string): Promise<Bascula | null> {
 }
 
 // ------------------------------------------------------------
-// Obtener una báscula virgen (para saber si hay que calibrar)
+// Obtener báscula virgen
 // ------------------------------------------------------------
 export async function obtenerBasculaVirgen(id: string): Promise<Bascula | null> {
   const snap = await getDoc(doc(db, COLECCION, id));
   if (!snap.exists()) return null;
   const data = snap.data() as Bascula;
-  if (data.virgen === true) return data;
+  if (data.virgen === true && !data.eliminada) return data;
   return null;
 }
 
 // ------------------------------------------------------------
-// Actualizar báscula activa (agrega historial si se pide)
+// Actualizar báscula
 // ------------------------------------------------------------
 export async function actualizarBascula(
   id: string,
