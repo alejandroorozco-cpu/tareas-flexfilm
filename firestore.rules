@@ -44,5 +44,10 @@ service cloud.firestore {
       allow read: if estaAutenticado();
       allow create, update, delete: if esAdminOSupervisor();
     }
+    match /equipos_overrides/{id} {
+      allow read: if estaAutenticado();
+      allow create, update: if esAdminOSupervisor();
+      allow delete: if esAdmin();
+    }
   }
 }

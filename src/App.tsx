@@ -23,6 +23,7 @@ import { PaginaBasculas } from "@/features/basculas/PaginaBasculas";
 import { PaginaGenerarQr } from "@/features/basculas/PaginaGenerarQr";
 import { PaginaEscanearQr } from "@/features/basculas/PaginaEscanearQr";
 import { PaginaScanBascula } from "@/features/basculas/PaginaScanBascula";
+import { PaginaDetalleEquipo } from "@/features/equipos/PaginaDetalleEquipo";
 import { PaginaHistorialTiempoExtra } from "@/features/tiempoExtra/PaginaHistorialTiempoExtra";
 export default function App() {
   useAuthListener();
@@ -47,9 +48,10 @@ export default function App() {
             <Route path="/supervisor/inventario-global" element={<PaginaInventarioGlobal />} />
             <Route path="/supervisor/pedidos" element={<PaginaPedidos />} />
             `<Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />`n            <Route path="/supervisor/tiempo-extra" element={<PaginaTiempoExtra />} />
-            <Route path="/supervisor/basculas" element={<PaginaBasculas />} />
-            <Route path="/supervisor/basculas/generar-qr" element={<PaginaGenerarQr />} />
-            <Route path="/supervisor/basculas/escanear" element={<PaginaEscanearQr />} />
+            <Route path="/supervisor/equipos" element={<PaginaBasculas />} />
+            <Route path="/supervisor/equipos/:tabla" element={<PaginaBasculas />} />
+            <Route path="/supervisor/equipos/generar-qr" element={<PaginaGenerarQr />} />
+            <Route path="/supervisor/equipos/escanear" element={<PaginaEscanearQr />} />
             <Route path="/supervisor/tiempo-extra/historial" element={<PaginaHistorialTiempoExtra />} />
           </Route>
         </Route>
@@ -58,6 +60,7 @@ export default function App() {
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "operador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/basculas/scan/:id" element={<PaginaScanBascula />} />
+            <Route path="/equipos/:tabla/:tag" element={<PaginaDetalleEquipo />} />
           </Route>
         </Route>
 
@@ -69,8 +72,9 @@ export default function App() {
             <Route path="/operador/historial" element={<PaginaHistorial />} />
             <Route path="/operador/incidencias" element={<PaginaIncidencias />} />
             <Route path="/operador/tiempo-extra" element={<PaginaTiempoExtra />} />
-            <Route path="/operador/basculas" element={<PaginaBasculas />} />
-            <Route path="/operador/basculas/escanear" element={<PaginaEscanearQr />} />
+            <Route path="/operador/equipos" element={<PaginaBasculas />} />
+            <Route path="/operador/equipos/:tabla" element={<PaginaBasculas />} />
+            <Route path="/operador/equipos/escanear" element={<PaginaEscanearQr />} />
             <Route path="/operador/tiempo-extra/historial" element={<PaginaHistorialTiempoExtra />} />
           </Route>
         </Route>
