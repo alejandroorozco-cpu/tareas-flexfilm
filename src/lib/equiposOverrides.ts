@@ -79,16 +79,29 @@ export async function cargarTodosOverrides(): Promise<
 }
 
 // ------------------------------------------------------------
-// Obtener override de un equipo específico
+// Obtener override de un equipo específico.
+// Si no existe con la tabla actual, busca en CUALQUIER tabla
+// (para evitar duplicados cuando el equipo cambió de tabla).
 // ------------------------------------------------------------
 export async function obtenerOverride(
   tabla: TablaEquipo,
   tag: string
 ): Promise<OverrideEquipo | null> {
+  // 1. Buscar con la tabla específica
   const id = idOverride(tabla, tag);
   const snap = await getDoc(doc(db, COLECCION, id));
-  if (!snap.exists()) return null;
-  return snap.data() as OverrideEquipo;
+  if (snap.exists()) return snap.data() as OverrideEquipo;
+
+  // 2. Fallback: buscar en todas las colecciones por tag
+  const todas = await getDocs(collection(db, COLECCION));
+  for (const d of todas.docs) {
+    const data = d.data() as OverrideEquipo;
+    if (data.tag === tag) {
+      return data;
+    }
+  }
+
+  return null;
 }
 
 // ------------------------------------------------------------

@@ -17,7 +17,7 @@ interface Props {
 export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props) {
   const { usuario } = useAuthStore();
   const [guardando, setGuardando] = useState(false);
-  const [nuevoCertificado, setNuevoCertificado] = useState<string | null>(null);
+
 
   const [form, setForm] = useState({
     nombre: equipo?.nombre || "",
@@ -46,14 +46,6 @@ export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props)
     setForm((f) => ({ ...f, [campo]: valor }));
   }
 
-  function agregarCertificado() {
-    if (!nuevoCertificado) {
-      toast.error("Sube primero una imagen");
-      return;
-    }
-    setCertificados([...certificados, nuevoCertificado]);
-    setNuevoCertificado(null);
-  }
 
   function quitarCertificado(idx: number) {
     setCertificados(certificados.filter((_, i) => i !== idx));
@@ -170,37 +162,17 @@ export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props)
               </div>
             )}
 
-            {nuevoCertificado ? (
-              <div className="flex items-center gap-2">
-                <img
-                  src={nuevoCertificado}
-                  alt="Nuevo certificado"
-                  className="w-20 h-20 object-cover rounded-lg border border-slate-200"
-                />
-                <button
-                  type="button"
-                  onClick={agregarCertificado}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-dark transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Agregar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNuevoCertificado(null)}
-                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <SubirFoto
-                valor={null}
-                onChange={(url) => url && setNuevoCertificado(url)}
-                carpeta="equipos/certificados"
-                label="Subir certificado"
-              />
-            )}
+            <SubirFoto
+              valor={null}
+              onChange={(url) => {
+                if (url) {
+                  setCertificados((prev) => [...prev, url]);
+                  toast.success("Certificado agregado");
+                }
+              }}
+              carpeta="equipos/certificados"
+              label="Subir certificado"
+            />
           </div>
 
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
