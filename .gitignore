@@ -68,3 +68,7 @@ reglas_produccion.rules
 referencia_*.html.txt
 template_revisar.html.txt
 *.tmp
+
+# Archivos temporales de trabajo
+temp/
+*.tmp
