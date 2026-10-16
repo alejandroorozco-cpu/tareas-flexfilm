@@ -225,8 +225,16 @@ export async function actualizarBascula(
     }
   }
 
+  // Limpiar undefined (Firestore no los acepta)
+  const datosLimpios: any = {};
+  for (const [key, value] of Object.entries(datos)) {
+    if (value !== undefined) {
+      datosLimpios[key] = value;
+    }
+  }
+
   const updates: any = {
-    ...datos,
+    ...datosLimpios,
     actualizadoEn: Date.now(),
     actualizadoPor: usuario.uid,
     actualizadoPorNombre: usuario.nombre,

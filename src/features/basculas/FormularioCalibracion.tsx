@@ -156,22 +156,25 @@ export function FormularioCalibracion({
 
     setGuardando(true);
     try {
-      const datos = {
-        nombre: form.nombre.trim() || id, // si no ponen nombre, usa el ID
-        marca: form.marca.trim() || undefined,
-        modelo: form.modelo.trim() || undefined,
-        numeroSerie: form.numeroSerie.trim() || undefined,
-        fechaCalibracion: form.fechaCalibracion || undefined,
-        proximaCalibracion: form.proximaCalibracion || undefined,
-        tecnico: form.tecnico.trim() || undefined,
+      // Construir objeto SIN campos undefined (Firestore no los acepta)
+      const datos: any = {
+        nombre: form.nombre.trim() || id,
+        fechaCalibracion: form.fechaCalibracion || "",
         resultado: form.resultado,
-        notas: form.notas.trim() || undefined,
         fotoBascula: form.fotoBascula,
-        certificados: form.certificados.length > 0 ? form.certificados : undefined,
+        certificados: form.certificados, // siempre array (aunque vacío)
         gps,
-        // Campos extra (no están en el tipo pero los guardamos)
-        ...(({ linea: form.linea, area: form.area }) as any),
+        linea: form.linea,
+        area: form.area,
       };
+
+      // Solo agregar campos opcionales si tienen valor
+      if (form.marca.trim()) datos.marca = form.marca.trim();
+      if (form.modelo.trim()) datos.modelo = form.modelo.trim();
+      if (form.numeroSerie.trim()) datos.numeroSerie = form.numeroSerie.trim();
+      if (form.proximaCalibracion) datos.proximaCalibracion = form.proximaCalibracion;
+      if (form.tecnico.trim()) datos.tecnico = form.tecnico.trim();
+      if (form.notas.trim()) datos.notas = form.notas.trim();
 
       if (modo === "crear") {
         await activarBascula(id, datos as any, {
