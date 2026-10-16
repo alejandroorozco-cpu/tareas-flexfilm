@@ -2,10 +2,11 @@ import { useNavigate } from "react-router-dom";
 import { Wrench, Hash, Calendar, User, Layers, AlertCircle } from "lucide-react";
 import type { Equipo } from "@/lib/equipos";
 import { useAuthStore } from "@/store/authStore";
+import { urlOptimizada } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  equipo: Equipo;
+  equipo: Equipo & { _override?: { foto?: string } };
 }
 
 export function TarjetaEquipo({ equipo }: Props) {
@@ -27,9 +28,17 @@ export function TarjetaEquipo({ equipo }: Props) {
       {/* Header */}
       <div className="p-4 pb-3 border-b border-slate-100">
         <div className="flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-brand/10 flex-shrink-0">
-            <Wrench className="w-5 h-5 text-brand" />
-          </div>
+          {equipo._override?.foto ? (
+            <img
+              src={urlOptimizada(equipo._override.foto, 100, 100)}
+              alt={equipo.nombre}
+              className="w-12 h-12 rounded-lg object-cover flex-shrink-0"
+            />
+          ) : (
+            <div className="p-2 rounded-lg bg-brand/10 flex-shrink-0">
+              <Wrench className="w-5 h-5 text-brand" />
+            </div>
+          )}
           <div className="flex-1 min-w-0">
             <h3 className="font-bold text-slate-900 text-sm line-clamp-2 leading-tight">
               {equipo.nombre}

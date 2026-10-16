@@ -59,6 +59,9 @@ export interface OverrideEquipo {
   qrGeneradoEn?: number;
   qrGeneradoPor?: string;
   qrGeneradoPorNombre?: string;
+  // Foto + certificados
+  foto?: string;
+  certificados?: string[];
 }
 
 // ------------------------------------------------------------
@@ -231,6 +234,12 @@ export function fusionarEquipo(
       fusionado[c] = override[c];
     }
   });
+
+  // Foto y certificados (no están en Equipo pero los agregamos)
+  if (override.foto) fusionado.foto = override.foto;
+  if (override.certificados && override.certificados.length > 0) {
+    fusionado.certificados = override.certificados;
+  }
 
   fusionado._override = override;
   return fusionado;

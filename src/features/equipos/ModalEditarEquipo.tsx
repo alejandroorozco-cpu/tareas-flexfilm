@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { X, Save, Loader2 } from "lucide-react";
+import { X, Save, Loader2, Plus, Trash2, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { editarEquipo } from "@/lib/equiposOverrides";
 import type { Equipo, TablaEquipo } from "@/lib/equipos";
+import { SubirFoto } from "@/components/SubirFoto";
+import { urlOptimizada } from "@/lib/cloudinary";
 import { useAuthStore } from "@/store/authStore";
 
 interface Props {
-  equipo: Equipo;
+  equipo: (Equipo & { _override?: any }) | null;
   tabla: TablaEquipo;
   onClose: () => void;
   onGuardado: () => void;
@@ -15,25 +17,46 @@ interface Props {
 export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props) {
   const { usuario } = useAuthStore();
   const [guardando, setGuardando] = useState(false);
+  const [nuevoCertificado, setNuevoCertificado] = useState<string | null>(null);
 
   const [form, setForm] = useState({
-    nombre: equipo.nombre || "",
-    numeroSerie: equipo.numeroSerie || "",
-    tipo: equipo.tipo || "",
-    alcanceMedicion: equipo.alcanceMedicion || "",
-    exactitudRequerida: equipo.exactitudRequerida || "",
-    efectosLocales: equipo.efectosLocales || "",
-    efectosFinales: equipo.efectosFinales || "",
-    frecuencia: equipo.frecuencia || "",
-    justificacion: equipo.justificacion || "",
-    ejecutante: equipo.ejecutante || "",
-    fechaVerificacion: equipo.fechaVerificacion || "",
-    fechaProximaVerificacion: equipo.fechaProximaVerificacion || "",
-    referencia: equipo.referencia || "",
+    nombre: equipo?.nombre || "",
+    numeroSerie: equipo?.numeroSerie || "",
+    tipo: equipo?.tipo || "",
+    alcanceMedicion: equipo?.alcanceMedicion || "",
+    exactitudRequerida: equipo?.exactitudRequerida || "",
+    efectosLocales: equipo?.efectosLocales || "",
+    efectosFinales: equipo?.efectosFinales || "",
+    frecuencia: equipo?.frecuencia || "",
+    justificacion: equipo?.justificacion || "",
+    ejecutante: equipo?.ejecutante || "",
+    fechaVerificacion: equipo?.fechaVerificacion || "",
+    fechaProximaVerificacion: equipo?.fechaProximaVerificacion || "",
+    referencia: equipo?.referencia || "",
   });
+
+  const [foto, setFoto] = useState<string | null>(equipo?._override?.foto || null);
+  const [certificados, setCertificados] = useState<string[]>(
+    equipo?._override?.certificados || []
+  );
+
+  if (!equipo) return null;
 
   function set(campo: keyof typeof form, valor: string) {
     setForm((f) => ({ ...f, [campo]: valor }));
+  }
+
+  function agregarCertificado() {
+    if (!nuevoCertificado) {
+      toast.error("Sube primero una imagen");
+      return;
+    }
+    setCertificados([...certificados, nuevoCertificado]);
+    setNuevoCertificado(null);
+  }
+
+  function quitarCertificado(idx: number) {
+    setCertificados(certificados.filter((_, i) => i !== idx));
   }
 
   async function guardar() {
@@ -48,8 +71,11 @@ export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props)
     try {
       await editarEquipo(
         tabla,
-        equipo.tag,
-        form as Partial<Equipo>,
+        equipo!.tag,
+        {
+          ...form,
+          ...({ foto, certificados } as any),
+        } as any,
         { uid: usuario.uid, nombre: usuario.nombre }
       );
       toast.success("Equipo actualizado");
@@ -87,7 +113,18 @@ export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props)
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+        <div className="p-5 space-y-5 max-h-[70vh] overflow-y-auto">
+          {/* Foto */}
+          <div className="bg-slate-50 rounded-xl border border-slate-200 p-4">
+            <SubirFoto
+              valor={foto}
+              onChange={(url) => setFoto(url)}
+              carpeta="equipos"
+              label="Foto del equipo"
+            />
+          </div>
+
+          {/* Datos */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <Campo label="Nombre del equipo" value={form.nombre} onChange={(v) => set("nombre", v)} span2 />
             <Campo label="No. Serie" value={form.numeroSerie} onChange={(v) => set("numeroSerie", v)} />
@@ -102,6 +139,68 @@ export function ModalEditarEquipo({ equipo, tabla, onClose, onGuardado }: Props)
             <Campo label="Fecha de verificación" value={form.fechaVerificacion} onChange={(v) => set("fechaVerificacion", v)} />
             <Campo label="Fecha próxima verificación" value={form.fechaProximaVerificacion} onChange={(v) => set("fechaProximaVerificacion", v)} />
             <Campo label="Referencia" value={form.referencia} onChange={(v) => set("referencia", v)} span2 />
+          </div>
+
+          {/* Certificados */}
+          <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-2">
+              <FileText className="w-4 h-4" />
+              Certificados ({certificados.length})
+            </h3>
+
+            {certificados.length > 0 && (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                {certificados.map((url, idx) => (
+                  <div key={idx} className="relative group">
+                    <img
+                      src={urlOptimizada(url, 400, 400)}
+                      alt={`Certificado ${idx + 1}`}
+                      className="w-full h-24 object-cover rounded-lg border border-slate-200 cursor-pointer"
+                      onClick={() => window.open(url, "_blank")}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => quitarCertificado(idx)}
+                      className="absolute top-1 right-1 p-1 rounded-lg bg-red-500 text-white opacity-0 group-hover:opacity-100 transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {nuevoCertificado ? (
+              <div className="flex items-center gap-2">
+                <img
+                  src={nuevoCertificado}
+                  alt="Nuevo certificado"
+                  className="w-20 h-20 object-cover rounded-lg border border-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={agregarCertificado}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-dark transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Agregar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNuevoCertificado(null)}
+                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <SubirFoto
+                valor={null}
+                onChange={(url) => url && setNuevoCertificado(url)}
+                carpeta="equipos/certificados"
+                label="Subir certificado"
+              />
+            )}
           </div>
 
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">

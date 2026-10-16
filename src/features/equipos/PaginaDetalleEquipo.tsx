@@ -15,6 +15,7 @@ import {
   Pencil,
   Trash2,
   QrCode,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Equipo, TablaEquipo } from "@/lib/equipos";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/equiposOverrides";
 import { ModalEditarEquipo } from "./ModalEditarEquipo";
 import { ModalGenerarQrEquipo } from "./ModalGenerarQrEquipo";
+import { urlOptimizada } from "@/lib/cloudinary";
 import { useAuthStore } from "@/store/authStore";
 
 export function PaginaDetalleEquipo() {
@@ -39,6 +41,7 @@ export function PaginaDetalleEquipo() {
   const [error, setError] = useState("");
   const [modalEditar, setModalEditar] = useState(false);
   const [modalQr, setModalQr] = useState(false);
+  const [fotoAmpliada, setFotoAmpliada] = useState<string | null>(null);
 
   const esAdmin = usuario?.rol === "admin";
   const baseUrl = usuario?.rol === "operador" ? "/operador" : "/supervisor";
@@ -257,6 +260,21 @@ export function PaginaDetalleEquipo() {
           </span>
         </div>
 
+        {/* Foto del equipo */}
+        {equipo._override?.foto && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-3">
+              Foto del equipo
+            </h2>
+            <img
+              src={urlOptimizada(equipo._override.foto, 1200, 900)}
+              alt={equipo.nombre}
+              className="w-full max-h-96 object-contain rounded-xl cursor-pointer bg-slate-50"
+              onClick={() => setFotoAmpliada(equipo._override!.foto!)}
+            />
+          </div>
+        )}
+
         {/* Datos generales */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
           <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
@@ -269,6 +287,27 @@ export function PaginaDetalleEquipo() {
             <Info label="Frecuencia" value={equipo.frecuencia} icon={Calendar} />
           </div>
         </div>
+
+        {/* Certificados */}
+        {equipo._override?.certificados && equipo._override.certificados.length > 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-2">
+              <FileText className="w-4 h-4" />
+              Certificados ({equipo._override.certificados.length})
+            </h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {equipo._override.certificados.map((url: string, idx: number) => (
+                <img
+                  key={idx}
+                  src={urlOptimizada(url, 400, 400)}
+                  alt={`Certificado ${idx + 1}`}
+                  className="w-full h-32 object-cover rounded-lg border border-slate-200 cursor-pointer hover:border-brand transition"
+                  onClick={() => setFotoAmpliada(url)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Medición */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
@@ -346,6 +385,26 @@ export function PaginaDetalleEquipo() {
           </div>
         </div>
       </div>
+
+      {/* Modal foto ampliada */}
+      {fotoAmpliada && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setFotoAmpliada(null)}
+        >
+          <button
+            onClick={() => setFotoAmpliada(null)}
+            className="absolute top-4 right-4 p-2 rounded-lg bg-white/10 text-white hover:bg-white/20 transition"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={fotoAmpliada}
+            alt="Foto ampliada"
+            className="max-w-full max-h-full object-contain"
+          />
+        </div>
+      )}
 
       {/* Modales */}
       {modalEditar && (
