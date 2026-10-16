@@ -59,3 +59,12 @@ vite.config.js
 vite.config.d.ts
 
 backups/
+
+# Archivos temporales de diagnóstico
+indices_local.json
+indices_produccion.json
+reglas_produccion.rules
+*_nuevo.html
+referencia_*.html.txt
+template_revisar.html.txt
+*.tmp

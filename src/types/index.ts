@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // Tipos del dominio
 // ============================================================
 
@@ -209,3 +209,57 @@ export function normalizarTipo(tarea: Tarea): TipoTarea {
   return "montacargas";
 }
 
+
+// ============================================================
+// Módulo de Básculas — Calibración
+// ============================================================
+
+export type ResultadoCalibracion = "aprobado" | "rechazado" | "condicional";
+
+export interface GpsBascula {
+  lat: number;
+  lng: number;
+  precision?: number;
+  capturadoEn: number;
+}
+
+export interface RegistroCalibracion {
+  fecha: string;
+  tecnico: string;
+  resultado: ResultadoCalibracion;
+  notas?: string;
+  fotoBascula?: string;
+  certificados?: string[];
+  gps?: GpsBascula;
+  actualizadoEn: number;
+  actualizadoPor: string;
+  actualizadoPorNombre: string;
+}
+
+export interface Bascula {
+  id: string;
+  virgen?: boolean;      // true = QR generado sin activar
+  activadoEn?: number;
+  activadoPor?: string;
+  activadoPorNombre?: string;
+  nombre: string;
+  marca?: string;
+  modelo?: string;
+  numeroSerie?: string;
+  fechaCalibracion?: string;
+  proximaCalibracion?: string;
+  tecnico?: string;
+  resultado?: ResultadoCalibracion;
+  notas?: string;
+  fotoBascula?: string;
+  certificados?: string[];
+  gps?: GpsBascula;
+  creadoEn: number;
+  creadoPor: string;
+  creadoPorNombre: string;
+  actualizadoEn?: number;
+  actualizadoPor?: string;
+  actualizadoPorNombre?: string;
+  historialCalibraciones?: RegistroCalibracion[];
+  eliminada?: boolean;
+}

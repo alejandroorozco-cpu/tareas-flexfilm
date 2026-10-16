@@ -1,5 +1,6 @@
-﻿// ============================================================
-// Generador de PDF de Tiempo Extra — Soporta múltiples bloques
+// ============================================================
+// Generador de PDF de Tiempo Extra
+// 1 bloque = 1 HTML completo, idéntico al template original
 // ============================================================
 import type { BloqueTiempoExtra } from "./tiempoExtra";
 import { formatearFecha } from "./tiempoExtra";
@@ -15,136 +16,154 @@ export interface DatosPdfTiempoExtra {
 }
 
 /**
- * Carga el template HTML y genera UNA pagina por cada bloque.
- * Devuelve un string con TODAS las paginas unidas para imprimir.
+ * Genera el HTML COMPLETO de UN bloque (idéntico al template original).
  */
-export async function generarHtmlTiempoExtra(
-  datos: DatosPdfTiempoExtra
-): Promise<string> {
-  // Cargar template
-  const res = await fetch("/templates/tiempo-extra.html");
-  const templateOriginal = await res.text();
-
-  // Extraer SOLO el contenido del <div class="page"> del template.
-  // El template tiene: <html>...<body>...<div class="page">...</div>...</body></html>
-  // Vamos a obtener el head + body para reusar.
-  
-  const matchHead = templateOriginal.match(/<head>([\s\S]*?)<\/head>/);
-  const headContenido = matchHead ? matchHead[1] : "";
-  
-  const matchPage = templateOriginal.match(/<div class="page"[\s\S]*?<\/div>\s*<\/body>/);
-  // Mejor: extraer todo el <div class="page"...>...</div> completo (dificil con regex)
-  // Vamos a separar en "inicio" (hasta <div class="page") y "fin" (despues del cierre)
-  
-  const idxPageStart = templateOriginal.indexOf('<div class="page"');
-  const idxBodyEnd = templateOriginal.lastIndexOf('</body>');
-  
-  if (idxPageStart === -1 || idxBodyEnd === -1) {
-    throw new Error("No se encontro <div class=\"page\"> en el template");
-  }
-
-  const antesDelPage = templateOriginal.substring(0, idxPageStart);
-  const desdeBodyEnd = templateOriginal.substring(idxBodyEnd);
-  
-  // Extraer el contenido del primer <div class="page">...</div> hasta el cierre de body
-  // El page termina justo antes de </body>
-  const pageTemplate = templateOriginal.substring(idxPageStart, idxBodyEnd);
-
-  // Ahora generar UNA PAGINA POR BLOQUE
-  const paginas = datos.bloques.map((bloque, idx) => {
-    return construirPagina(pageTemplate, datos, bloque, idx + 1, datos.bloques.length);
-  });
-
-  // Unir todo: antes del page + (page1 + page2 + ...) + cierre del body
-  const htmlFinal = antesDelPage + paginas.join("\n") + desdeBodyEnd;
-  
-  return htmlFinal;
-}
-
-/**
- * Construye UNA pagina para UN bloque.
- * El template tiene posiciones absolutas (pdf2htmlEX), asi que cada
- * pagina es independiente con su propio <div class="page">.
- */
-function construirPagina(
-  pageTemplate: string,
+export async function generarHtmlUnBloque(
   datos: DatosPdfTiempoExtra,
-  bloque: BloqueTiempoExtra,
-  numeroBloque: number,
-  totalBloques: number
-): string {
-  let html = pageTemplate;
+  indexBloque: number
+): Promise<string> {
+  const bloque = datos.bloques[indexBloque];
+  if (!bloque) throw new Error(`Bloque ${indexBloque} no existe`);
 
-  // ID unico por pagina para evitar colisiones de CSS
-  html = html.replace('id="p0"', `id="p0-bloque-${numeroBloque}"`);
+  const res = await fetch("/templates/tiempo-extra.html");
+  if (!res.ok) throw new Error(`No se pudo cargar el template: ${res.status}`);
 
-  // ============================================================
-  // Reemplazos generales (mismos en cada pagina)
-  // ============================================================
-  html = html.replace(/\{\{nombre_completo\}\}/g, escaparHtml(datos.nombreCompleto));
-  html = html.replace(/\{\{no_empleado\}\}/g, escaparHtml(datos.noEmpleado));
-  html = html.replace(/\{\{departamento\}\}/g, escaparHtml(datos.departamento));
-  html = html.replace(/\{\{turno\}\}/g, escaparHtml(datos.turno));
-  html = html.replace(/\{\{puesto\}\}/g, escaparHtml(datos.puesto));
+  let html = await res.text();
 
-  // Checkbox de categoria
-  html = html.replace(
-    /\{\{cat_sindicalizado\}\}/g,
-    datos.categoria === "Sindicalizado" ? "[X]" : "[ ]"
-  );
-  html = html.replace(
-    /\{\{cat_nosindicalizado\}\}/g,
-    datos.categoria === "No Sindicalizado" ? "[X]" : "[ ]"
-  );
+  html = rep(html, "nombre_completo", datos.nombreCompleto);
+  html = rep(html, "no_empleado", datos.noEmpleado);
+  html = rep(html, "departamento", datos.departamento);
+  html = rep(html, "turno", datos.turno);
+  html = rep(html, "puesto", datos.puesto);
+  html = rep(html, "cat_sindicalizado", datos.categoria === "Sindicalizado" ? "[X]" : "[ ]");
+  html = rep(html, "cat_nosindicalizado", datos.categoria === "No Sindicalizado" ? "[X]" : "[ ]");
 
-  // ============================================================
-  // Reemplazos especificos del bloque
-  // ============================================================
-  html = html.replace(/\{\{fecha_aplicacion\}\}/g, escaparHtml(formatearFecha(bloque.fechaAplicacion)));
-  html = html.replace(/\{\{hora_inicio\}\}/g, escaparHtml(bloque.horaInicio));
-  html = html.replace(/\{\{hora_fin\}\}/g, escaparHtml(bloque.horaFin));
-  html = html.replace(/\{\{total_horas\}\}/g, escaparHtml(bloque.totalHoras));
-  html = html.replace(/\{\{descripcion\}\}/g, escaparHtml(bloque.descripcion));
+  html = rep(html, "fecha_aplicacion", formatearFecha(bloque.fechaAplicacion));
+  html = rep(html, "hora_inicio", bloque.horaInicio);
+  html = rep(html, "hora_fin", bloque.horaFin);
+  html = rep(html, "total_horas", bloque.totalHoras);
+  html = rep(html, "td_habil", bloque.tipoDia === "Habil" ? "[X]" : "[ ]");
+  html = rep(html, "td_sabado", bloque.tipoDia === "Sabado" ? "[X]" : "[ ]");
+  html = rep(html, "td_domingo", bloque.tipoDia === "Domingo" ? "[X]" : "[ ]");
+  html = rep(html, "td_festivo", bloque.tipoDia === "Festivo" ? "[X]" : "[ ]");
+  html = rep(html, "mot_emergencia", bloque.motivo === "Emergencia" ? "[X]" : "[ ]");
+  html = rep(html, "mot_cierre", bloque.motivo === "Cierre" ? "[X]" : "[ ]");
+  html = rep(html, "mot_auditoria", bloque.motivo === "Auditoria" ? "[X]" : "[ ]");
+  html = rep(html, "descripcion", bloque.descripcion);
+  html = rep(html, "plan_no", !bloque.pudoPlanearse ? "[X]" : "[ ]");
+  html = rep(html, "plan_si", bloque.pudoPlanearse ? "[X]" : "[ ]");
+  html = rep(html, "plan_explicacion", bloque.explicacion || "N/A");
 
-  // Checkbox de tipo de dia
-  html = html.replace(/\{\{td_habil\}\}/g, bloque.tipoDia === "Habil" ? "[X]" : "[ ]");
-  html = html.replace(/\{\{td_sabado\}\}/g, bloque.tipoDia === "Sabado" ? "[X]" : "[ ]");
-  html = html.replace(/\{\{td_domingo\}\}/g, bloque.tipoDia === "Domingo" ? "[X]" : "[ ]");
-  html = html.replace(/\{\{td_festivo\}\}/g, bloque.tipoDia === "Festivo" ? "[X]" : "[ ]");
+  html = rep(html, "inv_nombre", datos.nombreCompleto);
+  html = rep(html, "inv_no", datos.noEmpleado);
+  html = rep(html, "inv_area", datos.departamento);
+  html = rep(html, "inv_horas", bloque.totalHoras);
 
-  // Checkbox de motivo
-  html = html.replace(/\{\{mot_emergencia\}\}/g, bloque.motivo === "Emergencia" ? "[X]" : "[ ]");
-  html = html.replace(/\{\{mot_cierre\}\}/g, bloque.motivo === "Cierre" ? "[X]" : "[ ]");
-  html = html.replace(/\{\{mot_auditoria\}\}/g, bloque.motivo === "Auditoria" ? "[X]" : "[ ]");
-
-  // Pudo planearse
-  html = html.replace(/\{\{plan_no\}\}/g, !bloque.pudoPlanearse ? "[X]" : "[ ]");
-  html = html.replace(/\{\{plan_si\}\}/g, bloque.pudoPlanearse ? "[X]" : "[ ]");
-  html = html.replace(/\{\{plan_explicacion\}\}/g, escaparHtml(bloque.explicacion || "N/A"));
-
-  // Personal involucrado (mismo empleado por ahora)
-  html = html.replace(/\{\{inv_nombre\}\}/g, escaparHtml(datos.nombreCompleto));
-  html = html.replace(/\{\{inv_no\}\}/g, escaparHtml(datos.noEmpleado));
-  html = html.replace(/\{\{inv_area\}\}/g, escaparHtml(datos.departamento));
-  html = html.replace(/\{\{inv_horas\}\}/g, escaparHtml(bloque.totalHoras));
-
-  // ============================================================
-  // Reglas de impresion: cada pagina se separa con page-break
-  // ============================================================
-  // Agregar un estilo inline de page-break-after si no es la ultima
-  if (numeroBloque < totalBloques) {
-    // Buscamos el cierre del div.page y le inyectamos el estilo
-    html = html.replace(
-      /(<\/div>)\s*$/,
-      '<style>.page { page-break-after: always; break-after: page; }</style>$1'
-    );
-  }
+  html = html.replace(/\{\{[^}]+\}\}/g, "");
 
   return html;
 }
 
-function escaparHtml(texto: string): string {
-  return (texto || "")
+/**
+ * Compatibilidad: devuelve el primer bloque.
+ */
+export async function generarHtmlTiempoExtra(
+  datos: DatosPdfTiempoExtra
+): Promise<string> {
+  return generarHtmlUnBloque(datos, 0);
+}
+
+/**
+ * Abre UNA pestaña con TODOS los bloques apilados en iframes.
+ * Cada iframe = 1 página. Al imprimir, cada iframe = 1 hoja.
+ */
+export async function imprimirTodosLosBloques(
+  datos: DatosPdfTiempoExtra
+): Promise<void> {
+  // Generar todos los HTMLs
+  const htmls: string[] = [];
+  for (let i = 0; i < datos.bloques.length; i++) {
+    htmls.push(await generarHtmlUnBloque(datos, i));
+  }
+
+  // Convertir cada HTML a Blob URL (evita problemas de escalado de srcdoc)
+  const iframesHtml = htmls
+    .map((h, i) => {
+      const blob = new Blob([h], { type: "text/html" });
+      const url = URL.createObjectURL(blob);
+      return `
+    <iframe
+      class="bloque-iframe"
+      data-bloque="${i + 1}"
+      src="${url}"
+      style="width: 816px; height: 1056px; border: 0; display: block; margin: 0 auto 16px; page-break-after: always; break-after: page;"
+      frameborder="0"
+    ></iframe>
+  `;
+    })
+    .join("");
+
+  const documento = `
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tiempo Extra — ${datos.nombreCompleto}</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: #e8e8e8; }
+  .bloque-iframe { background: white; }
+  @media print {
+    html, body { background: white; }
+    .bloque-iframe { 
+      page-break-after: always; 
+      break-after: page;
+      width: 100%;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+    }
+    .bloque-iframe:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+  }
+</style>
+</head>
+<body>
+${iframesHtml}
+<script>
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      window.focus();
+      window.print();
+    }, 2000);
+  });
+</script>
+</body>
+</html>
+`;
+
+  const blob = new Blob([documento], { type: "text/html" });
+  const url = URL.createObjectURL(blob);
+
+  const ventana = window.open(url, "_blank");
+  if (!ventana) {
+    URL.revokeObjectURL(url);
+    throw new Error("Permite las ventanas emergentes para imprimir");
+  }
+
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// ------------------------------------------------------------
+function rep(html: string, clave: string, valor: string): string {
+  const regex = new RegExp("\\{\\{" + clave + "\\}\\}", "g");
+  return html.replace(regex, esc(valor));
+}
+
+function esc(t: string): string {
+  return (t || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

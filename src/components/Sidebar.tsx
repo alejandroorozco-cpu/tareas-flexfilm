@@ -1,4 +1,4 @@
-﻿import { NavLink } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -11,6 +11,7 @@ import {
   ShoppingCart,
   Calendar,
   FileText,
+  Scale,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -33,6 +34,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
+    { to: "/supervisor/basculas", label: "Básculas", icon: Scale },
   ],
   supervisor: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
@@ -45,11 +47,14 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
+    { to: "/supervisor/basculas", label: "Básculas", icon: Scale },
   ],
   operador: [
     { to: "/operador", label: "Dashboard", icon: LayoutDashboard },
     { to: "/operador/inventario", label: "Mi inventario", icon: Package },
     { to: "/operador/pedidos", label: "Pedidos", icon: ShoppingCart },
+    { to: "/operador/tiempo-extra", label: "Tiempo Extra", icon: FileText },
+    { to: "/operador/basculas", label: "Básculas", icon: Scale },
     { to: "/operador/historial", label: "Historial", icon: History },
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
   ],

@@ -1,4 +1,5 @@
-﻿import { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Plus,
@@ -8,8 +9,9 @@ import {
   Save,
   Eye,
   FileText,
+  History,
 } from "lucide-react";
-import { generarHtmlTiempoExtra } from "@/lib/generarPdfTiempoExtra";
+import { generarHtmlTiempoExtra, imprimirTodosLosBloques } from "@/lib/generarPdfTiempoExtra";
 import { crearSolicitud } from "@/lib/tiempoExtra";
 import type { BloqueTiempoExtra, TipoDia, Motivo } from "@/lib/tiempoExtra";
 import { useAuthStore } from "@/store/authStore";
@@ -29,6 +31,10 @@ const BLOQUE_INICIAL: BloqueTiempoExtra = {
 
 export function PaginaTiempoExtra() {
   const { usuario } = useAuthStore();
+  const navigate = useNavigate();
+  const historialUrl = usuario?.rol === "operador"
+    ? "/operador/tiempo-extra/historial"
+    : "/supervisor/tiempo-extra/historial";
   const [datos, setDatos] = useState({
     nombreCompleto: usuario?.nombre ?? "",
     noEmpleado: usuario?.noEmpleado ?? "",
@@ -39,6 +45,7 @@ export function PaginaTiempoExtra() {
   });
   const [bloques, setBloques] = useState<BloqueTiempoExtra[]>([BLOQUE_INICIAL]);
   const [previewHtml, setPreviewHtml] = useState<string>("");
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string>("");
   const [cargandoPreview, setCargandoPreview] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
@@ -53,6 +60,12 @@ export function PaginaTiempoExtra() {
           bloques,
         });
         setPreviewHtml(html);
+        // Crear Blob URL (permite cargar recursos relativos)
+        setPreviewBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          const blob = new Blob([html], { type: "text/html" });
+          return URL.createObjectURL(blob);
+        });
       } catch (e) {
         console.error("Error generando preview:", e);
       } finally {
@@ -86,26 +99,26 @@ export function PaginaTiempoExtra() {
     setBloques((prev) => prev.filter((_, i) => i !== idx));
   }
 
-  function imprimir() {
-    if (!previewHtml) {
-      toast.error("El preview aun no esta listo");
+  async function imprimir() {
+    if (bloques.length === 0) {
+      toast.error("Agrega al menos un bloque");
       return;
     }
 
-    // Abrir en nueva ventana y disparar print
-    const ventana = window.open("", "_blank");
-    if (!ventana) {
-      toast.error("Permite las ventanas emergentes");
-      return;
+    try {
+      await imprimirTodosLosBloques({
+        nombreCompleto: datos.nombreCompleto,
+        noEmpleado: datos.noEmpleado,
+        departamento: datos.departamento,
+        turno: datos.turno,
+        puesto: datos.puesto,
+        categoria: datos.categoria as "Sindicalizado" | "No Sindicalizado",
+        bloques,
+      });
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al imprimir");
     }
-    ventana.document.write(previewHtml);
-    ventana.document.close();
-
-    // Esperar a que carguen las fuentes
-    setTimeout(() => {
-      ventana.focus();
-      ventana.print();
-    }, 800);
   }
 
   async function guardar() {
@@ -148,6 +161,13 @@ export function PaginaTiempoExtra() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button
+            onClick={() => navigate(historialUrl)}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-brand hover:bg-brand/5 hover:text-brand transition"
+          >
+            <History className="w-4 h-4" />
+            Historial
+          </button>
+          <button
             onClick={guardar}
             disabled={guardando}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-green-300 hover:bg-green-50 hover:text-green-700 transition disabled:opacity-50"
@@ -159,18 +179,11 @@ export function PaginaTiempoExtra() {
             )}
             Guardar
           </button>
-          <button
-            onClick={imprimir}
-            disabled={!previewHtml || cargandoPreview}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
-          >
-            <Printer className="w-4 h-4" />
-            Imprimir / PDF
-          </button>
+
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6">
         {/* ====================== FORMULARIO ====================== */}
         <div className="space-y-4">
           {/* Datos del empleado */}
@@ -323,13 +336,17 @@ export function PaginaTiempoExtra() {
                     Descripcion detallada
                   </label>
                   <textarea
-                    rows={2}
                     value={bloque.descripcion}
-                    onChange={(e) =>
-                      actualizarBloque(idx, "descripcion", e.target.value)
-                    }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 resize-none"
+                    onChange={(e) => {
+                      actualizarBloque(idx, "descripcion", e.target.value);
+                      // Auto-grow
+                      e.target.style.height = "auto";
+                      e.target.style.height = e.target.scrollHeight + "px";
+                    }}
+                    rows={2}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 resize-none overflow-hidden"
                     placeholder="Describe el trabajo a realizar..."
+                    style={{ minHeight: "60px" }}
                   />
                 </div>
                 <div className="col-span-2">
@@ -410,7 +427,7 @@ export function PaginaTiempoExtra() {
             {previewHtml ? (
               <iframe
                 title="Preview"
-                srcDoc={previewHtml}
+                src={previewBlobUrl}
                 className="w-full"
                 style={{ height: "900px", border: 0 }}
               />
