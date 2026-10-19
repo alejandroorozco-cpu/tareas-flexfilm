@@ -24,6 +24,12 @@ import { PaginaGenerarQr } from "@/features/basculas/PaginaGenerarQr";
 import { PaginaEscanearQr } from "@/features/basculas/PaginaEscanearQr";
 import { PaginaScanBascula } from "@/features/basculas/PaginaScanBascula";
 import { PaginaDetalleEquipo } from "@/features/equipos/PaginaDetalleEquipo";
+import { PaginaCompras } from "@/features/compras/PaginaCompras";
+import { PaginaCotizarPublica } from "@/features/compras/PaginaCotizarPublica";
+import TestRfqPdf from "@/features/TestRfqPdf";
+import { PaginaProveedoresTemporales } from "@/features/compras/PaginaProveedoresTemporales";
+import { PaginaCotizaciones } from "@/features/compras/PaginaCotizaciones";
+import { PaginaRespuestasRfq } from "@/features/compras/PaginaRespuestasRfq";
 import { PaginaHistorialTiempoExtra } from "@/features/tiempoExtra/PaginaHistorialTiempoExtra";
 export default function App() {
   useAuthListener();
@@ -34,9 +40,11 @@ export default function App() {
       <Toaster position="top-right" richColors />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/cotizar/:token" element={<PaginaCotizarPublica />} />
+        <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         `<Route path="/sin-permiso" element={<SinPermiso />} />`n
 
-        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor"]} />}>
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor" element={<PanelSupervisor />} />
             <Route path="/supervisor/resumen" element={<PaginaReporteSemanal />} />
@@ -61,6 +69,16 @@ export default function App() {
           <Route element={<PanelLayout />}>
             <Route path="/basculas/scan/:id" element={<PaginaScanBascula />} />
             <Route path="/equipos/:tabla/:tag" element={<PaginaDetalleEquipo />} />
+          </Route>
+        </Route>
+
+        {/* Grupo: Compras (admin + supervisor + comprador) */}
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/supervisor/compras" element={<PaginaCompras />} />
+            <Route path="/supervisor/compras/proveedores" element={<PaginaProveedoresTemporales />} />
+            <Route path="/supervisor/compras/cotizaciones" element={<PaginaCotizaciones />} />
+            <Route path="/supervisor/compras/cotizaciones/:rfqNo" element={<PaginaRespuestasRfq />} />
           </Route>
         </Route>
 

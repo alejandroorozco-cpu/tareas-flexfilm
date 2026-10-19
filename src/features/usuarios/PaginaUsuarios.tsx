@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useUsuarios } from "@/hooks/useUsuarios";
 import { useAuthStore } from "@/store/authStore";
 import { ModalCrearUsuario } from "./ModalCrearUsuario";
@@ -44,7 +44,7 @@ export function PaginaUsuarios() {
   }
 
   const lista = Object.values(usuarios).sort((a, b) => {
-    const orden = { admin: 0, supervisor: 1, operador: 2 };
+    const orden = { admin: 0, supervisor: 1, comprador: 2, operador: 3 };
     if (orden[a.rol] !== orden[b.rol]) return orden[a.rol] - orden[b.rol];
     return a.nombre.localeCompare(b.nombre);
   });
@@ -122,6 +122,7 @@ export function PaginaUsuarios() {
             const rolBadge = {
               admin: "bg-purple-100 text-purple-700",
               supervisor: "bg-blue-100 text-blue-700",
+              comprador: "bg-amber-100 text-amber-700",
               operador: "bg-slate-100 text-slate-700",
             }[u.rol];
 

@@ -1,4 +1,4 @@
-﻿import { Navigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
 
 export function RedirigirPorRol() {
@@ -14,5 +14,6 @@ export function RedirigirPorRol() {
 
   if (!usuario) return <Navigate to="/login" replace />;
   if (usuario.rol === "operador") return <Navigate to="/operador" replace />;
+  if (usuario.rol === "comprador") return <Navigate to="/supervisor/compras" replace />;
   return <Navigate to="/supervisor" replace />;
 }

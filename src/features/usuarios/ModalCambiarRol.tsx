@@ -1,6 +1,6 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Loader2, Shield, ShieldCheck, Users, UserCog } from "lucide-react";
+import { Loader2, Shield, ShieldCheck, Users, UserCog, ShoppingBag } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { cambiarRolUsuario } from "./usuariosService";
 import { cn } from "@/lib/utils";
@@ -32,6 +32,13 @@ const ROLES: {
     desc: "Ejecuta tareas de supervisores. Ve todas las tareas de supervisores.",
     icon: UserCog,
     color: "text-blue-700",
+  },
+  {
+    value: "comprador",
+    label: "Comprador",
+    desc: "Acceso al módulo de Compras. Asigna proveedores, genera cotizaciones y envía RFQs.",
+    icon: ShoppingBag,
+    color: "text-amber-700",
   },
   {
     value: "admin",

@@ -1,0 +1,497 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
+import {
+  Search,
+  Loader2,
+  Package,
+  Hash,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  X,
+  Send,
+  Users,
+  Building2,
+  FileText,
+} from "lucide-react";
+import type { PRItem } from "@/types/compras";
+import { cn } from "@/lib/utils";
+import { ModalAsignarProveedor } from "./ModalAsignarProveedor";
+
+const POR_PAGINA = 50;
+
+type FiltroFecha = "todas" | "hoy" | "semana" | "mes" | "rango";
+
+export function PaginaCompras() {
+  const navigate = useNavigate();
+  const [items, setItems] = useState<PRItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pagina, setPagina] = useState(1);
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroEstatus, setFiltroEstatus] = useState("todos");
+  const [filtroFecha, setFiltroFecha] = useState<FiltroFecha>("todas");
+  const [fechaDesde, setFechaDesde] = useState("");
+  const [fechaHasta, setFechaHasta] = useState("");
+  const [cargando, setCargando] = useState(true);
+  
+  // Selección
+  const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
+  const [modalAsignar, setModalAsignar] = useState(false);
+
+  // Cargar datos desde Supabase
+  async function cargar() {
+    setCargando(true);
+    try {
+      let query = supabase
+        .from("pr_items")
+        .select(`
+          *,
+          proveedor:proveedores(id, vendor_name, email_address, vendor_type),
+          pr:prs(id, req_no, estatus)
+        `, { count: "exact" });
+
+      // Filtro de búsqueda (multi-columna + PR número)
+      if (busqueda.trim()) {
+        const q = busqueda.trim();
+        const filtros = [
+          `item_code.ilike.%${q}%`,
+          `descripcion.ilike.%${q}%`,
+          `po_number.ilike.%${q}%`,
+          `vendor_name.ilike.%${q}%`,
+        ];
+
+        // Buscar también en prs (req_no)
+        const { data: prsMatch } = await supabase
+          .from("prs")
+          .select("id")
+          .ilike("req_no", `%${q}%`)
+          .limit(500);
+
+        if (prsMatch && prsMatch.length > 0) {
+          const prIds = prsMatch.map((p) => p.id).join(",");
+          filtros.push(`pr_id.in.(${prIds})`);
+        }
+
+        query = query.or(filtros.join(","));
+      }
+
+      // Filtro estatus
+      if (filtroEstatus === "sin_proveedor") {
+        query = query.is("proveedor_id", null);
+      } else if (filtroEstatus === "con_proveedor") {
+        query = query.not("proveedor_id", "is", null);
+      }
+
+      // Filtro fecha (REQ_DATE)
+      if (filtroFecha !== "todas") {
+        let desde = "";
+        let hasta = "";
+
+        const hoy = new Date();
+        if (filtroFecha === "hoy") {
+          desde = hasta = hoy.toISOString().split("T")[0];
+        } else if (filtroFecha === "semana") {
+          const hace7 = new Date(hoy);
+          hace7.setDate(hoy.getDate() - 7);
+          desde = hace7.toISOString().split("T")[0];
+          hasta = hoy.toISOString().split("T")[0];
+        } else if (filtroFecha === "mes") {
+          const hace30 = new Date(hoy);
+          hace30.setDate(hoy.getDate() - 30);
+          desde = hace30.toISOString().split("T")[0];
+          hasta = hoy.toISOString().split("T")[0];
+        } else if (filtroFecha === "rango") {
+          desde = fechaDesde;
+          hasta = fechaHasta;
+        }
+
+        if (desde) query = query.gte("req_date", desde);
+        if (hasta) query = query.lte("req_date", hasta);
+      }
+
+      // Paginación
+      const desde = (pagina - 1) * POR_PAGINA;
+      const hasta = desde + POR_PAGINA - 1;
+
+      const { data, count, error } = await query
+        .range(desde, hasta)
+        .order("id", { ascending: false });
+
+      if (error) throw error;
+
+      setItems(data || []);
+      setTotal(count || 0);
+    } catch (e: any) {
+      console.error(e);
+      toast.error("Error al cargar compras: " + e.message);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    const timeoutId = setTimeout(() => cargar(), busqueda ? 400 : 0);
+    return () => clearTimeout(timeoutId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pagina, filtroEstatus, busqueda, filtroFecha, fechaDesde, fechaHasta]);
+
+  const totalPaginas = Math.ceil(total / POR_PAGINA);
+
+  // Toggle selección
+  function toggleSeleccion(id: number) {
+    const nuevo = new Set(seleccionados);
+    if (nuevo.has(id)) nuevo.delete(id);
+    else nuevo.add(id);
+    setSeleccionados(nuevo);
+  }
+
+  function toggleTodos() {
+    if (seleccionados.size === items.length) {
+      setSeleccionados(new Set());
+    } else {
+      setSeleccionados(new Set(items.map((i) => i.id)));
+    }
+  }
+
+  function limpiarFiltros() {
+    setBusqueda("");
+    setFiltroEstatus("todos");
+    setFiltroFecha("todas");
+    setFechaDesde("");
+    setFechaHasta("");
+    setPagina(1);
+  }
+
+  const hayFiltrosActivos =
+    busqueda ||
+    filtroEstatus !== "todos" ||
+    filtroFecha !== "todas";
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto pb-24">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Package className="w-8 h-8 text-slate-400" />
+            Compras (PRs)
+          </h1>
+          <p className="text-slate-500 mt-1">
+            {total.toLocaleString()} items encontrados
+            {seleccionados.size > 0 && ` · ${seleccionados.size} seleccionados`}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => navigate("/supervisor/compras/proveedores")}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 transition"
+          >
+            <Building2 className="w-4 h-4" />
+            Proveedores temporales
+          </button>
+          <button
+            onClick={() => navigate("/supervisor/compras/cotizaciones")}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-brand hover:bg-brand/5 hover:text-brand transition"
+          >
+            <FileText className="w-4 h-4" />
+            Ver cotizaciones
+          </button>
+        </div>
+      </div>
+
+      {/* Filtros */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Búsqueda */}
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+              Buscar
+            </label>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Buscar por código, descripción, PR, PO o proveedor..."
+                value={busqueda}
+                onChange={(e) => {
+                  setBusqueda(e.target.value);
+                  setPagina(1);
+                }}
+                className="w-full pl-10 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+              />
+            </div>
+          </div>
+
+          {/* Estatus */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+              Estatus Proveedor
+            </label>
+            <select
+              value={filtroEstatus}
+              onChange={(e) => {
+                setFiltroEstatus(e.target.value);
+                setPagina(1);
+              }}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+            >
+              <option value="todos">Todos</option>
+              <option value="sin_proveedor">Sin proveedor</option>
+              <option value="con_proveedor">Con proveedor</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Filtro fecha */}
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+              Fecha PR
+            </label>
+            <div className="flex gap-1">
+              {[
+                { v: "todas", l: "Todas" },
+                { v: "hoy", l: "Hoy" },
+                { v: "semana", l: "Últ. semana" },
+                { v: "mes", l: "Últ. mes" },
+                { v: "rango", l: "Rango" },
+              ].map((op) => (
+                <button
+                  key={op.v}
+                  onClick={() => setFiltroFecha(op.v as FiltroFecha)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg border text-xs font-semibold transition",
+                    filtroFecha === op.v
+                      ? "border-brand bg-brand/5 text-brand"
+                      : "border-slate-200 text-slate-600 hover:border-slate-300"
+                  )}
+                >
+                  {op.l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filtroFecha === "rango" && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+                  Desde
+                </label>
+                <input
+                  type="date"
+                  value={fechaDesde}
+                  onChange={(e) => setFechaDesde(e.target.value)}
+                  className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+                  Hasta
+                </label>
+                <input
+                  type="date"
+                  value={fechaHasta}
+                  onChange={(e) => setFechaHasta(e.target.value)}
+                  className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+                />
+              </div>
+            </>
+          )}
+
+          {hayFiltrosActivos && (
+            <button
+              onClick={limpiarFiltros}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition"
+            >
+              <X className="w-3.5 h-3.5" />
+              Limpiar filtros
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Lista */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {cargando ? (
+          <div className="p-12 flex items-center justify-center gap-2 text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            Cargando items...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="p-12 text-center text-slate-500">
+            <Package className="w-12 h-12 mx-auto mb-3 text-slate-300" />
+            <p>No hay items que coincidan con los filtros.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200">
+                <tr className="text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3 w-10">
+                    <input
+                      type="checkbox"
+                      checked={items.length > 0 && seleccionados.size === items.length}
+                      onChange={toggleTodos}
+                      className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
+                    />
+                  </th>
+                  <th className="px-4 py-3">PR / Item</th>
+                  <th className="px-4 py-3">Descripción</th>
+                  <th className="px-4 py-3 text-right">Cantidad</th>
+                  <th className="px-4 py-3">Fecha PR</th>
+                  <th className="px-4 py-3">Proveedor</th>
+                  <th className="px-4 py-3">Estatus</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.map((item) => (
+                  <tr
+                    key={item.id}
+                    className={cn(
+                      "hover:bg-slate-50/50 cursor-pointer",
+                      seleccionados.has(item.id) && "bg-brand/5"
+                    )}
+                    onClick={() => toggleSeleccion(item.id)}
+                  >
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={seleccionados.has(item.id)}
+                        onChange={() => toggleSeleccion(item.id)}
+                        className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-mono font-semibold text-brand">
+                        {item.pr?.req_no}
+                      </div>
+                      <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                        <Hash className="w-3 h-3" />
+                        {item.item_code}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 max-w-xs truncate" title={item.descripcion}>
+                      {item.descripcion}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium">
+                      {item.cantidad} {item.uom}
+                    </td>
+                    <td className="px-4 py-3">
+                      {item.req_date ? (
+                        <span className="text-xs text-slate-600">
+                          {formatFecha(item.req_date)}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {item.proveedor ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-green-100 text-green-700 text-xs font-semibold">
+                          {item.proveedor.vendor_name}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 italic text-xs">Sin asignar</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={cn(
+                        "inline-block px-2 py-1 rounded-full text-[10px] font-bold uppercase",
+                        item.req_status === "APPROVED" ? "bg-blue-100 text-blue-700" :
+                        item.req_status === "IN PROCESS" ? "bg-amber-100 text-amber-700" :
+                        "bg-slate-100 text-slate-600"
+                      )}>
+                        {item.req_status || "—"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Paginación */}
+        {!cargando && total > 0 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 text-sm bg-slate-50">
+            <div className="text-slate-500 text-xs">
+              Mostrando {((pagina - 1) * POR_PAGINA) + 1} - {Math.min(pagina * POR_PAGINA, total)} de {total.toLocaleString()}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                disabled={pagina === 1}
+                className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-medium">
+                Página {pagina} de {totalPaginas}
+              </span>
+              <button
+                onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                disabled={pagina >= totalPaginas}
+                className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Barra flotante de selección */}
+      {seleccionados.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40">
+          <div className="bg-slate-900 text-white rounded-2xl shadow-2xl px-6 py-3 flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-sm font-bold">
+                {seleccionados.size}
+              </div>
+              <span className="text-sm">
+                {seleccionados.size === 1 ? "item seleccionado" : "items seleccionados"}
+              </span>
+            </div>
+            <div className="w-px h-6 bg-slate-700" />
+            <button
+              onClick={() => setModalAsignar(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-dark transition font-semibold text-sm"
+            >
+              <Users className="w-4 h-4" />
+              Asignar proveedor
+            </button>
+            <button
+              onClick={() => setSeleccionados(new Set())}
+              className="p-1.5 rounded-lg hover:bg-slate-800 transition"
+              title="Limpiar selección"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Asignar */}
+      {modalAsignar && (
+        <ModalAsignarProveedor
+          itemsSeleccionados={items.filter((i) => seleccionados.has(i.id))}
+          onClose={() => setModalAsignar(false)}
+          onGuardado={() => {
+            setModalAsignar(false);
+            setSeleccionados(new Set());
+            cargar();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function formatFecha(iso: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}

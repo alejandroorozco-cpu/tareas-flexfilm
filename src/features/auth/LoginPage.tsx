@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // Pagina de Login - Version colorida
 // ============================================================
 import { useState } from "react";
@@ -32,7 +32,7 @@ export function LoginPage() {
   } = useForm<FormData>({ resolver: zodResolver(schema) });
 
   if (usuario && !cargando) {
-    const destino = usuario.rol === "operador" ? "/operador" : "/supervisor";
+    const destino = usuario.rol === "operador" ? "/operador" : usuario.rol === "comprador" ? "/supervisor/compras" : "/supervisor";
     navigate(destino, { replace: true });
   }
 

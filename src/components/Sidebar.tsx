@@ -12,6 +12,7 @@ import {
   Calendar,
   FileText,
   Scale,
+  ShoppingBag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -33,6 +34,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
+    { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -46,6 +48,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
+    { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -58,6 +61,11 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/operador/historial", label: "Historial", icon: History },
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
   ],
+  comprador: [
+    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+  ],
+
 };
 
 export function Sidebar({ rol, abierto, onCerrar }: Props) {

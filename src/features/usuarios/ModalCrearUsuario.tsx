@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -16,7 +16,7 @@ const schema = z.object({
   nombre: z.string().min(3, "Minimo 3 caracteres"),
   email: z.string().email("Correo invalido"),
   password: z.string().min(6, "Minimo 6 caracteres"),
-  rol: z.enum(["operador", "supervisor"]),
+  rol: z.enum(["operador", "supervisor", "comprador"]),
   montacargasAsignado: z.string(),
   noEmpleado: z.string().min(1, "Obligatorio"),
   departamento: z.string().min(1, "Obligatorio"),
@@ -321,6 +321,18 @@ export function ModalCrearUsuario({ abierto, onCerrar, usuarios }: Props) {
                   )}
                 >
                   Supervisor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setValue("rol", "comprador")}
+                  className={cn(
+                    "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
+                    rolSeleccionado === "comprador"
+                      ? "border-brand bg-brand/5 text-brand"
+                      : "border-slate-200 text-slate-600 hover:border-slate-300"
+                  )}
+                >
+                  Comprador
                 </button>
               </div>
             </div>

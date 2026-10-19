@@ -2,7 +2,7 @@
 // Tipos del dominio
 // ============================================================
 
-export type Rol = "admin" | "supervisor" | "operador";
+export type Rol = "admin" | "supervisor" | "operador" | "comprador";
 export type EstatusUsuario = "activo" | "comida" | "inactivo" | "no_volvio";
 export type EstatusTarea =
   | "pendiente"
