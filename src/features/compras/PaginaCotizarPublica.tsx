@@ -263,6 +263,7 @@ export function PaginaCotizarPublica() {
           proveedorNombre: rfq.proveedorNombre,
           totalItems: itemsCotizados.length,
           total: totalCalc,
+          prsTexto: Array.from(new Set(rfq.items.map((i: any) => i.req_no).filter(Boolean))).join(', '),
           moneda,
         });
       }

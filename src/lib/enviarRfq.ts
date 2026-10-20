@@ -5,6 +5,8 @@
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
 
 export interface DatosEnvioRfq {
+  compradorEmail?: string;
+  prsTexto?: string;
   rfqNo: string;
   proveedorEmail: string;
   proveedorNombre: string;
@@ -45,6 +47,8 @@ export async function enviarRfqPorEmail(
       proveedor_email: datos.proveedorEmail,
       proveedor_nombre: datos.proveedorNombre,
       comprador_nombre: datos.compradorNombre,
+      comprador_email: datos.compradorEmail || '',
+      prs_texto: datos.prsTexto || '',
       total_items: datos.totalItems,
       pdf_base64: pdfBase64,
       link_cotizar: datos.linkCotizar,

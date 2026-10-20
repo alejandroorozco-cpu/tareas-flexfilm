@@ -5,6 +5,7 @@
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
 
 export interface DatosNotificacion {
+  prsTexto?: string;
   compradorEmail: string;
   compradorNombre: string;
   rfqNo: string;
@@ -27,6 +28,7 @@ export async function notificarComprador(
         notificacion: {
           comprador_email: datos.compradorEmail,
           comprador_nombre: datos.compradorNombre,
+          prs_texto: datos.prsTexto || '',
           rfq_no: datos.rfqNo,
           proveedor_nombre: datos.proveedorNombre,
           total_items: datos.totalItems,

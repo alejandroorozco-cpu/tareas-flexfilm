@@ -24,6 +24,7 @@ interface RfqAEnviar {
   proveedorContacto?: string;
   proveedorDireccion?: string;
   items: Array<{
+    req_no?: string;
     item_code: string;
     descripcion: string;
     cantidad: number;
@@ -68,7 +69,8 @@ export function ModalEnviarRfq({ rfq, onClose, onEnviado }: Props) {
           })),
         };
 
-        const blob = await generarPdfRfq(data);
+        const prsTexto = Array.from(new Set(rfq.items.map((i: any) => i.req_no).filter(Boolean))).join(", ");
+        const blob = await generarPdfRfq(data, prsTexto);
         setPdfBlob(blob);
 
         // 2. Generar token
@@ -133,6 +135,9 @@ export function ModalEnviarRfq({ rfq, onClose, onEnviado }: Props) {
         proveedorEmail: rfq.proveedorEmail,
         proveedorNombre: rfq.proveedorNombre,
         compradorNombre: usuario.nombre,
+        compradorEmail: usuario.email,
+        prsTexto: Array.from(new Set(rfq.items.map(i => i.req_no).filter(Boolean))).join(', '),
+        
         totalItems: rfq.items.length,
         pdfBlob,
         linkCotizar,

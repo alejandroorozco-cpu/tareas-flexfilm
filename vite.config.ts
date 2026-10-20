@@ -22,6 +22,7 @@ export default defineConfig({
       ],
       manifest: false,
       workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MB
         globPatterns: ["**/*.{js,css,html,svg,ico,png,webmanifest}"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/__/],

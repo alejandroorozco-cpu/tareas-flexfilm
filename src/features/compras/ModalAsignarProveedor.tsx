@@ -17,6 +17,8 @@ import type { Proveedor, ProveedorTemporal, PRItem } from "@/types/compras";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { ModalCrearProveedorTemporal } from "./ModalCrearProveedorTemporal";
+import { generarPdfRfq, type RfqData } from "@/lib/generarRfqPdf";
+import { enviarRfqPorEmail } from "@/lib/enviarRfq";
 
 interface Props {
   itemsSeleccionados: PRItem[];
@@ -183,7 +185,7 @@ export function ModalAsignarProveedor({
         rfqNo: generarRfqNo(),
       }));
 
-      // 2. Por cada item × proveedor → crear asignación
+      // 2. Por cada item × proveedor → crear asignación en BD
       const asignaciones: any[] = [];
       for (const item of itemsSeleccionados) {
         for (const rfq of rfqs) {
@@ -192,7 +194,8 @@ export function ModalAsignarProveedor({
             proveedor_id: rfq.proveedor.origen === "oficial" ? rfq.proveedor.id : null,
             proveedor_temp_id: rfq.proveedor.origen === "temporal" ? rfq.proveedor.id : null,
             rfq_no: rfq.rfqNo,
-            estado: "pendiente",
+            estado: "enviada", // Nace como enviada
+            enviado_en: new Date().toISOString(),
             creado_por: usuario.uid,
             creado_por_nombre: usuario.nombre,
             creado_por_email: usuario.email,
@@ -200,11 +203,10 @@ export function ModalAsignarProveedor({
         }
       }
 
-      // 3. Insertar en bulk
+      // 3. Insertar en Supabase
       const { error: errAsig } = await supabase
         .from("asignaciones_rfq")
         .insert(asignaciones);
-
       if (errAsig) throw errAsig;
 
       // 4. Actualizar estado de los items a "asignado"
@@ -213,16 +215,74 @@ export function ModalAsignarProveedor({
         .from("pr_items")
         .update({ estatus: "asignado" })
         .in("id", itemIds);
-
       if (errItems) throw errItems;
 
-      toast.success(
-        `${asignaciones.length} asignaciones creadas · ${rfqs.length} RFQs generados`
-      );
+      // 5. Enviar correos automáticamente
+      toast.loading("Generando PDFs y enviando correos...", { id: "envio-auto" });
+
+      for (const rfq of rfqs) {
+        // Preparar datos del PDF
+        const pdfData: RfqData = {
+          rfqNo: rfq.rfqNo,
+          fecha: new Date().toLocaleDateString("es-MX"),
+          correoComprador: usuario.email || "",
+          nombreSolicitante: usuario.nombre || "",
+          proveedorNombre: rfq.proveedor.nombre,
+          proveedorContacto: rfq.proveedor.email, // Asumiendo que email es el contacto
+          proveedorDireccion: "",
+          lineas: itemsSeleccionados.map((i) => ({
+            itemCode: i.item_code,
+            descripcion: i.descripcion,
+            cantidad: i.cantidad,
+            unidad: i.uom,
+            req_no: i.pr?.req_no,
+          })),
+        };
+
+        // Generar PDF
+        const pdfBlob = await generarPdfRfq(pdfData);
+
+        // Crear token en Supabase
+        const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+        const expiraEn = new Date();
+        expiraEn.setDate(expiraEn.getDate() + 7);
+
+        await supabase.from("rfq_tokens").insert({
+          token,
+          rfq_no: rfq.rfqNo,
+          proveedor_email: rfq.proveedor.email,
+          proveedor_nombre: rfq.proveedor.nombre,
+          expira_en: expiraEn.toISOString(),
+          creado_por: usuario.uid,
+          comprador_email: usuario.email,
+          comprador_nombre: usuario.nombre,
+        });
+
+        const baseUrl = window.location.origin;
+        const linkCotizar = `${baseUrl}/cotizar/${token}`;
+        const prsTexto = Array.from(new Set(itemsSeleccionados.map((i: any) => i.pr?.req_no).filter(Boolean))).join(', ');
+
+        // Enviar email
+        await enviarRfqPorEmail({
+          rfqNo: rfq.rfqNo,
+          proveedorEmail: rfq.proveedor.email || "",
+          proveedorNombre: rfq.proveedor.nombre,
+          compradorNombre: usuario.nombre,
+          compradorEmail: usuario.email,
+          totalItems: itemsSeleccionados.length,
+          pdfBlob,
+          linkCotizar,
+          prsTexto,
+        });
+      }
+
+      toast.dismiss("envio-auto");
+      toast.success(`Asignados y enviados a ${rfqs.length} proveedores`);
       onGuardado();
     } catch (e: any) {
+      toast.dismiss("envio-auto");
       console.error(e);
-      toast.error("Error al asignar: " + e.message);
+      toast.error("Error al asignar y enviar: " + e.message);
     } finally {
       setGuardando(false);
     }

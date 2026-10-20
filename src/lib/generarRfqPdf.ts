@@ -71,7 +71,7 @@ export async function generarHtmlRfq(
 /**
  * Genera un PDF a partir del HTML del RFQ.
  */
-export async function generarPdfRfq(data: RfqData): Promise<Blob> {
+export async function generarPdfRfq(data: RfqData, prsTexto?: string): Promise<Blob> {
   const ITEMS_POR_PAGINA = 18;
 
   // Dividir items en chunks

@@ -21,6 +21,7 @@ import { useAuthStore } from "@/store/authStore";
 import { cn } from "@/lib/utils";
 import { ModalEnviarRfq } from "./ModalEnviarRfq";
 import { ModalCompararCotizaciones } from "./ModalCompararCotizaciones";
+import { TrackerRfq } from "./TrackerRfq";
 
 interface RfqItem {
   id: number;
@@ -38,6 +39,7 @@ interface RfqItem {
     uom: string;
     req_no?: string;
   }>;
+  prs: string[];
 }
 
 export function PaginaCotizaciones() {
@@ -143,6 +145,8 @@ export function PaginaCotizaciones() {
           };
         }).filter((x) => x !== null);
 
+        const prsUnicas = Array.from(new Set(items.map((i: any) => i.req_no).filter(Boolean)));
+
         rfqsList.push({
           id: primera.id,
           rfq_no: rfqNo,
@@ -152,6 +156,7 @@ export function PaginaCotizaciones() {
           proveedor_email: proveedorEmail,
           proveedor_origen: origen,
           items: items as any,
+          prs: prsUnicas,
         });
       });
 
@@ -180,13 +185,11 @@ export function PaginaCotizaciones() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pendientes = rfqs.filter((r) => r.estado === "pendiente");
   const enviados = rfqs.filter((r) => r.estado === "enviada" || r.estado === "po_generada");
   const respondidos = rfqs.filter((r) => r.estado === "respondida");
 
   const rfqsFiltrados = filtroEstado === null 
     ? rfqs 
-    : filtroEstado === "pendiente" ? pendientes
     : filtroEstado === "enviada" ? enviados
     : filtroEstado === "respondida" ? respondidos
     : rfqs;
@@ -201,40 +204,7 @@ export function PaginaCotizaciones() {
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1400px] mx-auto pb-24">
       {/* Header */}
       <div>
-        <button
-          onClick={() => navigate("/supervisor/compras")}
-          className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Regresar a Compras
-        </button>
-        <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
-          <FileText className="w-8 h-8 text-slate-400" />
-          Cotizaciones (RFQs)
-        </h1>
-        <p className="text-slate-500 mt-1">
-          {rfqs.length} {rfqs.length === 1 ? "RFQ" : "RFQs"} ·{" "}
-          {pendientes.length} pendientes · {enviados.length} enviados ·{" "}
-          {respondidos.length} respondidos
-        </p>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-3">
-        <button
-          onClick={() => setFiltroEstado(filtroEstado === "pendiente" ? null : "pendiente")}
-          className={cn(
-            "bg-amber-50 border-2 rounded-xl p-4 text-left transition",
-            filtroEstado === "pendiente" ? "border-amber-500 shadow-lg shadow-amber-500/10" : "border-amber-200 hover:border-amber-300"
-          )}
-        >
-          <div className="flex items-center gap-2 mb-1">
-            <Clock className="w-4 h-4 text-amber-600" />
-            <span className="text-xs font-semibold text-amber-900 uppercase">Pendientes</span>
-          </div>
-          <p className="text-2xl font-bold text-amber-900">{pendientes.length}</p>
-          {filtroEstado === "pendiente" && <p className="text-[10px] text-amber-700 mt-1 uppercase font-bold">Filtrado</p>}
-        </button>
+        
         
         <button
           onClick={() => setFiltroEstado(filtroEstado === "enviada" ? null : "enviada")}
@@ -324,13 +294,26 @@ export function PaginaCotizaciones() {
                         {rfq.proveedor_email && <span className="flex items-center gap-1"><Mail className="w-3 h-3 text-slate-400" />{rfq.proveedor_email}</span>}
                         <span className="text-slate-400">{rfq.items.length} {rfq.items.length === 1 ? "item" : "items"}</span>
                       </div>
+                      {rfq.prs && rfq.prs.length > 0 && (
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-bold uppercase text-slate-400">PRs:</span>
+                          {rfq.prs.map((pr, idx) => (
+                            <span key={idx} className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                              {pr}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <Send className="w-4 h-4 text-slate-300 flex-shrink-0" />
                   </div>
 
                   {isExpanded && (
                     <div className="bg-slate-50 px-4 py-3 border-t border-slate-100">
-                      <table className="w-full text-xs">
+                      {/* Tracker de progreso */}
+                      <TrackerRfq estado={rfq.estado} />
+                      
+                      <table className="w-full text-xs mt-4">
                         <thead>
                           <tr className="text-left text-slate-500 font-semibold uppercase text-[10px]">
                             <th className="pb-2">PR</th>
