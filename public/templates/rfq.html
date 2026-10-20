@@ -120,7 +120,12 @@ th.n{width:6%}th.code{width:12%}th.desc{width:45%}th.qty{width:9%}th.uom{width:2
   table.lines tr,.notes p{break-inside:avoid}
 }
 @page{size:A4 portrait;margin:12mm}
-</style>
+      /* Ancho de la columna PR */
+      col.pr { width: 80px; }
+      th:nth-child(2), td:nth-child(2) { 
+        width: 80px; 
+        font-size: 10px !important;
+      }</style>
 </head>
 <body>
 <div class="sheet">
@@ -154,7 +159,7 @@ th.n{width:6%}th.code{width:12%}th.desc{width:45%}th.qty{width:9%}th.uom{width:2
     <!-- EN: quote box -->
     <div class="side">
       <div class="h2">Request for Quote</div>
-      <div class="rfq"><span class="lbl">RFQ No.</span><span class="fill">{{rfqNo}}</span></div>
+      <div class="rfq"><span class="lbl">Número de PR</span><span class="fill">{{rfqNo}}</span></div>
       <div class="rfq"><span class="lbl">RFQ Date</span><span class="fill">{{rfqFecha}}</span></div>
       <div class="rfq"><span class="lbl">Buyer's e-mail</span><span class="fill">{{correoComprador}}</span></div>
       <div class="rfq"><span class="lbl">Requester's name</span><span class="fill">{{solicitante}}</span></div>
@@ -179,7 +184,7 @@ th.n{width:6%}th.code{width:12%}th.desc{width:45%}th.qty{width:9%}th.uom{width:2
     <!-- ES: caja de solicitud -->
     <div class="side es">
       <div class="h2">Solicitud de cotización</div>
-      <div class="rfq"><span class="lbl">No. de Solicitud de cotización</span><span class="fill">{{rfqNo}}</span></div>
+      <div class="rfq"><span class="lbl">Número de PR</span><span class="fill">{{rfqNo}}</span></div>
       <div class="rfq"><span class="lbl">Fecha de la solicitud de cotización</span><span class="fill">{{rfqFecha}}</span></div>
       <div class="rfq"><span class="lbl">E-mail del comprador</span><span class="fill">{{correoComprador}}</span></div>
       <div class="rfq"><span class="lbl">Nombre del usuario</span><span class="fill">{{solicitante}}</span></div>
@@ -190,15 +195,15 @@ th.n{width:6%}th.code{width:12%}th.desc{width:45%}th.qty{width:9%}th.uom{width:2
   <section class="block items">
     <table class="lines">
       <caption>English</caption>
-      <colgroup><col class="n"><col class="code"><col class="desc"><col class="qty"><col class="uom"></colgroup>
-      <thead><tr><th>No.</th><th>Item Code</th><th>Item description</th><th>Qty.</th><th>UOM</th></tr></thead>
+      <colgroup><col class="n"><col class="pr"><col class="code"><col class="desc"><col class="qty"><col class="uom"></colgroup>
+      <thead><tr><th>No.</th><th>PR</th><th>Item Code</th><th>Item description</th><th>Qty.</th><th>UOM</th></tr></thead>
       <tbody>{{filasItems}}</tbody>
     </table>
 
     <table class="lines">
       <caption>Español</caption>
-      <colgroup><col class="n"><col class="code"><col class="desc"><col class="qty"><col class="uom"></colgroup>
-      <thead><tr><th>No.</th><th>Código</th><th>Descripción</th><th>Cant.</th><th>Unidad</th></tr></thead>
+      <colgroup><col class="n"><col class="pr"><col class="code"><col class="desc"><col class="qty"><col class="uom"></colgroup>
+      <thead><tr><th>No.</th><th>PR</th><th>Código</th><th>Descripción</th><th>Cant.</th><th>Unidad</th></tr></thead>
       <tbody>{{filasItems}}</tbody>
     </table>
   </section>

@@ -148,11 +148,17 @@ export function PaginaCompras() {
   }
 
   function toggleTodos() {
-    if (seleccionados.size === items.length) {
-      setSeleccionados(new Set());
+    const todosEnPagina = items.every((i) => seleccionados.has(i.id));
+    const nuevo = new Set(seleccionados);
+    
+    if (todosEnPagina) {
+      // Deseleccionar solo los de esta página
+      items.forEach((i) => nuevo.delete(i.id));
     } else {
-      setSeleccionados(new Set(items.map((i) => i.id)));
+      // Seleccionar los de esta página (sin borrar los de otras)
+      items.forEach((i) => nuevo.add(i.id));
     }
+    setSeleccionados(nuevo);
   }
 
   function limpiarFiltros() {
@@ -162,6 +168,7 @@ export function PaginaCompras() {
     setFechaDesde("");
     setFechaHasta("");
     setPagina(1);
+    // NO limpiamos los seleccionados al limpiar filtros
   }
 
   const hayFiltrosActivos =
@@ -333,7 +340,7 @@ export function PaginaCompras() {
                   <th className="px-4 py-3 w-10">
                     <input
                       type="checkbox"
-                      checked={items.length > 0 && seleccionados.size === items.length}
+                      checked={items.length > 0 && items.every((i) => seleccionados.has(i.id))}
                       onChange={toggleTodos}
                       className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
                     />
@@ -477,7 +484,7 @@ export function PaginaCompras() {
       {/* Modal Asignar */}
       {modalAsignar && (
         <ModalAsignarProveedor
-          itemsSeleccionados={items.filter((i) => seleccionados.has(i.id))}
+          itemsSeleccionados={Array.from(seleccionados).map(id => { const enPagina = items.find(i => i.id === id); return enPagina ? enPagina : ({ id } as any); })}
           onClose={() => setModalAsignar(false)}
           onGuardado={() => {
             setModalAsignar(false);

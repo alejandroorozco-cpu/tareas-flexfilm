@@ -17,6 +17,7 @@ import type { Proveedor, ProveedorTemporal, PRItem } from "@/types/compras";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { ModalCrearProveedorTemporal } from "./ModalCrearProveedorTemporal";
+import { ModalGestionarCc } from "./ModalGestionarCc";
 import { generarPdfRfq, type RfqData } from "@/lib/generarRfqPdf";
 import { enviarRfqPorEmail } from "@/lib/enviarRfq";
 
@@ -59,6 +60,60 @@ export function ModalAsignarProveedor({
   const [filtroVendorType, setFiltroVendorType] = useState<string[]>([]);
   const [seleccionados, setSeleccionados] = useState<ProveedorUnificado[]>([]);
   const [modalCrear, setModalCrear] = useState(false);
+  const [modalCC, setModalCC] = useState<{ nombre: string; email: string } | null>(null);
+  const [itemsCompletos, setItemsCompletos] = useState<PRItem[]>([]);
+  const [cargandoItems, setCargandoItems] = useState(false);
+
+  // Cargar items faltantes desde Supabase
+  useEffect(() => {
+    async function cargarItemsFaltantes() {
+      // Encontrar los IDs que no tienen datos completos (solo tienen id)
+      const faltantes = itemsSeleccionados.filter(i => !i.item_code).map(i => i.id);
+      
+      if (faltantes.length === 0) {
+        setItemsCompletos(itemsSeleccionados);
+        return;
+      }
+
+      setCargandoItems(true);
+      try {
+        const { data, error } = await supabase
+          .from("pr_items")
+          .select(`
+            id, pr_id, item_code, descripcion, cantidad, uom,
+            pr:prs(req_no)
+          `)
+          .in("id", faltantes);
+
+        if (error) throw error;
+
+        // Combinar los que ya teníamos con los nuevos
+        const nuevos = (data || []).map((i: any) => ({
+          id: i.id,
+          pr_id: i.pr_id,
+          item_code: i.item_code,
+          descripcion: i.descripcion,
+          cantidad: i.cantidad,
+          uom: i.uom,
+          pr: i.pr,
+        }));
+
+        const todos = itemsSeleccionados.map(i => {
+          const completo = nuevos.find(n => n.id === i.id);
+          return completo || i;
+        });
+
+        setItemsCompletos(todos as PRItem[]);
+      } catch (e: any) {
+        console.error(e);
+        toast.error("Error al cargar items: " + e.message);
+      } finally {
+        setCargandoItems(false);
+      }
+    }
+    
+    cargarItemsFaltantes();
+  }, [itemsSeleccionados]);
 
   async function cargar() {
     setCargando(true);
@@ -187,7 +242,7 @@ export function ModalAsignarProveedor({
 
       // 2. Por cada item × proveedor → crear asignación en BD
       const asignaciones: any[] = [];
-      for (const item of itemsSeleccionados) {
+      for (const item of itemsCompletos) {
         for (const rfq of rfqs) {
           asignaciones.push({
             pr_item_id: item.id,
@@ -230,7 +285,7 @@ export function ModalAsignarProveedor({
           proveedorNombre: rfq.proveedor.nombre,
           proveedorContacto: rfq.proveedor.email, // Asumiendo que email es el contacto
           proveedorDireccion: "",
-          lineas: itemsSeleccionados.map((i) => ({
+          lineas: itemsCompletos.map((i) => ({
             itemCode: i.item_code,
             descripcion: i.descripcion,
             cantidad: i.cantidad,
@@ -403,6 +458,13 @@ export function ModalAsignarProveedor({
                         />
                         <span className="flex-1 truncate font-medium">{p.nombre}</span>
                         <button
+                          onClick={() => setModalCC({ nombre: p.nombre, email: p.email || "" })}
+                          className="text-slate-400 hover:text-brand transition"
+                          title="Gestionar copias (CC)"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                        </button>
+                        <button
                           onClick={() => quitarSeleccionado(p)}
                           className="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 transition"
                         >
@@ -571,6 +633,13 @@ export function ModalAsignarProveedor({
         <ModalCrearProveedorTemporal
           onClose={() => setModalCrear(false)}
           onCreado={proveedorCreado}
+        />
+      )}
+      {modalCC && (
+        <ModalGestionarCc
+          proveedorNombre={modalCC.nombre}
+          proveedorEmail={modalCC.email}
+          onClose={() => setModalCC(null)}
         />
       )}
     </>

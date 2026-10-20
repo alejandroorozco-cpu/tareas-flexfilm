@@ -14,6 +14,7 @@ import {
   Eye,
   X,
   BarChart3,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { ModalEnviarRfq } from "./ModalEnviarRfq";
 import { ModalCompararCotizaciones } from "./ModalCompararCotizaciones";
 import { TrackerRfq } from "./TrackerRfq";
+import { ModalGestionarCc } from "./ModalGestionarCc";
 
 interface RfqItem {
   id: number;
@@ -56,6 +58,9 @@ export function PaginaCotizaciones() {
   // Estados para comparación
   const [rfqsSeleccionados, setRfqsSeleccionados] = useState<string[]>([]);
   const [modalComparar, setModalComparar] = useState(false);
+
+  const [ccList, setCcList] = useState<Record<string, string[]>>({});
+  const [modalCC, setModalCC] = useState<{ nombre: string; email: string } | null>(null);
 
   async function cargar() {
     setCargando(true);
@@ -182,6 +187,15 @@ export function PaginaCotizaciones() {
 
   useEffect(() => {
     cargar();
+    // Cargar CCs
+    supabase.from("proveedores_cc").select("*").then(({ data }) => {
+      const agrupados: Record<string, string[]> = {};
+      (data || []).forEach((c: any) => {
+        if (!agrupados[c.proveedor_email]) agrupados[c.proveedor_email] = [];
+        agrupados[c.proveedor_email].push(c.cc_email);
+      });
+      setCcList(agrupados);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -333,7 +347,30 @@ export function PaginaCotizaciones() {
                           ))}
                         </tbody>
                       </table>
-                      <div className="mt-3 flex justify-end gap-2">
+                      <div className="mt-3 flex justify-end gap-2 items-center">
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setModalCC({ nombre: rfq.proveedor_nombre, email: rfq.proveedor_email });
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand transition"
+                        title="Gestionar Copias (CC)"
+                      >
+                        <Users className="w-4 h-4" />
+                      </button>
+                    </div>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModalCC({ nombre: rfq.proveedor_nombre, email: rfq.proveedor_email });
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 transition"
+                          title="Gestionar copias (CC)"
+                        >
+                          <Users className="w-3 h-3" />
+                          CC
+                        </button>
                         {(contadoresRespuestas[rfq.rfq_no] || 0) > 0 && (
                           <button
                             onClick={(e) => {
@@ -397,6 +434,14 @@ export function PaginaCotizaciones() {
       )}
 
       {/* Modales */}
+      {modalCC && (
+        <ModalGestionarCc
+          proveedorNombre={modalCC.nombre}
+          proveedorEmail={modalCC.email}
+          onClose={() => setModalCC(null)}
+        />
+      )}
+
       {modalComparar && (
         <ModalCompararCotizaciones
           rfqsSeleccionados={rfqsSeleccionados}

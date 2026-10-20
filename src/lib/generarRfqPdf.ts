@@ -15,6 +15,7 @@ export interface RfqData {
   lineas: Array<{
     itemCode: string;
     descripcion: string;
+    req_no?: string;
     cantidad: number;
     unidad: string;
   }>;
@@ -40,6 +41,7 @@ export async function generarHtmlRfq(
       (linea, idx) => `
       <tr>
         <td class="c">${offsetItem + idx}</td>
+        <td class="c" style="font-weight: bold;">${escapar(linea.req_no || "")}</td>
         <td>${escapar(linea.itemCode)}</td>
         <td>${escapar(linea.descripcion)}</td>
         <td class="c">${linea.cantidad}</td>
@@ -54,7 +56,8 @@ export async function generarHtmlRfq(
   html = html.replace(/{{proveedorNombre}}/g, escapar(data.proveedorNombre || ""));
   html = html.replace(/{{proveedorContacto}}/g, escapar(data.proveedorContacto || "—"));
   html = html.replace(/{{proveedorDireccion}}/g, escapar(data.proveedorDireccion || "—"));
-  html = html.replace(/{{rfqNo}}/g, escapar(data.rfqNo));
+  const prsUnicas = Array.from(new Set(data.lineas.map(l => l.req_no).filter(Boolean))).join(", ");
+  html = html.replace(/{{rfqNo}}/g, escapar(prsUnicas));
   html = html.replace(/{{rfqFecha}}/g, escapar(data.fecha));
   html = html.replace(/{{correoComprador}}/g, escapar(data.correoComprador));
   html = html.replace(/{{solicitante}}/g, escapar(data.nombreSolicitante));

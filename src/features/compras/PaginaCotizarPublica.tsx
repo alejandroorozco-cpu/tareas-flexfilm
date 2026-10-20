@@ -38,6 +38,8 @@ interface CotizacionItem {
   pr_item_id: number;
   precio: string;
   dias: string;
+  sustituto: string;
+  notas_linea: string;
 }
 
 export function PaginaCotizarPublica() {
@@ -47,7 +49,9 @@ export function PaginaCotizarPublica() {
   const [rfq, setRfq] = useState<RfqPublico | null>(null);
   const [cotizaciones, setCotizaciones] = useState<Record<number, CotizacionItem>>({});
   const [moneda, setMoneda] = useState("USD");
-  const [notas, setNotas] = useState("");
+  const [vigencia, setVigencia] = useState("");
+  const [condicionesPago, setCondicionesPago] = useState("Contado");
+  const [notasGenerales, setNotasGenerales] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [pdfCotizacion, setPdfCotizacion] = useState<string | null>(null);
@@ -82,11 +86,8 @@ export function PaginaCotizarPublica() {
           return;
         }
 
-        // 3. Verificar si ya fue usado
-        if (tokenData.usado) {
-          setError("Este link ya fue utilizado. Si necesitas cotizar de nuevo, contacta a Compras.");
-          return;
-        }
+        // 3. Permitir re-entrar si no ha expirado (aunque ya se haya usado)
+        // (El estado "usado" solo sirve para saber si ya envió, pero puede editar)
 
         // 4. Cargar items del RFQ
         const { data: asignaciones } = await supabase
@@ -125,16 +126,33 @@ export function PaginaCotizarPublica() {
           items,
         });
 
-        // Inicializar cotizaciones vacías
+        // Cargar cotización previa (si ya la había enviado)
+        const { data: cotsPrevias } = await supabase
+          .from("cotizaciones_proveedor")
+          .select("*")
+          .eq("token", token);
+
         const inicial: Record<number, CotizacionItem> = {};
         items.forEach((item) => {
+          const previa = (cotsPrevias || []).find((c: any) => c.pr_item_id === item.pr_item_id);
           inicial[item.pr_item_id] = {
             pr_item_id: item.pr_item_id,
-            precio: "",
-            dias: "",
+            precio: previa?.precio_unitario?.toString() || "",
+            dias: previa?.dias_entrega?.toString() || "",
+            sustituto: previa?.sustituto || "",
+            notas_linea: previa?.notas_linea || "",
           };
         });
         setCotizaciones(inicial);
+
+        // Cargar datos generales previos
+        const primeraPrevia = cotsPrevias?.[0];
+        if (primeraPrevia) {
+          if (primeraPrevia.moneda) setMoneda(primeraPrevia.moneda);
+          if (primeraPrevia.vigencia_cotizacion) setVigencia(primeraPrevia.vigencia_cotizacion);
+          if (primeraPrevia.condiciones_pago) setCondicionesPago(primeraPrevia.condiciones_pago);
+          if (primeraPrevia.notas_generales) setNotasGenerales(primeraPrevia.notas_generales);
+        }
       } catch (e: any) {
         console.error(e);
         setError("Error al cargar: " + e.message);
@@ -147,7 +165,7 @@ export function PaginaCotizarPublica() {
 
   function actualizarCotizacion(
     prItemId: number,
-    campo: "precio" | "dias",
+    campo: "precio" | "dias" | "sustituto" | "notas_linea",
     valor: string
   ) {
     setCotizaciones((prev) => ({
@@ -197,19 +215,33 @@ export function PaginaCotizarPublica() {
       return;
     }
 
-    // Validar que al menos 1 item tenga precio
+    // Validar que al menos 1 item tenga precio O comentario
     const itemsCotizados = Object.values(cotizaciones).filter(
-      (c) => c.precio && parseFloat(c.precio) > 0
+      (c) => (c.precio && parseFloat(c.precio) > 0) || c.sustituto || c.notas_linea
     );
 
     if (itemsCotizados.length === 0) {
-      toast.error("Ingresa al menos un precio");
+      toast.error("Ingresa al menos un precio o comentario");
       return;
+    }
+
+    // Validar que si hay precio, haya días de entrega
+    for (const c of itemsCotizados) {
+      if (c.precio && parseFloat(c.precio) > 0 && !c.dias) {
+        toast.error(`Falta el tiempo de entrega para el item con precio ${c.precio}`);
+        return;
+      }
     }
 
     setEnviando(true);
     try {
-      // Insertar cotizaciones
+      // Borrar las cotizaciones previas para este token (así no duplicamos)
+      await supabase
+        .from("cotizaciones_proveedor")
+        .delete()
+        .eq("token", token);
+
+      // Insertar cotizaciones actualizadas
       const inserciones = itemsCotizados.map((c) => ({
         token,
         rfq_no: rfq.rfqNo,
@@ -218,8 +250,12 @@ export function PaginaCotizarPublica() {
         proveedor_nombre: rfq.proveedorNombre,
         precio_unitario: parseFloat(c.precio),
         dias_entrega: c.dias ? parseInt(c.dias) : null,
+        sustituto: c.sustituto?.trim() || null,
+        notas_linea: c.notas_linea?.trim() || null,
         moneda,
-        notas: notas.trim() || null,
+        vigencia_cotizacion: vigencia || null,
+        condiciones_pago: condicionesPago || null,
+        notas_generales: notasGenerales?.trim() || null,
         cotizacion_pdf_url: pdfCotizacion,
       }));
 
@@ -389,6 +425,8 @@ export function PaginaCotizarPublica() {
                   <th className="px-3 py-2 text-right">Cant.</th>
                   <th className="px-3 py-2">Precio unit.</th>
                   <th className="px-3 py-2">Días entrega</th>
+                  <th className="px-3 py-2">Sustituto</th>
+                  <th className="px-3 py-2">Notas por línea</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -431,6 +469,28 @@ export function PaginaCotizarPublica() {
                         className="w-20 px-2 py-1 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-brand/30"
                       />
                     </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="text"
+                        placeholder="Ej: Modelo X"
+                        value={cotizaciones[item.pr_item_id]?.sustituto || ""}
+                        onChange={(e) =>
+                          actualizarCotizacion(item.pr_item_id, "sustituto", e.target.value)
+                        }
+                        className="w-32 px-2 py-1 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-brand/30"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="text"
+                        placeholder="Notas"
+                        value={cotizaciones[item.pr_item_id]?.notas_linea || ""}
+                        onChange={(e) =>
+                          actualizarCotizacion(item.pr_item_id, "notas_linea", e.target.value)
+                        }
+                        className="w-40 px-2 py-1 text-sm border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-brand/30"
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -440,31 +500,61 @@ export function PaginaCotizarPublica() {
 
         {/* Moneda + Notas */}
         <div className="bg-white rounded-2xl shadow-lg p-5 space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5 flex items-center gap-1">
-              <DollarSign className="w-3.5 h-3.5" />
-              Moneda
-            </label>
-            <select
-              value={moneda}
-              onChange={(e) => setMoneda(e.target.value)}
-              className="w-full max-w-xs px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
-            >
-              <option value="USD">USD — Dólares</option>
-              <option value="MXN">MXN — Pesos mexicanos</option>
-              <option value="EUR">EUR — Euros</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5 flex items-center gap-1">
+                <DollarSign className="w-3.5 h-3.5" />
+                Moneda
+              </label>
+              <select
+                value={moneda}
+                onChange={(e) => setMoneda(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+              >
+                <option value="USD">USD — Dólares</option>
+                <option value="MXN">MXN — Pesos mexicanos</option>
+                <option value="EUR">EUR — Euros</option>
+              </select>
+            </div>
+            
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Vigencia de la cotización
+              </label>
+              <input
+                type="date"
+                value={vigencia}
+                onChange={(e) => setVigencia(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+              />
+            </div>
+            
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Condiciones de pago
+              </label>
+              <select
+                value={condicionesPago}
+                onChange={(e) => setCondicionesPago(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+              >
+                <option value="Contado">Contado</option>
+                <option value="30 días">30 días</option>
+                <option value="60 días">60 días</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Notas adicionales (opcional)
+              Notas generales (opcional)
             </label>
             <textarea
               rows={3}
-              value={notas}
-              onChange={(e) => setNotas(e.target.value)}
-              placeholder="Condiciones, garantías, tiempo de entrega especial, etc."
+              value={notasGenerales}
+              onChange={(e) => setNotasGenerales(e.target.value)}
+              placeholder="Garantías, condiciones especiales, flete, etc."
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 resize-none"
             />
           </div>

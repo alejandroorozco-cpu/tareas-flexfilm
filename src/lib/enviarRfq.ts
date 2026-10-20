@@ -2,6 +2,8 @@
 // Envío de RFQ por email (llama a Apps Script)
 // ============================================================
 
+import { supabase } from "./supabase";
+
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
 
 export interface DatosEnvioRfq {
@@ -40,6 +42,14 @@ export async function enviarRfqPorEmail(
 ): Promise<{ ok: boolean; mensaje: string }> {
   const pdfBase64 = await blobToBase64(datos.pdfBlob);
 
+  // Obtener CCs del proveedor
+  const { data: ccs } = await supabase
+    .from("proveedores_cc")
+    .select("cc_email")
+    .eq("proveedor_email", datos.proveedorEmail);
+
+  const ccString = (ccs || []).map((c: any) => c.cc_email).join(",");
+
   const payload = {
     accion: "enviarRfq",
     rfq: {
@@ -48,6 +58,7 @@ export async function enviarRfqPorEmail(
       proveedor_nombre: datos.proveedorNombre,
       comprador_nombre: datos.compradorNombre,
       comprador_email: datos.compradorEmail || '',
+      cc_proveedor: ccString,
       prs_texto: datos.prsTexto || '',
       total_items: datos.totalItems,
       pdf_base64: pdfBase64,
