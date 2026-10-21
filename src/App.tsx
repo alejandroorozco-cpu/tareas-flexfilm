@@ -25,6 +25,7 @@ import { PaginaEscanearQr } from "@/features/basculas/PaginaEscanearQr";
 import { PaginaScanBascula } from "@/features/basculas/PaginaScanBascula";
 import { PaginaDetalleEquipo } from "@/features/equipos/PaginaDetalleEquipo";
 import { PaginaCompras } from "@/features/compras/PaginaCompras";
+import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
 import { PaginaCotizarPublica } from "@/features/compras/PaginaCotizarPublica";
 import TestRfqPdf from "@/features/TestRfqPdf";
 import { PaginaProveedoresTemporales } from "@/features/compras/PaginaProveedoresTemporales";
@@ -42,7 +43,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/cotizar/:token" element={<PaginaCotizarPublica />} />
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
-        `<Route path="/sin-permiso" element={<SinPermiso />} />`n
+        <Route path="/sin-permiso" element={<SinPermiso />} />
 
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
@@ -55,7 +56,7 @@ export default function App() {
             <Route path="/supervisor/inventario" element={<PaginaInventarioPersonal />} />
             <Route path="/supervisor/inventario-global" element={<PaginaInventarioGlobal />} />
             <Route path="/supervisor/pedidos" element={<PaginaPedidos />} />
-            `<Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />`n            <Route path="/supervisor/tiempo-extra" element={<PaginaTiempoExtra />} />
+            <Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />            <Route path="/supervisor/tiempo-extra" element={<PaginaTiempoExtra />} />
             <Route path="/supervisor/equipos" element={<PaginaBasculas />} />
             <Route path="/supervisor/equipos/:tabla" element={<PaginaBasculas />} />
             <Route path="/supervisor/equipos/generar-qr" element={<PaginaGenerarQr />} />
@@ -76,6 +77,7 @@ export default function App() {
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/compras" element={<PaginaCompras />} />
+            <Route path="/supervisor/auditoria" element={<PaginaAuditoria />} />
             <Route path="/supervisor/compras/proveedores" element={<PaginaProveedoresTemporales />} />
             <Route path="/supervisor/compras/cotizaciones" element={<PaginaCotizaciones />} />
             <Route path="/supervisor/compras/cotizaciones/:rfqNo" element={<PaginaRespuestasRfq />} />
@@ -94,6 +96,7 @@ export default function App() {
             <Route path="/operador/equipos/:tabla" element={<PaginaBasculas />} />
             <Route path="/operador/equipos/escanear" element={<PaginaEscanearQr />} />
             <Route path="/operador/tiempo-extra/historial" element={<PaginaHistorialTiempoExtra />} />
+            <Route path="/operador/auditoria" element={<PaginaAuditoria />} />
           </Route>
         </Route>
 

@@ -13,6 +13,7 @@ import {
   FileText,
   Scale,
   ShoppingBag,
+  ClipboardCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -35,6 +36,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -49,6 +51,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -57,6 +60,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/operador/inventario", label: "Mi inventario", icon: Package },
     { to: "/operador/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/operador/tiempo-extra", label: "Tiempo Extra", icon: FileText },
+    { to: "/operador/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/operador/equipos", label: "Equipos", icon: Scale },
     { to: "/operador/historial", label: "Historial", icon: History },
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
@@ -64,13 +68,17 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
   comprador: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
   ],
-
+  auditado: [
+    { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+  ],
 };
 
 export function Sidebar({ rol, abierto, onCerrar }: Props) {
-  const items = itemsPorRol[rol] || [];
-  const puedeConfig = rol === "admin" || rol === "supervisor";
+  const rolNormalizado = (rol || '').toString().toLowerCase() as Rol;
+  const items = itemsPorRol[rolNormalizado] || [];
+  const puedeConfig = rolNormalizado === "admin" || rolNormalizado === "supervisor";
 
   return (
     <>
@@ -148,7 +156,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                 }
               >
                 <Settings className="w-4 h-4" />
-                Configuracion
+                Configuración
               </NavLink>
             </>
           )}
@@ -156,7 +164,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
 
         <div className="p-3 border-t border-slate-800">
           <div className="px-3 py-2 text-[11px] text-slate-500">
-            v1.0 · Produccion
+            v1.0 · Producción
           </div>
         </div>
       </aside>

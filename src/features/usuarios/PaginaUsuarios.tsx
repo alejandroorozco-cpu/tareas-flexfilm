@@ -44,7 +44,7 @@ export function PaginaUsuarios() {
   }
 
   const lista = Object.values(usuarios).sort((a, b) => {
-    const orden = { admin: 0, supervisor: 1, comprador: 2, operador: 3 };
+    const orden = { admin: 0, supervisor: 1, comprador: 2, operador: 3 , auditado: 5 };
     if (orden[a.rol] !== orden[b.rol]) return orden[a.rol] - orden[b.rol];
     return a.nombre.localeCompare(b.nombre);
   });
@@ -124,6 +124,7 @@ export function PaginaUsuarios() {
               supervisor: "bg-blue-100 text-blue-700",
               comprador: "bg-amber-100 text-amber-700",
               operador: "bg-slate-100 text-slate-700",
+              auditado: "bg-orange-100 text-orange-700",
             }[u.rol];
 
             const estatusBadge = {
