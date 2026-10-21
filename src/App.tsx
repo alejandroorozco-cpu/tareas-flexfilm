@@ -45,7 +45,7 @@ export default function App() {
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />
 
-        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador", "auditor"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor" element={<PanelSupervisor />} />
             <Route path="/supervisor/resumen" element={<PaginaReporteSemanal />} />
@@ -74,10 +74,10 @@ export default function App() {
         </Route>
 
         {/* Grupo: Compras (admin + supervisor + comprador) */}
-        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador", "auditor"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/compras" element={<PaginaCompras />} />
-            <Route path="/supervisor/auditoria" element={<PaginaAuditoria />} />
+            
             <Route path="/supervisor/compras/proveedores" element={<PaginaProveedoresTemporales />} />
             <Route path="/supervisor/compras/cotizaciones" element={<PaginaCotizaciones />} />
             <Route path="/supervisor/compras/cotizaciones/:rfqNo" element={<PaginaRespuestasRfq />} />
@@ -100,6 +100,12 @@ export default function App() {
           </Route>
         </Route>
 
+                {/* Grupo: Auditoría (admin + supervisor + auditor + auditado + comprador) */}
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "auditor", "auditado", "comprador"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/supervisor/auditoria" element={<PaginaAuditoria />} />
+          </Route>
+        </Route>
         <Route path="/" element={<RedirigirPorRol />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
