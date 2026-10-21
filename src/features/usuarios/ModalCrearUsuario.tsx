@@ -16,7 +16,7 @@ const schema = z.object({
   nombre: z.string().min(3, "Minimo 3 caracteres"),
   email: z.string().email("Correo invalido"),
   password: z.string().min(6, "Minimo 6 caracteres"),
-  rol: z.enum(["operador", "supervisor", "comprador"]),
+  rol: z.enum(["operador", "supervisor", "comprador", "auditor"]),
   montacargasAsignado: z.string(),
   noEmpleado: z.string().min(1, "Obligatorio"),
   departamento: z.string().min(1, "Obligatorio"),
@@ -333,6 +333,18 @@ export function ModalCrearUsuario({ abierto, onCerrar, usuarios }: Props) {
                   )}
                 >
                   Comprador
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setValue("rol", "auditor")}
+                  className={cn(
+                    "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
+                    rolSeleccionado === "auditor"
+                      ? "border-brand bg-brand/5 text-brand"
+                      : "border-slate-200 text-slate-600 hover:border-slate-300"
+                  )}
+                >
+                  Auditor
                 </button>
               </div>
             </div>

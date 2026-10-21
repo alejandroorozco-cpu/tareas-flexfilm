@@ -73,6 +73,10 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
   auditado: [
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
   ],
+  auditor: [
+    { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
+    { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
+  ],
 };
 
 export function Sidebar({ rol, abierto, onCerrar }: Props) {
