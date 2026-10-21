@@ -16,7 +16,6 @@ export function ModalEditarHallazgo({ hallazgo, onClose, onGuardar }: Props) {
   const [archivos, setArchivos] = useState<File[]>([]);
   const [subiendo, setSubiendo] = useState(false);
   
-  // Cargamos los usuarios para el dropdown
   const { usuarios } = useUsuarios();
 
   useEffect(() => {
@@ -31,6 +30,7 @@ export function ModalEditarHallazgo({ hallazgo, onClose, onGuardar }: Props) {
         evidencias: hallazgo.evidencias || [],
         responsable: hallazgo.responsable || '',
         responsable_email: hallazgo.responsable_email || '',
+        // Ya no cargamos evidencia_url
       });
       setArchivos([]);
     }
@@ -88,7 +88,7 @@ export function ModalEditarHallazgo({ hallazgo, onClose, onGuardar }: Props) {
         evidencias: nuevasEvidencias,
       });
     } catch (err) {
-      alert('Error al guardar: ' + (err as Error).message);
+      alert('Error al guardar: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setGuardando(false);
     }
@@ -110,7 +110,6 @@ export function ModalEditarHallazgo({ hallazgo, onClose, onGuardar }: Props) {
             <strong>Área:</strong> {hallazgo.area}
           </div>
 
-          {/* Dropdown de Responsable */}
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Asignar Responsable</label>
             <select 
@@ -158,15 +157,17 @@ export function ModalEditarHallazgo({ hallazgo, onClose, onGuardar }: Props) {
             <textarea className="w-full border rounded p-2 text-sm h-20" value={formData.comentarios || ''} onChange={e => handleChange('comentarios', e.target.value)}></textarea>
           </div>
 
-          {/* Sección de Evidencias */}
+          {/* Sección de Evidencias (Solo Cloudinary) */}
           <div className="bg-slate-50 border border-slate-200 p-4 rounded-lg">
-            <h4 className="font-semibold text-sm text-slate-700 mb-2">Evidencias adjuntas</h4>
+            <h4 className="font-semibold text-sm text-slate-700 mb-2">Evidencias adjuntas (Cloudinary)</h4>
             
             {formData.evidencias && formData.evidencias.length > 0 ? (
               <ul className="mb-3 space-y-1">
                 {formData.evidencias.map((ev, i) => (
                   <li key={i} className="text-sm text-blue-600 truncate">
-                    <a href={ev.url} target="_blank" rel="noreferrer" className="hover:underline">📎 {ev.nombre || 'Archivo'}</a>
+                    <a href={ev.url} target="_blank" rel="noreferrer" className="hover:underline">
+                      📎 {ev.nombre || 'Archivo'}
+                    </a>
                   </li>
                 ))}
               </ul>

@@ -56,7 +56,7 @@ export function TablaHallazgos({ hallazgos, filtros, setFiltros, onEditar }: Pro
               <tr key={h.id} className="border-b hover:bg-slate-50">
                 <td className="p-3 font-medium">{h.id_original || h.id}</td>
                 <td className="p-3">{h.area}</td>
-                <td className="p-3 max-w-[200px] truncate" title={h.accion}>{h.accion}</td>
+                <td className="p-3 min-w-[250px] max-w-[400px] whitespace-normal break-words text-sm text-slate-700">{h.accion}</td>
                 <td className="p-3">{h.responsable || '-'}</td>
                 <td className="p-3">{h.fecha_compromiso || '-'}</td>
                 <td className="p-3">

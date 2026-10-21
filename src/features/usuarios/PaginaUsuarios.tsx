@@ -35,6 +35,11 @@ export function PaginaUsuarios() {
   const [editandoMonta, setEditandoMonta] = useState<string | null>(null);
   const [nuevoMonta, setNuevoMonta] = useState("");
 
+  // Estados de los filtros
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroRol, setFiltroRol] = useState<string>("");
+  const [filtroEstatus, setFiltroEstatus] = useState<string>("");
+
   if (cargando) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -43,11 +48,22 @@ export function PaginaUsuarios() {
     );
   }
 
-  const lista = Object.values(usuarios).sort((a, b) => {
-    const orden = { admin: 0, supervisor: 1, comprador: 2, operador: 3 , auditado: 5 };
-    if (orden[a.rol] !== orden[b.rol]) return orden[a.rol] - orden[b.rol];
-    return a.nombre.localeCompare(b.nombre);
-  });
+  // Lógica de filtrado
+  const lista = Object.values(usuarios)
+    .filter((u) => {
+      const coincideTexto = 
+        u.nombre.toLowerCase().includes(busqueda.toLowerCase()) || 
+        u.email.toLowerCase().includes(busqueda.toLowerCase());
+      const coincideRol = filtroRol === "" || u.rol === filtroRol;
+      const coincideEstatus = filtroEstatus === "" || u.estatus === filtroEstatus;
+      
+      return coincideTexto && coincideRol && coincideEstatus;
+    })
+    .sort((a, b) => {
+      const orden: Record<string, number> = { admin: 0, supervisor: 1, comprador: 2, operador: 3, auditado: 4 };
+      if (orden[a.rol] !== orden[b.rol]) return orden[a.rol] - orden[b.rol];
+      return a.nombre.localeCompare(b.nombre);
+    });
 
   async function handleReset(user: Usuario) {
     setMenuAbierto(null);
@@ -110,6 +126,40 @@ export function PaginaUsuarios() {
           </button>
         </div>
 
+        {/* BARRA DE FILTROS */}
+        <div className="flex flex-col sm:flex-row gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <input
+            type="text"
+            placeholder="Buscar por nombre o correo..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+          />
+          <select
+            value={filtroRol}
+            onChange={(e) => setFiltroRol(e.target.value)}
+            className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/30"
+          >
+            <option value="">Todos los roles</option>
+            <option value="admin">Admin</option>
+            <option value="supervisor">Supervisor</option>
+            <option value="comprador">Comprador</option>
+            <option value="operador">Operador</option>
+            <option value="auditado">Auditado</option>
+          </select>
+          <select
+            value={filtroEstatus}
+            onChange={(e) => setFiltroEstatus(e.target.value)}
+            className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/30"
+          >
+            <option value="">Todos los estatus</option>
+            <option value="activo">Activo</option>
+            <option value="inactivo">Inactivo</option>
+            <option value="comida">En comida</option>
+            <option value="no_volvio">No volvió</option>
+          </select>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {lista.map((u) => {
             const iniciales = u.nombre
@@ -119,20 +169,20 @@ export function PaginaUsuarios() {
               .join("")
               .toUpperCase();
 
-            const rolBadge = {
+            const rolBadge: Record<string, string> = {
               admin: "bg-purple-100 text-purple-700",
               supervisor: "bg-blue-100 text-blue-700",
               comprador: "bg-amber-100 text-amber-700",
               operador: "bg-slate-100 text-slate-700",
               auditado: "bg-orange-100 text-orange-700",
-            }[u.rol];
+            };
 
-            const estatusBadge = {
+            const estatusBadge: Record<string, string> = {
               activo: "bg-green-100 text-green-700",
               comida: "bg-amber-100 text-amber-700",
               inactivo: "bg-red-100 text-red-700",
               no_volvio: "bg-red-200 text-red-800",
-            }[u.estatus];
+            };
 
             return (
               <div
@@ -158,7 +208,7 @@ export function PaginaUsuarios() {
                       <span
                         className={cn(
                           "text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full",
-                          rolBadge
+                          rolBadge[u.rol] || "bg-slate-100"
                         )}
                       >
                         {u.rol}
@@ -166,7 +216,7 @@ export function PaginaUsuarios() {
                       <span
                         className={cn(
                           "text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full",
-                          estatusBadge
+                          estatusBadge[u.estatus] || "bg-slate-100"
                         )}
                       >
                         {u.estatus}
@@ -199,7 +249,7 @@ export function PaginaUsuarios() {
                             <Pencil className="w-4 h-4" />
                             Editar
                           </button>
-                          {esAdminActual && u.rol !== "admin" || (esAdminActual && u.rol === "admin") ? (
+                          {esAdminActual && (
                             <button
                               onClick={() => {
                                 setMenuAbierto(null);
@@ -210,7 +260,7 @@ export function PaginaUsuarios() {
                               <ShieldCheck className="w-4 h-4" />
                               Cambiar rol
                             </button>
-                          ) : null}
+                          )}
                           <button
                             onClick={() => handleReset(u)}
                             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
@@ -299,5 +349,3 @@ export function PaginaUsuarios() {
     </>
   );
 }
-
-
