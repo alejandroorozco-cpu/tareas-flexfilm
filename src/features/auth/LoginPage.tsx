@@ -32,7 +32,10 @@ export function LoginPage() {
   } = useForm<FormData>({ resolver: zodResolver(schema) });
 
   if (usuario && !cargando) {
-    const destino = usuario.rol === "operador" ? "/operador" : usuario.rol === "comprador" ? "/supervisor/compras" : "/supervisor";
+    let destino = "/supervisor";
+    if (usuario.rol === "operador") destino = "/operador";
+    else if (usuario.rol === "comprador") destino = "/supervisor/compras";
+    else if (usuario.rol === "auditor" || usuario.rol === "auditado") destino = "/supervisor/auditoria";
     navigate(destino, { replace: true });
   }
 

@@ -45,7 +45,7 @@ export default function App() {
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />
 
-        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador", "auditor"]} />}>
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor" element={<PanelSupervisor />} />
             <Route path="/supervisor/resumen" element={<PaginaReporteSemanal />} />
@@ -74,7 +74,7 @@ export default function App() {
         </Route>
 
         {/* Grupo: Compras (admin + supervisor + comprador) */}
-        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador", "auditor"]} />}>
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/compras" element={<PaginaCompras />} />
             
