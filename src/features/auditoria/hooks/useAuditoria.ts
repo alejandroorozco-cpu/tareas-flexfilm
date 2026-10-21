@@ -57,7 +57,7 @@ export function useAuditoria() {
 
   // 3. Filtrar por permisos (Auditor/Admin ven todo, Auditado ve lo suyo)
   const hallazgosPermitidos = useMemo(() => {
-    if (usuarioActual.rol === 'admin' || usuarioActual.rol === 'auditor') {
+    if (usuarioActual.rol === 'admin' || usuarioActual.rol === 'supervisor' || usuarioActual.rol === 'auditor') {
       return hallazgos;
     }
     // Si es auditado, solo sus hallazgos

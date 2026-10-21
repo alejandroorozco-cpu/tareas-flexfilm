@@ -16,7 +16,7 @@ const schema = z.object({
   nombre: z.string().min(3, "Minimo 3 caracteres"),
   email: z.string().email("Correo invalido"),
   password: z.string().min(6, "Minimo 6 caracteres"),
-  rol: z.enum(["operador", "supervisor", "comprador", "auditor"]),
+  rol: z.enum(["operador", "supervisor", "comprador", "auditor", "auditado"]),
   montacargasAsignado: z.string(),
   noEmpleado: z.string().min(1, "Obligatorio"),
   departamento: z.string().min(1, "Obligatorio"),
@@ -53,7 +53,7 @@ export function ModalCrearUsuario({ abierto, onCerrar, usuarios }: Props) {
       nombre: "",
       email: "",
       password: "",
-      rol: "operador",
+      rol: usuario?.rol === "auditor" ? "auditado" : "operador",
       montacargasAsignado: "",
       noEmpleado: "",
       departamento: "",
@@ -298,53 +298,69 @@ export function ModalCrearUsuario({ abierto, onCerrar, usuarios }: Props) {
                 Rol
               </label>
               <div className="grid grid-cols-2 gap-2">
+                {usuario?.rol !== "auditor" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setValue("rol", "operador")}
+                      className={cn(
+                        "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
+                        rolSeleccionado === "operador"
+                          ? "border-brand bg-brand/5 text-brand"
+                          : "border-slate-200 text-slate-600 hover:border-slate-300"
+                      )}
+                    >
+                      Operador
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setValue("rol", "supervisor")}
+                      className={cn(
+                        "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
+                        rolSeleccionado === "supervisor"
+                          ? "border-brand bg-brand/5 text-brand"
+                          : "border-slate-200 text-slate-600 hover:border-slate-300"
+                      )}
+                    >
+                      Supervisor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setValue("rol", "comprador")}
+                      className={cn(
+                        "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
+                        rolSeleccionado === "comprador"
+                          ? "border-brand bg-brand/5 text-brand"
+                          : "border-slate-200 text-slate-600 hover:border-slate-300"
+                      )}
+                    >
+                      Comprador
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setValue("rol", "auditor")}
+                      className={cn(
+                        "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
+                        rolSeleccionado === "auditor"
+                          ? "border-brand bg-brand/5 text-brand"
+                          : "border-slate-200 text-slate-600 hover:border-slate-300"
+                      )}
+                    >
+                      Auditor
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() => setValue("rol", "operador")}
+                  onClick={() => setValue("rol", "auditado")}
                   className={cn(
                     "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
-                    rolSeleccionado === "operador"
+                    rolSeleccionado === "auditado"
                       ? "border-brand bg-brand/5 text-brand"
                       : "border-slate-200 text-slate-600 hover:border-slate-300"
                   )}
                 >
-                  Operador
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setValue("rol", "supervisor")}
-                  className={cn(
-                    "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
-                    rolSeleccionado === "supervisor"
-                      ? "border-brand bg-brand/5 text-brand"
-                      : "border-slate-200 text-slate-600 hover:border-slate-300"
-                  )}
-                >
-                  Supervisor
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setValue("rol", "comprador")}
-                  className={cn(
-                    "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
-                    rolSeleccionado === "comprador"
-                      ? "border-brand bg-brand/5 text-brand"
-                      : "border-slate-200 text-slate-600 hover:border-slate-300"
-                  )}
-                >
-                  Comprador
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setValue("rol", "auditor")}
-                  className={cn(
-                    "px-3 py-2.5 rounded-lg border-2 text-sm font-semibold transition-all",
-                    rolSeleccionado === "auditor"
-                      ? "border-brand bg-brand/5 text-brand"
-                      : "border-slate-200 text-slate-600 hover:border-slate-300"
-                  )}
-                >
-                  Auditor
+                  Auditado
                 </button>
               </div>
             </div>
