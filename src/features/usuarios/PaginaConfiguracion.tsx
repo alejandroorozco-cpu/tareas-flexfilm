@@ -1,5 +1,6 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useConfig } from "@/hooks/useConfig";
+import { ModalGestionarAlias } from "@/features/compras/ModalGestionarAlias";
 import { useCatalogos } from "@/hooks/useCatalogos";
 import { actualizarConfig, agregarZona, eliminarZona } from "@/lib/config";
 import { agregarValorCatalogo, eliminarValorCatalogo } from "@/lib/catalogos";
@@ -37,6 +38,7 @@ export function PaginaConfiguracion() {
   const [nuevaLinea, setNuevaLinea] = useState("");
   const { catalogos } = useCatalogos();
   const [guardando, setGuardando] = useState(false);
+  const [modalAliasAbierto, setModalAliasAbierto] = useState(false);
 
   useEffect(() => {
     if (config) {
@@ -301,6 +303,32 @@ export function PaginaConfiguracion() {
           </div>
         </section>
       )}
+
+            {/* SECCIÓN EXCLUSIVA DEL ADMIN: Mapeo de Compradores */}
+      {esAdmin && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
+              <Package className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-slate-800">Compradores (ERP)</h3>
+              <p className="text-sm text-slate-500">Relaciona el nombre del ERP con el correo del usuario</p>
+            </div>
+          </div>
+          <button
+            onClick={() => setModalAliasAbierto(true)}
+            className="w-full py-3 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 transition"
+          >
+            Gestionar Mapeo de Compradores
+          </button>
+        </div>
+      )}
+
+      <ModalGestionarAlias
+        abierto={modalAliasAbierto}
+        onCerrar={() => setModalAliasAbierto(false)}
+      />
 
       {esAdmin && (
         <div className="flex justify-end">

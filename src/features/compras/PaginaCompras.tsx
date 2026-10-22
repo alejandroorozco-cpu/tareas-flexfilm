@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAuthStore } from "@/store/authStore";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -26,6 +27,7 @@ type FiltroFecha = "todas" | "hoy" | "semana" | "mes" | "rango";
 
 export function PaginaCompras() {
   const navigate = useNavigate();
+  const { usuario } = useAuthStore();
   const [items, setItems] = useState<PRItem[]>([]);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
@@ -121,7 +123,26 @@ export function PaginaCompras() {
 
       if (error) throw error;
 
-      setItems(data || []);
+      let dataFiltrada = data || [];
+      
+      // Si es comprador, filtramos manualmente sus items
+      if (usuario?.rol === "comprador" && usuario?.email) {
+        const { data: aliasData } = await supabase
+          .from("buyer_aliases")
+          .select("alias_erp")
+          .eq("email", usuario.email.toLowerCase().trim())
+          .single();
+          
+        if (aliasData && aliasData.alias_erp) {
+          dataFiltrada = dataFiltrada.filter(item => 
+            item.assign_buyer_name?.toLowerCase().includes(aliasData.alias_erp.toLowerCase())
+          );
+        } else {
+          dataFiltrada = [];
+        }
+      }
+      
+      setItems(dataFiltrada);
       setTotal(count || 0);
     } catch (e: any) {
       console.error(e);
