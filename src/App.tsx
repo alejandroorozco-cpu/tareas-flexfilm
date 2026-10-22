@@ -46,7 +46,7 @@ export default function App() {
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />
 
-        {/* Grupo: Administración (admin + supervisor + auditor) */}
+        {/* Grupo: Dashboard y Tareas (Admin, Supervisor, Auditor) */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "auditor"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor" element={<PanelSupervisor />} />
@@ -54,11 +54,9 @@ export default function App() {
             <Route path="/supervisor/tareas" element={<PaginaTareas />} />
             <Route path="/supervisor/historial" element={<PaginaHistorial />} />
             <Route path="/supervisor/incidencias" element={<PaginaIncidencias />} />
-            <Route path="/supervisor/usuarios" element={<PaginaUsuarios />} />
             <Route path="/supervisor/inventario" element={<PaginaInventarioPersonal />} />
             <Route path="/supervisor/inventario-global" element={<PaginaInventarioGlobal />} />
             <Route path="/supervisor/pedidos" element={<PaginaPedidos />} />
-            <Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />
             <Route path="/supervisor/tiempo-extra" element={<PaginaTiempoExtra />} />
             <Route path="/supervisor/equipos" element={<PaginaBasculas />} />
             <Route path="/supervisor/equipos/:tabla" element={<PaginaBasculas />} />
@@ -68,7 +66,7 @@ export default function App() {
           </Route>
         </Route>
 
-        {/* Grupo: Compras (admin + supervisor + comprador) */}
+        {/* Grupo: Compras (Admin, Supervisor, Comprador) */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/compras" element={<PaginaCompras />} />
@@ -95,14 +93,28 @@ export default function App() {
           </Route>
         </Route>
 
-        {/* Grupo: Auditoría (admin + supervisor + auditor + auditado + comprador) */}
+        {/* Grupo: Auditoría (Todos los roles) */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "auditor", "auditado", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/auditoria" element={<PaginaAuditoria />} />
           </Route>
         </Route>
 
-        {/* Ruta accesible desde el QR escaneado (cualquier autenticado) */}
+        {/* Grupo: Usuarios (SOLO Admin y Auditor) */}
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "auditor"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/supervisor/usuarios" element={<PaginaUsuarios />} />
+          </Route>
+        </Route>
+
+        {/* Grupo: Configuración (SOLO Admin) */}
+        <Route element={<RutaProtegida rolesPermitidos={["admin"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/supervisor/configuracion" element={<PaginaConfiguracion />} />
+          </Route>
+        </Route>
+
+        {/* Ruta accesible desde el QR escaneado */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "operador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/basculas/scan/:id" element={<PaginaScanBascula />} />

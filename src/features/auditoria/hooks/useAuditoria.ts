@@ -11,16 +11,14 @@ export function useAuditoria() {
   const [error, setError] = useState<string | null>(null);
   const [filtros, setFiltros] = useState<FiltrosAuditoria>({});
   
-  // Estado para saber quién está logueado
   const [usuarioActual, setUsuarioActual] = useState<{ email: string | null, rol: string }>({ email: null, rol: 'cargando' });
 
-  // 1. Escuchar el estado de autenticación y obtener el rol
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user && user.email) {
         try {
           const userDoc = await getDoc(doc(db, 'users', user.uid));
-          const rol = userDoc.exists() ? userDoc.data().rol : 'auditado'; // Por defecto asumimos auditado
+          const rol = userDoc.exists() ? userDoc.data().rol : 'auditado';
           setUsuarioActual({ email: user.email, rol });
         } catch (err) {
           console.error("Error obteniendo rol:", err);
@@ -33,9 +31,8 @@ export function useAuditoria() {
     return () => unsubscribe();
   }, []);
 
-  // 2. Cargar los datos cuando sepamos quién es el usuario
   const cargarDatos = async () => {
-    if (usuarioActual.rol === 'cargando') return; // Esperar a saber el rol
+    if (usuarioActual.rol === 'cargando') return;
 
     try {
       setLoading(true);
@@ -50,21 +47,20 @@ export function useAuditoria() {
     }
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     cargarDatos();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuarioActual.rol]); // Se vuelve a ejecutar si cambia el rol
+  }, [usuarioActual.rol]);
 
-  // 3. Filtrar por permisos (Auditor/Admin ven todo, Auditado ve lo suyo)
   const hallazgosPermitidos = useMemo(() => {
-    if (usuarioActual.rol === 'admin' || usuarioActual.rol === 'supervisor' || usuarioActual.rol === 'auditor') {
+    // SOLO ADMIN Y AUDITOR VEN TODO
+    if (usuarioActual.rol === 'admin' || usuarioActual.rol === 'auditor') {
       return hallazgos;
     }
-    // Si es auditado, solo sus hallazgos
+    // El resto (supervisor, operador, auditado) solo ve sus hallazgos
     return hallazgos.filter(h => h.responsable_email === usuarioActual.email);
   }, [hallazgos, usuarioActual]);
 
-  // 4. Aplicar los filtros de la UI (estado, área, texto, etc.)
   const hallazgosFiltrados = useMemo(() => {
     return hallazgosPermitidos.filter(h => {
       if (filtros.estado && h.estado !== filtros.estado) return false;
@@ -79,7 +75,6 @@ export function useAuditoria() {
     });
   }, [hallazgosPermitidos, filtros]);
 
-  // 5. Calcular resumen SOLO con los datos permitidos
   const resumen = useMemo(() => {
     return auditoriaService.calcularResumen(hallazgosPermitidos);
   }, [hallazgosPermitidos]);

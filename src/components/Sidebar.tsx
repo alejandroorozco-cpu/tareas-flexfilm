@@ -46,7 +46,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
     { to: "/supervisor/historial", label: "Historial", icon: History },
     { to: "/supervisor/incidencias", label: "Incidencias", icon: AlertTriangle },
-    { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
+    // ELIMINADO "Usuarios" de aquí
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
@@ -82,7 +82,9 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
 export function Sidebar({ rol, abierto, onCerrar }: Props) {
   const rolNormalizado = (rol || '').toString().toLowerCase() as Rol;
   const items = itemsPorRol[rolNormalizado] || [];
-  const puedeConfig = rolNormalizado === "admin" || rolNormalizado === "supervisor";
+  
+  // SOLO EL ADMIN PUEDE VER CONFIGURACIÓN
+  const puedeConfig = rolNormalizado === "admin";
 
   return (
     <>

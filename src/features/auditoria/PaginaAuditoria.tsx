@@ -11,9 +11,8 @@ import type { Hallazgo, HallazgoInput } from './types';
 export function PaginaAuditoria() {
   const { hallazgos, hallazgosFiltrados, resumen, loading, error, filtros, setFiltros, recargar, usuarioActual } = useAuditoria();
   
-  
-  const [hallazgoSeleccionado, setHallazgoSeleccionado] = useState<Hallazgo | null>(null);
   const [modalEditarAbierto, setModalEditarAbierto] = useState(false);
+  const [hallazgoSeleccionado, setHallazgoSeleccionado] = useState<Hallazgo | null>(null);
   const [modalCrearAbierto, setModalCrearAbierto] = useState(false);
 
   const handleEditar = (id: number) => {
@@ -54,9 +53,8 @@ export function PaginaAuditoria() {
     );
   }
 
-  // Determinamos si es auditor o admin
-  const esPrivilegiado = usuarioActual.rol === 'admin' || usuarioActual.rol === 'supervisor' || usuarioActual.rol === 'auditor';
-  const esAuditado = !esPrivilegiado;
+  // SOLO ADMIN Y AUDITOR VEN GRÁFICOS Y BOTÓN DE CREAR
+  const esPrivilegiado = usuarioActual.rol === 'admin' || usuarioActual.rol === 'auditor';
 
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
@@ -72,7 +70,6 @@ export function PaginaAuditoria() {
         <div className="flex gap-2">
           <button onClick={recargar} className="bg-white border text-slate-700 px-4 py-2 rounded-lg hover:bg-slate-50">↻ Actualizar</button>
           
-          {/* Solo el auditor/admin puede crear hallazgos */}
           {esPrivilegiado && (
             <button onClick={() => setModalCrearAbierto(true)} className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow-sm font-medium">
               + Nuevo Hallazgo
@@ -83,7 +80,6 @@ export function PaginaAuditoria() {
       
       <KpiCards resumen={resumen} />
       
-      {/* Solo el auditor/admin ve los gráficos globales */}
       {esPrivilegiado && <GraficosAuditoria resumen={resumen} />}
       
       <TablaHallazgos 
