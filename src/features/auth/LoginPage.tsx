@@ -1,7 +1,7 @@
 // ============================================================
 // Pagina de Login - Version colorida
 // ============================================================
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -31,13 +31,15 @@ export function LoginPage() {
     formState: { errors },
   } = useForm<FormData>({ resolver: zodResolver(schema) });
 
-  if (usuario && !cargando) {
-    let destino = "/supervisor";
-    if (usuario.rol === "operador") destino = "/operador";
-    else if (usuario.rol === "comprador") destino = "/supervisor/compras";
-    else if (usuario.rol === "auditor" || usuario.rol === "auditado") destino = "/supervisor/auditoria";
-    navigate(destino, { replace: true });
-  }
+    useEffect(() => {
+    if (usuario && !cargando) {
+      let destino = "/supervisor";
+      if (usuario.rol === "operador") destino = "/operador";
+      else if (usuario.rol === "comprador") destino = "/supervisor/compras";
+      else if (usuario.rol === "auditor" || usuario.rol === "auditado") destino = "/supervisor/auditoria";
+      navigate(destino, { replace: true });
+    }
+  }, [usuario, cargando, navigate]);
 
   async function onSubmit(data: FormData) {
     setEnviando(true);

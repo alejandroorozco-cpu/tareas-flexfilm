@@ -229,7 +229,7 @@ export function PaginaRespuestasRfq() {
                 <div className="border-t border-slate-100 pt-3">
                   <div className="flex items-baseline gap-1">
                     <span className="text-3xl font-bold text-slate-900">
-                      {prov.total.toFixed(2)}
+                      {(prov.total || 0).toFixed(2)}
                     </span>
                     <span className="text-sm text-slate-500">{prov.moneda}</span>
                   </div>
@@ -241,7 +241,7 @@ export function PaginaRespuestasRfq() {
                 {idx !== 0 && proveedorGanador && (
                   <div className="flex items-center gap-1 text-xs text-red-600">
                     <TrendingDown className="w-3 h-3 rotate-180" />
-                    Diferencia: {(prov.total - proveedorGanador.total).toFixed(2)}{" "}
+                    Diferencia: {((prov.total || 0) - (proveedorGanador.total || 0)).toFixed(2)}{" "}
                     {prov.moneda}
                   </div>
                 )}
@@ -293,7 +293,7 @@ export function PaginaRespuestasRfq() {
                     let mejorPrecio = Infinity;
                     proveedores.forEach((prov) => {
                       const cot = prov.items[item.pr_item_id];
-                      if (cot && cot.precio_unitario < mejorPrecio) {
+                      if (cot && cot.precio_unitario !== null && cot.precio_unitario < mejorPrecio) {
                         mejorPrecio = cot.precio_unitario;
                       }
                     });
@@ -323,7 +323,7 @@ export function PaginaRespuestasRfq() {
                             >
                               {cot ? (
                                 <div>
-                                  <div>${cot.precio_unitario.toFixed(2)}</div>
+                                  <div>${(cot.precio_unitario || 0).toFixed(2)}</div>
                                   {cot.dias_entrega && (
                                     <div className="text-xs text-slate-500">
                                       {cot.dias_entrega} dias

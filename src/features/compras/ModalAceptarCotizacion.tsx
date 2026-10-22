@@ -256,7 +256,7 @@ export function ModalAceptarCotizacion({
             <p className="text-sm text-slate-600">{proveedorEmail}</p>
             <div className="pt-2 border-t border-green-200">
               <span className="text-2xl font-bold text-green-700">
-                {total.toFixed(2)}
+                {(total || 0).toFixed(2)}
               </span>
               <span className="text-sm text-green-600 ml-1">{moneda}</span>
             </div>

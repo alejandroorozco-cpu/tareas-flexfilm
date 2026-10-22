@@ -143,7 +143,7 @@ export function ModalCompararCotizaciones({ rfqsSeleccionados, onClose }: Props)
                         </div>
                       )}
                       <p className="font-bold text-slate-900 text-sm truncate">{prov.proveedor_nombre}</p>
-                      <p className="text-2xl font-bold mt-2 text-slate-900">{prov.total.toFixed(2)} <span className="text-sm">{prov.moneda}</span></p>
+                      <p className="text-2xl font-bold mt-2 text-slate-900">{(prov.total || 0).toFixed(2)} <span className="text-sm">{prov.moneda}</span></p>
                     </div>
                   );
                 })}
@@ -186,7 +186,7 @@ export function ModalCompararCotizaciones({ rfqsSeleccionados, onClose }: Props)
                                 {cot ? (
                                   <div>
                                     <div className={cn("font-semibold", esMejorPrecio ? "text-green-700" : "text-slate-900")}>
-                                      ${cot.precio_unitario.toFixed(2)}
+                                      ${(cot.precio_unitario || 0).toFixed(2)}
                                     </div>
                                     {cot.dias_entrega && <div className="text-[10px] text-slate-500">{cot.dias_entrega} dias</div>}
                                   </div>

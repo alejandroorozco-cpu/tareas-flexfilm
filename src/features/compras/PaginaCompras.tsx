@@ -44,7 +44,10 @@ export function PaginaCompras() {
 
   // Cargar datos desde Supabase
   async function cargar() {
+    console.log(">>> FUNCIÓN CARGAR INICIADA <<<");
+    if (!usuario) return;
     setCargando(true);
+    
     try {
       let query = supabase
         .from("pr_items")
@@ -52,111 +55,59 @@ export function PaginaCompras() {
           *,
           proveedor:proveedores(id, vendor_name, email_address, vendor_type),
           pr:prs(id, req_no, estatus)
-        `, { count: "exact" });
+        `, { count: "exact" })
+        .limit(1000);
 
-      // Filtro de búsqueda (multi-columna + PR número)
-      if (busqueda.trim()) {
-        const q = busqueda.trim();
-        const filtros = [
-          `item_code.ilike.%${q}%`,
-          `descripcion.ilike.%${q}%`,
-          `po_number.ilike.%${q}%`,
-          `vendor_name.ilike.%${q}%`,
-        ];
-
-        // Buscar también en prs (req_no)
-        const { data: prsMatch } = await supabase
-          .from("prs")
-          .select("id")
-          .ilike("req_no", `%${q}%`)
-          .limit(500);
-
-        if (prsMatch && prsMatch.length > 0) {
-          const prIds = prsMatch.map((p) => p.id).join(",");
-          filtros.push(`pr_id.in.(${prIds})`);
-        }
-
-        query = query.or(filtros.join(","));
-      }
-
-      // Filtro estatus
-      if (filtroEstatus === "sin_proveedor") {
-        query = query.is("proveedor_id", null);
-      } else if (filtroEstatus === "con_proveedor") {
-        query = query.not("proveedor_id", "is", null);
-      }
-
-      // Filtro fecha (REQ_DATE)
-      if (filtroFecha !== "todas") {
-        let desde = "";
-        let hasta = "";
-
-        const hoy = new Date();
-        if (filtroFecha === "hoy") {
-          desde = hasta = hoy.toISOString().split("T")[0];
-        } else if (filtroFecha === "semana") {
-          const hace7 = new Date(hoy);
-          hace7.setDate(hoy.getDate() - 7);
-          desde = hace7.toISOString().split("T")[0];
-          hasta = hoy.toISOString().split("T")[0];
-        } else if (filtroFecha === "mes") {
-          const hace30 = new Date(hoy);
-          hace30.setDate(hoy.getDate() - 30);
-          desde = hace30.toISOString().split("T")[0];
-          hasta = hoy.toISOString().split("T")[0];
-        } else if (filtroFecha === "rango") {
-          desde = fechaDesde;
-          hasta = fechaHasta;
-        }
-
-        if (desde) query = query.gte("req_date", desde);
-        if (hasta) query = query.lte("req_date", hasta);
-      }
-
-      // Paginación
-      const desde = (pagina - 1) * POR_PAGINA;
-      const hasta = desde + POR_PAGINA - 1;
-
-      const { data, count, error } = await query
-        .range(desde, hasta)
-        .order("id", { ascending: false });
-
+      const { data, error } = await query;
       if (error) throw error;
-
-      let dataFiltrada = data || [];
       
-      // Si es comprador, filtramos manualmente sus items
+      let dataFiltrada = data || [];
+
+      // 1. FILTRO BASE: Estatus válido (pendiente, approved, in process) y sin PO
+      dataFiltrada = dataFiltrada.filter(item => {
+        const estatus = (item.req_status || "").toString().trim().toLowerCase();
+        const esValido = estatus === "approved";
+        const sinPO = !item.po_number || String(item.po_number).trim() === "";
+        return esValido && sinPO;
+      });
+
+      // 2. FILTRO POR ROL
       if (usuario?.rol === "comprador" && usuario?.email) {
         const { data: aliasData } = await supabase
           .from("buyer_aliases")
           .select("alias_erp")
-          .eq("email", usuario.email.toLowerCase().trim())
-          .single();
-          
+          .ilike("email", usuario.email.trim())
+          .maybeSingle();
+
         if (aliasData && aliasData.alias_erp) {
-          dataFiltrada = dataFiltrada.filter(item => 
-            item.assign_buyer_name?.toLowerCase().includes(aliasData.alias_erp.toLowerCase())
-          );
+          const aliasBuscado = aliasData.alias_erp.toLowerCase().trim();
+          dataFiltrada = dataFiltrada.filter(item => {
+            // Si el item no tiene comprador, no lo mostramos (solo lo suyo)
+            if (!item.assign_buyer_name) return false;
+            // Comparar si el nombre incluye el alias
+            return item.assign_buyer_name.toLowerCase().trim().includes(aliasBuscado);
+          });
         } else {
           dataFiltrada = [];
         }
       }
-      
+
       setItems(dataFiltrada);
-      setTotal(count || 0);
+      setTotal(dataFiltrada.length);
+      
     } catch (e: any) {
-      console.error(e);
-      toast.error("Error al cargar compras: " + e.message);
+      console.error("EXCEPCIÓN EN CARGAR:", e);
+      toast.error("Error al cargar compras: " + (e.message || e));
     } finally {
       setCargando(false);
     }
   }
-
-  useEffect(() => {
-    const timeoutId = setTimeout(() => cargar(), busqueda ? 400 : 0);
-    return () => clearTimeout(timeoutId);
+useEffect(() => {
+    console.log("USUARIO EN USEEFFECT:", usuario?.email);
+    // Llamar a cargar sin importar si hay usuario (para probar)
+    cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagina, filtroEstatus, busqueda, filtroFecha, fechaDesde, fechaHasta]);
+  }, [usuario]);
 
   const totalPaginas = Math.ceil(total / POR_PAGINA);
 

@@ -1,6 +1,5 @@
 // ============================================================
 // Cliente Supabase — Solo para módulo Compras
-// Aislado de Firebase (no se mezcla)
 // ============================================================
 import { createClient } from "@supabase/supabase-js";
 
