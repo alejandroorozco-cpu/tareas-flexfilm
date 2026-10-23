@@ -92,6 +92,60 @@ export function PaginaCompras() {
         }
       }
 
+      // --- CRUZAR CON RFQs ---
+      // 1. Obtener todos los IDs de los items filtrados
+      const itemIds = dataFiltrada.map(item => item.id);
+
+      if (itemIds.length > 0) {
+        // 2. Buscar los RFQs enviados para esos items
+        const { data: rfqsData } = await supabase
+          .from("asignaciones_rfq")
+          .select("rfq_no, pr_item_id, proveedor_id, proveedor_temp_id")
+          .in("pr_item_id", itemIds);
+
+        if (rfqsData && rfqsData.length > 0) {
+          // 3. Obtener los IDs únicos de proveedores para buscar sus nombres
+          const provIds = rfqsData.map(r => r.proveedor_id).filter(id => id);
+          const tempIds = rfqsData.map(r => r.proveedor_temp_id).filter(id => id);
+
+          const provMap: Record<number, string> = {};
+          const tempMap: Record<number, string> = {};
+
+          if (provIds.length > 0) {
+            const { data: provs } = await supabase.from("proveedores").select("id, vendor_name").in("id", provIds);
+            provs?.forEach(p => { provMap[p.id] = p.vendor_name; });
+          }
+
+          if (tempIds.length > 0) {
+            const { data: temps } = await supabase.from("proveedores_temporales").select("id, vendor_name").in("id", tempIds);
+            temps?.forEach(t => { tempMap[t.id] = t.vendor_name; });
+          }
+
+          // 4. Agrupar los nombres por item
+          const rfqsPorItem: Record<number, string[]> = {};
+          rfqsData.forEach(r => {
+            if (!rfqsPorItem[r.pr_item_id]) rfqsPorItem[r.pr_item_id] = [];
+            const nombre = (r.proveedor_id ? provMap[r.proveedor_id] : null) || 
+                           (r.proveedor_temp_id ? tempMap[r.proveedor_temp_id] : null) || 
+                           "Proveedor desconocido";
+            if (!rfqsPorItem[r.pr_item_id].includes(nombre)) {
+              rfqsPorItem[r.pr_item_id].push(nombre);
+            }
+          });
+
+          // 5. Agregar el arreglo "rfqs" a cada item con los nombres
+          dataFiltrada = dataFiltrada.map(item => ({
+            ...item,
+            rfqs: rfqsPorItem[item.id] || []
+          }));
+        } else {
+          // Si no hay RFQs, asignamos un arreglo vacío a cada item
+          dataFiltrada = dataFiltrada.map(item => ({ ...item, rfqs: [] }));
+        }
+      } else {
+        dataFiltrada = dataFiltrada.map(item => ({ ...item, rfqs: [] }));
+      }
+
       setItems(dataFiltrada);
       setTotal(dataFiltrada.length);
       
@@ -322,6 +376,7 @@ useEffect(() => {
                   <th className="px-4 py-3 text-right">Cantidad</th>
                   <th className="px-4 py-3">Fecha PR</th>
                   <th className="px-4 py-3">Proveedor</th>
+                <th className="px-4 py-3 text-left">Proveedores Cotizados</th>
                   <th className="px-4 py-3">Estatus</th>
                 </tr>
               </thead>
@@ -374,6 +429,19 @@ useEffect(() => {
                         </span>
                       ) : (
                         <span className="text-slate-400 italic text-xs">Sin asignar</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-500">
+                      {(item as any).rfqs && (item as any).rfqs.length > 0 ? (
+                        <div className="space-y-1">
+                          {(item as any).rfqs.map((nombre: string, idx: number) => (
+                            <div key={idx} className="truncate max-w-[150px]" title={nombre}>
+                              • {nombre}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">—</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
