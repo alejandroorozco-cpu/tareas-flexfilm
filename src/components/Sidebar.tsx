@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import {
+  CalendarDays,
   LayoutDashboard,
   ClipboardList,
   History,
@@ -37,6 +38,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -52,6 +54,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -69,12 +72,15 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
   auditado: [
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
   auditor: [
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
   ],
 };

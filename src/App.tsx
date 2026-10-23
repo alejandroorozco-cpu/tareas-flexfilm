@@ -26,6 +26,7 @@ import { PaginaScanBascula } from "@/features/basculas/PaginaScanBascula";
 import { PaginaDetalleEquipo } from "@/features/equipos/PaginaDetalleEquipo";
 import { PaginaCompras } from "@/features/compras/PaginaCompras";
 import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
+import { PaginaVacaciones } from "@/features/vacaciones/PaginaVacaciones";
 import { PaginaCotizarPublica } from "@/features/compras/PaginaCotizarPublica";
 import TestRfqPdf from "@/features/TestRfqPdf";
 import { PaginaProveedoresTemporales } from "@/features/compras/PaginaProveedoresTemporales";
@@ -97,6 +98,7 @@ export default function App() {
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "auditor", "auditado", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/auditoria" element={<PaginaAuditoria />} />
+            <Route path="/supervisor/vacaciones" element={<PaginaVacaciones />} />
           </Route>
         </Route>
 

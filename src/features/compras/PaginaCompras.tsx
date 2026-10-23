@@ -33,6 +33,7 @@ export function PaginaCompras() {
   const [pagina, setPagina] = useState(1);
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstatus, setFiltroEstatus] = useState("todos");
+  const [filtroOrgCode, setFiltroOrgCode] = useState("todos");
   const [filtroFecha, setFiltroFecha] = useState<FiltroFecha>("todas");
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
@@ -197,6 +198,54 @@ useEffect(() => {
     // NO limpiamos los seleccionados al limpiar filtros
   }
 
+  // --- LÓGICA DE FILTRADO ---
+  const itemsFiltrados = items.filter(item => {
+    // 1. Filtro de búsqueda (texto)
+    if (busqueda.trim()) {
+      const q = busqueda.toLowerCase().trim();
+      const coincide =
+        (item.item_code || "").toLowerCase().includes(q) ||
+        (item.descripcion || "").toLowerCase().includes(q) ||
+        (item.pr?.req_no || "").toLowerCase().includes(q) ||
+        (item.po_number || "").toLowerCase().includes(q) ||
+        (item.proveedor?.vendor_name || "").toLowerCase().includes(q) ||
+        ((item as any).org_code || "").toLowerCase().includes(q);
+      if (!coincide) return false;
+    }
+
+    // 2. Filtro de Org Code
+    if (filtroOrgCode !== "todos" && (item as any).org_code !== filtroOrgCode) return false;
+
+    // 3. Filtro de estatus
+    if (filtroEstatus === "sin_proveedor" && item.proveedor_id) return false;
+    if (filtroEstatus === "con_proveedor" && !item.proveedor_id) return false;
+
+    // 3. Filtro de fecha
+    if (filtroFecha !== "todas") {
+      if (!item.req_date) return false;
+      const fechaItem = new Date(item.req_date + 'T00:00:00');
+      const hoy = new Date();
+      hoy.setHours(0, 0, 0, 0);
+
+      if (filtroFecha === "hoy") {
+        if (fechaItem.getTime() !== hoy.getTime()) return false;
+      } else if (filtroFecha === "semana") {
+        const hace7 = new Date(hoy);
+        hace7.setDate(hoy.getDate() - 7);
+        if (fechaItem < hace7) return false;
+      } else if (filtroFecha === "mes") {
+        const hace30 = new Date(hoy);
+        hace30.setDate(hoy.getDate() - 30);
+        if (fechaItem < hace30) return false;
+      } else if (filtroFecha === "rango") {
+        if (fechaDesde && fechaItem < new Date(fechaDesde + 'T00:00:00')) return false;
+        if (fechaHasta && fechaItem > new Date(fechaHasta + 'T00:00:00')) return false;
+      }
+    }
+
+    return true;
+  });
+
   const hayFiltrosActivos =
     busqueda ||
     filtroEstatus !== "todos" ||
@@ -212,7 +261,7 @@ useEffect(() => {
             Compras (PRs)
           </h1>
           <p className="text-slate-500 mt-1">
-            {total.toLocaleString()} items encontrados
+            {itemsFiltrados.length.toLocaleString()} items encontrados
             {seleccionados.size > 0 && ` · ${seleccionados.size} seleccionados`}
           </p>
         </div>
@@ -236,7 +285,7 @@ useEffect(() => {
 
       {/* Filtros */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Búsqueda */}
           <div className="md:col-span-2">
             <label className="block text-xs font-semibold text-slate-500 mb-1.5">
@@ -334,6 +383,26 @@ useEffect(() => {
             </>
           )}
 
+          {/* Filtro Org Code */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+              Org Code
+            </label>
+            <select
+              value={filtroOrgCode}
+              onChange={(e) => {
+                setFiltroOrgCode(e.target.value);
+                setPagina(1);
+              }}
+              className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+            >
+              <option value="todos">Todos</option>
+              {Array.from(new Set(items.map(i => (i as any).org_code).filter(Boolean))).sort().map(org => (
+                <option key={org as string} value={org as string}>{org as string}</option>
+              ))}
+            </select>
+          </div>
+
           {hayFiltrosActivos && (
             <button
               onClick={limpiarFiltros}
@@ -371,17 +440,18 @@ useEffect(() => {
                       className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
                     />
                   </th>
+                  <th className="px-4 py-3">Org Code</th>
                   <th className="px-4 py-3">PR / Item</th>
                   <th className="px-4 py-3">Descripción</th>
                   <th className="px-4 py-3 text-right">Cantidad</th>
                   <th className="px-4 py-3">Fecha PR</th>
                   <th className="px-4 py-3">Proveedor</th>
-                <th className="px-4 py-3 text-left">Proveedores Cotizados</th>
+                  <th className="px-4 py-3 text-left">Proveedores Cotizados</th>
                   <th className="px-4 py-3">Estatus</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {items.map((item) => (
+                {itemsFiltrados.map((item) => (
                   <tr
                     key={item.id}
                     className={cn(
@@ -397,6 +467,9 @@ useEffect(() => {
                         onChange={() => toggleSeleccion(item.id)}
                         className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
                       />
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {(item as any).org_code || "—"}
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-mono font-semibold text-brand">
