@@ -48,7 +48,6 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
     { to: "/supervisor/historial", label: "Historial", icon: History },
     { to: "/supervisor/incidencias", label: "Incidencias", icon: AlertTriangle },
-    // ELIMINADO "Usuarios" de aquí
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
@@ -67,6 +66,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/operador/equipos", label: "Equipos", icon: Scale },
     { to: "/operador/historial", label: "Historial", icon: History },
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
   comprador: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
@@ -80,15 +80,15 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
   ],
   auditor: [
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
-    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
+    { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
 };
 
 export function Sidebar({ rol, abierto, onCerrar }: Props) {
   const rolNormalizado = (rol || '').toString().toLowerCase() as Rol;
   const items = itemsPorRol[rolNormalizado] || [];
-  
+
   // SOLO EL ADMIN PUEDE VER CONFIGURACIÓN
   const puedeConfig = rolNormalizado === "admin";
 
