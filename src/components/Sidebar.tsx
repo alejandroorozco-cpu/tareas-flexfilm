@@ -30,27 +30,30 @@ interface Props {
   onCerrar: () => void;
 }
 
-type SidebarItem = { section: string } | { to: string; label: string; icon: any; section?: string };
-const itemsPorRol: Record<Rol, SidebarItem[]> = {
+type SidebarSection = { section: string };
+type SidebarItem = { to: string; label: string; icon: any };
+type SidebarEntry = SidebarSection | SidebarItem;
+
+const itemsPorRol: Record<Rol, SidebarEntry[]> = {
   admin: [
-    { section: "ENTRADAS" },
+    { section: 'PRINCIPAL' },
+    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'ENTRADAS' },
     { to: "/supervisor/entradas", label: "Registro de Entradas", icon: Package },
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
-    { section: "INVENTARIO" },
+    { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
-    { section: "GESTIÓN GIN" },
+    { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: "GESTIÓN" },
+    { section: 'GESTIÓN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: "PRINCIPAL" },
-    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'MÓDULOS' },
     { to: "/supervisor/resumen", label: "Resumen", icon: Calendar },
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
     { to: "/supervisor/historial", label: "Historial", icon: History },
     { to: "/supervisor/incidencias", label: "Incidencias", icon: AlertTriangle },
-    { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
     { to: "/supervisor/inventario", label: "Inventarios", icon: Package },
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
@@ -59,21 +62,23 @@ const itemsPorRol: Record<Rol, SidebarItem[]> = {
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
+    { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
   ],
   supervisor: [
-    { section: "ENTRADAS" },
+    { section: 'PRINCIPAL' },
+    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'ENTRADAS' },
     { to: "/supervisor/entradas", label: "Registro de Entradas", icon: Package },
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
-    { section: "INVENTARIO" },
+    { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
-    { section: "GESTIÓN GIN" },
+    { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: "GESTIÓN" },
+    { section: 'GESTIÓN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: "PRINCIPAL" },
-    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'MÓDULOS' },
     { to: "/supervisor/resumen", label: "Resumen", icon: Calendar },
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
     { to: "/supervisor/historial", label: "Historial", icon: History },
@@ -88,19 +93,20 @@ const itemsPorRol: Record<Rol, SidebarItem[]> = {
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
   operador: [
-    { section: "ENTRADAS" },
+    { section: 'PRINCIPAL' },
+    { to: "/operador", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'ENTRADAS' },
     { to: "/supervisor/entradas", label: "Registro de Entradas", icon: Package },
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
-    { section: "INVENTARIO" },
+    { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
-    { section: "GESTIÓN GIN" },
+    { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: "GESTIÓN" },
+    { section: 'GESTIÓN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: "PRINCIPAL" },
-    { to: "/operador", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'MÓDULOS' },
     { to: "/operador/inventario", label: "Mi inventario", icon: Package },
     { to: "/operador/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/operador/tiempo-extra", label: "Tiempo Extra", icon: FileText },
@@ -111,47 +117,50 @@ const itemsPorRol: Record<Rol, SidebarItem[]> = {
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
   comprador: [
-    { section: "ENTRADAS" },
+    { section: 'PRINCIPAL' },
+    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'ENTRADAS' },
     { to: "/supervisor/entradas", label: "Registro de Entradas", icon: Package },
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
-    { section: "INVENTARIO" },
+    { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
-    { section: "GESTIÓN GIN" },
+    { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: "GESTIÓN" },
+    { section: 'GESTIÓN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: "PRINCIPAL" },
-    { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'MÓDULOS' },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
   auditado: [
-    { section: "ENTRADAS" },
+    { section: 'PRINCIPAL' },
+    { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+    { section: 'ENTRADAS' },
     { to: "/supervisor/entradas", label: "Registro de Entradas", icon: Package },
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
-    { section: "GESTIÓN" },
-    { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+    { section: 'GESTIÓN' },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
   auditor: [
-    { section: "ENTRADAS" },
+    { section: 'PRINCIPAL' },
+    { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
+    { section: 'ENTRADAS' },
     { to: "/supervisor/entradas", label: "Registro de Entradas", icon: Package },
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
-    { section: "INVENTARIO" },
+    { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
-    { section: "GESTIÓN GIN" },
+    { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: "GESTIÓN" },
+    { section: 'GESTIÓN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: "PRINCIPAL" },
-    { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
-    { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
+    { section: 'MÓDULOS' },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
   ],
 };
 
@@ -194,12 +203,12 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {items.map((it, idx) => {
-            if (it.section) {
+            if ('section' in it && !('to' in it)) {
               return (
                 <p
                   key={idx}
                   className="px-3 pt-4 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-semibold"
-                  style={{ marginTop: idx === 0 ? "0" : "12px" }}
+                  style={{ marginTop: idx === 0 ? '0' : '12px' }}
                 >
                   {it.section}
                 </p>
