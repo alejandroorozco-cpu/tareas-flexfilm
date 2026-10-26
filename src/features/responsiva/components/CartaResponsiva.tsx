@@ -60,31 +60,42 @@ export function CartaResponsiva() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Inicializar firma principal cuando el canvas esté visible
+  // Inicializar firma principal con reintentos hasta que el canvas tenga dimensiones
   useEffect(() => {
     if (tab !== "nueva" || !canvasMainRef.current) return;
-    if (padMainRef.current) return;
+    let alive = true;
     const tryInit = () => {
-      if (!canvasMainRef.current) return;
+      if (!alive || !canvasMainRef.current) return;
+      if (padMainRef.current) return;
       const w = canvasMainRef.current.offsetWidth;
-      if (w > 0) padMainRef.current = initSignaturePad(canvasMainRef.current);
-      else window.setTimeout(tryInit, 150);
+      const h = canvasMainRef.current.offsetHeight;
+      if (w > 0 && h > 0) {
+        padMainRef.current = initSignaturePad(canvasMainRef.current);
+      } else {
+        window.setTimeout(tryInit, 100);
+      }
     };
     tryInit();
+    return () => { alive = false; };
   }, [tab]);
 
-  // Inicializar firma del modal al abrirse
+  // Inicializar firma del modal con reintentos
   useEffect(() => {
     if (!modalOpen || !canvasModalRef.current) return;
+    let alive = true;
     const tryInit = () => {
-      if (!canvasModalRef.current) return;
+      if (!alive || !canvasModalRef.current) return;
+      if (padModalRef.current) return;
       const w = canvasModalRef.current.offsetWidth;
-      if (w > 0) {
+      const h = canvasModalRef.current.offsetHeight;
+      if (w > 0 && h > 0) {
         padModalRef.current = initSignaturePad(canvasModalRef.current);
-      } else window.setTimeout(tryInit, 150);
+      } else {
+        window.setTimeout(tryInit, 100);
+      }
     };
     tryInit();
-    return () => { padModalRef.current = null; };
+    return () => { alive = false; padModalRef.current = null; };
   }, [modalOpen]);
 
   const buscarEmpleado = (val: string): Empleado | undefined => {

@@ -36,29 +36,69 @@ export function EntregaUniformes() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3800);
   };
 
+  // Sincroniza el estado "acepto" con la realidad de firma + checkbox
+  const sincronizarAcepto = () => {
+    const firmaOk = padRef.current !== null && !padRef.current.isEmpty();
+    const checkOk = acepto;
+    const btn = document.getElementById("btnUnifFinalizar") as HTMLButtonElement | null;
+    if (btn) btn.disabled = !(firmaOk && checkOk);
+  };
+
   // Inicializar firma cuando el canvas sea visible
   useEffect(() => {
     if (!emp || !canvasRef.current) return;
+    let alive = true;
     const tryInit = () => {
-      if (!canvasRef.current) return;
+      if (!alive || !canvasRef.current) return;
+      if (padRef.current) return;
       const w = canvasRef.current.offsetWidth;
-      if (w > 0) {
+      const h = canvasRef.current.offsetHeight;
+      if (w > 0 && h > 0) {
         const ratio = Math.max(window.devicePixelRatio || 1, 1);
         canvasRef.current.width = Math.round(w * ratio);
-        canvasRef.current.height = Math.round(180 * ratio);
+        canvasRef.current.height = Math.round(h * ratio);
         const ctx = canvasRef.current.getContext("2d");
         if (ctx) ctx.scale(ratio, ratio);
         canvasRef.current.style.touchAction = "none";
-        padRef.current = new SignaturePad(canvasRef.current, { backgroundColor: "white" });
-        // validar() se dispara desde el checkbox onChange
+        padRef.current = new SignaturePad(canvasRef.current, {
+          backgroundColor: "white",
+          penColor: "rgb(0,0,0)",
+          });
+        // Respaldo: pointerup cubre mouse + touch + lápiz
+        const onPointerUp = () => { if (alive) sincronizarAcepto(); };
+        canvasRef.current.addEventListener("pointerup", onPointerUp);
+        canvasRef.current.addEventListener("touchend", onPointerUp);
+        (canvasRef.current as any).__onPointerUp = onPointerUp;
       } else {
-        window.setTimeout(tryInit, 150);
+        window.setTimeout(tryInit, 100);
       }
     };
     tryInit();
-    return () => { padRef.current = null; };
+    return () => {
+      alive = false;
+      if (canvasRef.current && (canvasRef.current as any).__onPointerUp) {
+        canvasRef.current.removeEventListener("pointerup", (canvasRef.current as any).__onPointerUp);
+        canvasRef.current.removeEventListener("touchend", (canvasRef.current as any).__onPointerUp);
+      }
+      padRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emp]);
+
+  // Re-sincronizar cuando cambie el checkbox
+  useEffect(() => { sincronizarAcepto(); }, [acepto]);
+
+  // Vigilancia: si el usuario borra la firma, revocar aceptación automáticamente
+  useEffect(() => {
+    if (!acepto) return;
+    const intervalo = window.setInterval(() => {
+      if (padRef.current && padRef.current.isEmpty() && acepto) {
+        setAcepto(false);
+        showToast("La firma fue borrada, debes firmar nuevamente", "error");
+      }
+    }, 300);
+    return () => window.clearInterval(intervalo);
+  }, [acepto]);
 
   const validar = () => {
     const firmaOk = padRef.current && !padRef.current.isEmpty();
@@ -309,8 +349,12 @@ export function EntregaUniformes() {
                   type="checkbox"
                   checked={acepto}
                   onChange={(e) => {
-                    const firmaOk = padRef.current && !padRef.current.isEmpty();
-                    setAcepto(e.target.checked && !!firmaOk);
+                    const firmaOk = padRef.current !== null && !padRef.current.isEmpty();
+                    if (e.target.checked && !firmaOk) {
+                      showToast("Primero debes firmar", "error");
+                      return;
+                    }
+                    setAcepto(e.target.checked);
                   }}
                   className="w-5 h-5 mt-0.5 accent-blue-600"
                 />
@@ -320,8 +364,8 @@ export function EntregaUniformes() {
               </label>
               <button
                 onClick={finalizar}
-                disabled={enviando || !acepto}
-                className="w-full mt-4 py-3 bg-emerald-600 text-white rounded-xl font-bold text-base hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                disabled={enviando}
+                id="btnUnifFinalizar" className="w-full mt-4 py-3 bg-emerald-600 text-white rounded-xl font-bold text-base hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {enviando ? (
                   <><span className="animate-spin">⟳</span> Registrando…</>
