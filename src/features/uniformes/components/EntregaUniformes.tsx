@@ -44,46 +44,81 @@ export function EntregaUniformes() {
     if (btn) btn.disabled = !(firmaOk && checkOk);
   };
 
-  // Inicializar firma cuando el canvas sea visible
+  // Inicializar firma cuando el empleado exista Y haya items seleccionados
   useEffect(() => {
-    if (!emp || !canvasRef.current) return;
+    const haySeleccionLocal = Object.values(itemsSel).some((v) => v);
+    if (!emp || !haySeleccionLocal || !canvasRef.current) return;
     let alive = true;
-    const tryInit = () => {
+
+    const initPad = () => {
       if (!alive || !canvasRef.current) return;
-      if (padRef.current) return;
-      const w = canvasRef.current.offsetWidth;
-      const h = canvasRef.current.offsetHeight;
-      if (w > 0 && h > 0) {
-        const ratio = Math.max(window.devicePixelRatio || 1, 1);
-        canvasRef.current.width = Math.round(w * ratio);
-        canvasRef.current.height = Math.round(h * ratio);
-        const ctx = canvasRef.current.getContext("2d");
-        if (ctx) ctx.scale(ratio, ratio);
-        canvasRef.current.style.touchAction = "none";
-        padRef.current = new SignaturePad(canvasRef.current, {
-          backgroundColor: "white",
-          penColor: "rgb(0,0,0)",
-          });
-        // Respaldo: pointerup cubre mouse + touch + lápiz
-        const onPointerUp = () => { if (alive) sincronizarAcepto(); };
-        canvasRef.current.addEventListener("pointerup", onPointerUp);
-        canvasRef.current.addEventListener("touchend", onPointerUp);
-        (canvasRef.current as any).__onPointerUp = onPointerUp;
-      } else {
-        window.setTimeout(tryInit, 100);
+      
+      // Limpiar instancia previa si existe
+      if (padRef.current) {
+        try { padRef.current.off(); } catch { /* ignore */ }
+        padRef.current = null;
       }
+
+      const canvas = canvasRef.current;
+      // Esperar un frame para asegurar que el DOM ya pintó el canvas con sus dimensiones reales
+      requestAnimationFrame(() => {
+        if (!alive) return;
+        
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(rect.width, 300);
+        const h = Math.max(rect.height, 150);
+        const ratio = Math.max(window.devicePixelRatio || 1, 1);
+
+        canvas.width = Math.round(w * ratio);
+        canvas.height = Math.round(h * ratio);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        canvas.style.touchAction = "none";
+        canvas.style.pointerEvents = "auto";
+
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.scale(ratio, ratio);
+          ctx.fillStyle = "white";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        try {
+          padRef.current = new SignaturePad(canvas, {
+            backgroundColor: "rgb(255,255,255)",
+            penColor: "rgb(0,0,0)",
+            minWidth: 1,
+            maxWidth: 3,
+          });
+
+          const onEnd = () => { if (alive) sincronizarAcepto(); };
+          canvas.addEventListener("pointerup", onEnd);
+          canvas.addEventListener("touchend", onEnd);
+          canvas.addEventListener("mouseup", onEnd);
+          (canvas as any).__onEnd = onEnd;
+        } catch (e) {
+          console.warn("[uniformes] Error inicializando firma:", e);
+        }
+      });
     };
-    tryInit();
+
+    initPad();
+
     return () => {
       alive = false;
-      if (canvasRef.current && (canvasRef.current as any).__onPointerUp) {
-        canvasRef.current.removeEventListener("pointerup", (canvasRef.current as any).__onPointerUp);
-        canvasRef.current.removeEventListener("touchend", (canvasRef.current as any).__onPointerUp);
+      if (canvasRef.current && (canvasRef.current as any).__onEnd) {
+        const fn = (canvasRef.current as any).__onEnd;
+        canvasRef.current.removeEventListener("pointerup", fn);
+        canvasRef.current.removeEventListener("touchend", fn);
+        canvasRef.current.removeEventListener("mouseup", fn);
       }
-      padRef.current = null;
+      if (padRef.current) {
+        try { padRef.current.off(); } catch { /* ignore */ }
+        padRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [emp]);
+  }, [emp, itemsSel]);
 
   // Re-sincronizar cuando cambie el checkbox
   useEffect(() => { sincronizarAcepto(); }, [acepto]);
@@ -332,12 +367,15 @@ export function EntregaUniformes() {
 
           {/* Área de firma */}
           {haySeleccion && (
-            <div className="bg-white rounded-xl border-2 border-amber-400 shadow-sm p-4">
+            <div className="bg-white rounded-xl border-2 border-amber-400 shadow-sm p-4" style={{ overflow: "visible" }}>
               <div className="text-xs font-bold text-amber-600 uppercase tracking-wider mb-2">✍️ Firma de Conformidad</div>
-              <canvas
-                ref={canvasRef}
-                className="w-full h-44 border-2 border-dashed border-slate-300 rounded-lg bg-white block"
-              />
+              <div className="w-full h-[180px] relative bg-white rounded-lg border-2 border-dashed border-slate-300 overflow-hidden" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}>
+                <canvas
+                  ref={canvasRef}
+                  className="absolute inset-0 w-full h-full cursor-crosshair"
+                  style={{ touchAction: 'none', pointerEvents: 'auto' }}
+                />
+              </div>
               <button
                 onClick={limpiarFirma}
                 className="mt-2 px-3 py-1 border border-slate-300 rounded text-xs font-semibold hover:bg-slate-50"
