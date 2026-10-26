@@ -28,6 +28,7 @@ import { PaginaCompras } from "@/features/compras/PaginaCompras";
 import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
 import { PaginaVacaciones } from "@/features/vacaciones/PaginaVacaciones";
 import { PaginaEntradas } from "@/features/entradas/PaginaEntradas";
+import { PaginaStock } from "@/features/stock/PaginaStock";
 import { PaginaCotizarPublica } from "@/features/compras/PaginaCotizarPublica";
 import TestRfqPdf from "@/features/TestRfqPdf";
 import { PaginaProveedoresTemporales } from "@/features/compras/PaginaProveedoresTemporales";
@@ -115,6 +116,7 @@ export default function App() {
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/vacaciones" element={<PaginaVacaciones />} />
             <Route path="/supervisor/entradas" element={<PaginaEntradas />} />
+            <Route path="/supervisor/stock" element={<PaginaStock />} />
           </Route>
         </Route>
         <Route element={<RutaProtegida rolesPermitidos={["admin"]} />}>
