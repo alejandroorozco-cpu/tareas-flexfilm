@@ -43,6 +43,7 @@
     "react-qr-code": "^2.2.0",
     "react-router-dom": "^7.18.4",
     "recharts": "^3.10.1",
+    "signature_pad": "^5.1.4",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
     "xlsx": "^0.18.5",
