@@ -1,0 +1,1 @@
+export { EtiquetaRecoleccion } from "./components/EtiquetaRecoleccion";

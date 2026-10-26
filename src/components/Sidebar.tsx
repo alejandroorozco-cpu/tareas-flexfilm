@@ -39,6 +39,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -54,6 +55,7 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
   ],
@@ -67,21 +69,25 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/operador/historial", label: "Historial", icon: History },
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
   ],
   comprador: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
   ],
   auditado: [
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
   ],
   auditor: [
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
+    { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
   ],
 };
 
