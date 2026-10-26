@@ -104,6 +104,12 @@ export default function App() {
           </Route>
         </Route>
 
+        {/* Grupo: Control de Stock (SOLO Admin y Supervisor) */}
+        <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor"]} />}>
+          <Route element={<PanelLayout />}>
+            <Route path="/supervisor/stock" element={<PaginaStock />} />
+          </Route>
+        </Route>
         {/* Grupo: Usuarios (SOLO Admin y Auditor) */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "auditor"]} />}>
           <Route element={<PanelLayout />}>
@@ -116,7 +122,6 @@ export default function App() {
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/vacaciones" element={<PaginaVacaciones />} />
             <Route path="/supervisor/entradas" element={<PaginaEntradas />} />
-            <Route path="/supervisor/stock" element={<PaginaStock />} />
           </Route>
         </Route>
         <Route element={<RutaProtegida rolesPermitidos={["admin"]} />}>

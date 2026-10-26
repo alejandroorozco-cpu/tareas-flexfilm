@@ -1,0 +1,23 @@
+export interface ItemInventario {
+  rowIndex: number;
+  code: string;
+  descripcion: string;
+  unidad: string;
+  cantidadERP: number;
+  locator: string;
+  orgCode: string;
+  cantidadFisica: number | null;
+  fechaCaducidad: string;
+  estado: string;
+  comentariosInv: string;
+}
+
+export type TipoLog = "history" | "findings" | "manual" | "transfers";
+
+export interface CambioPendiente {
+  quantity: number;
+  code: string;
+  desc: string;
+  locator: string;
+  erp: number;
+}

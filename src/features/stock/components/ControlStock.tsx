@@ -1,405 +1,508 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { apiStock } from "../utils/gasStock";
+import { api } from "../utils/apiClient";
 import {
-  buscarEnCacheInventario, preloadInventarioStock, updateInvCacheLocal,
-  updateInvComentarioCacheLocal, updateInvEstadoCacheLocal, updateInvExpiryCacheLocal,
-} from "../utils/stockCache";
-import { compressImageFile } from "../utils/fotoStock";
-import type { FotoStock, InvItem } from "../utils/stockTypes";
+  buscarEnCacheInventario, updateInvCacheLocal, updateInvExpiryCacheLocal,
+  updateInvEstadoCacheLocal, updateInvComentarioCacheLocal, preloadInventario, hasInvCache,
+} from "../utils/cacheStock";
+import type { ItemInventario, TipoLog, CambioPendiente } from "../utils/typesStock";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
-const INP_SM = "w-full border border-slate-300 rounded px-2 py-1 text-xs outline-none focus:border-blue-500";
 
-interface ToastState { msg: string; type: "success" | "error" | "info"; }
-interface LogsState { title: string; headers: string[]; rows: string[][]; }
-interface PhotosState { rowIndex: number; item: InvItem; files: FotoStock[]; pendingEstado: string | null; }
-interface TransferState { rowIndex: number; code: string; desc: string; loc: string; }
-
-export function ControlStock({ userEmail }: { userEmail: string }) {
-  const [term, setTerm] = useState("");
-  const [invData, setInvData] = useState<InvItem[]>([]);
-  const [pending, setPending] = useState<Record<number, number | null>>({});
-  const [reorderMode, setReorderMode] = useState(false);
-  const [buscando, setBuscando] = useState(false);
+export function ControlStock() {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [invData, setInvData] = useState<ItemInventario[]>([]);
+  const [pendingUpdates, setPendingUpdates] = useState<Record<number, CambioPendiente>>({});
   const [sortDirs, setSortDirs] = useState<boolean[]>([true, true, true, true, true]);
-
-  const [logs, setLogs] = useState<LogsState | null>(null);
-  const [transfer, setTransfer] = useState<TransferState | null>(null);
-  const [trLoc, setTrLoc] = useState("");
-  const [trQty, setTrQty] = useState("");
-  const [findingOpen, setFindingOpen] = useState(false);
-  const [fCode, setFCode] = useState("");
-  const [fDesc, setFDesc] = useState("");
-  const [fQty, setFQty] = useState("1");
-  const [fOrg, setFOrg] = useState("");
-  const [fLoc, setFLoc] = useState("");
-  const [photos, setPhotos] = useState<PhotosState | null>(null);
-  const [photosOrigen, setPhotosOrigen] = useState("inspeccion");
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [cacheStatus, setCacheStatus] = useState<"ok" | "loading" | "off">("loading");
+  const [reorderMode, setReorderMode] = useState(false);
 
-  const toastTimer = useRef<number | undefined>(undefined);
-  const scanContext = useRef<"search" | "manual">("search");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanContext, setScanContext] = useState<"search" | "manual" | "transfer">("search");
+  const readerRef = useRef<BrowserMultiFormatReader | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  const showToast = (msg: string, type: ToastState["type"] = "success") => {
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logsType, setLogsType] = useState<TipoLog>("history");
+  const [logsData, setLogsData] = useState<{ headers: string[]; rows: string[][] }>({ headers: [], rows: [] });
+
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferItem, setTransferItem] = useState<ItemInventario | null>(null);
+  const [transferForm, setTransferForm] = useState({ nuevaUbicacion: "", nuevaCantidad: 0 });
+
+  const [findingOpen, setFindingOpen] = useState(false);
+  const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "1", organization: "", location: "" });
+
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const [photosItem, setPhotosItem] = useState<ItemInventario | null>(null);
+  const [photosEstadoNuevo, setPhotosEstadoNuevo] = useState<string>("");
+  const [photosFiles, setPhotosFiles] = useState<{ id: string; name: string; data: string; mimeType: string }[]>([]);
+  const [photosOrigen, setPhotosOrigen] = useState<"inspeccion" | "registro">("inspeccion");
+  const photosInputRef = useRef<HTMLInputElement>(null);
+
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" | "info" } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+
+  const showToast = (msg: string, type: "success" | "error" | "info" = "success") => {
     setToast({ msg, type });
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3800);
   };
 
-  useEffect(() => { preloadInventarioStock(); }, []);
+  const currentUserEmail = "usuario@flexfilm.com"; // TODO: useAuthStore
 
-  const pendingVal = (item: InvItem): number | null => {
-    if (pending[item.rowIndex] !== undefined) return pending[item.rowIndex];
-    return item.cantidadFisica;
+  const refrescarCache = async () => {
+    await preloadInventario(true);
+    setCacheStatus(hasInvCache() ? "ok" : "off");
   };
 
-  const searchWith = (t0?: string) => {
-    const t = (t0 ?? term).trim();
-    if (!t) { showToast("Escribe código, ubicación o descripción", "error"); return; }
+  useEffect(() => {
+    let alive = true;
+    const intentar = async (n: number) => {
+      await preloadInventario(n > 1);
+      if (!alive) return;
+      if (hasInvCache()) { setCacheStatus("ok"); return; }
+      if (n < 3) window.setTimeout(() => { if (alive) void intentar(n + 1); }, 15000);
+      else setCacheStatus("off");
+    };
+    void intentar(1);
+    return () => { alive = false; stopScanner(); };
+  }, []);
+
+  // ───── BÚSQUEDA: cache-first + revalidación en segundo plano (igual que ERP) ─────
+  const buscar = async (termOverride?: string) => {
+    const term = (termOverride ?? searchTerm).trim();
+    if (!term) { setInvData([]); return; }
     setReorderMode(false);
-    const local = buscarEnCacheInventario(t);
-    if (local && local.length) {
-      setInvData(local);
+    const local = buscarEnCacheInventario(term);
+    if (local && local.length > 0) {
+      setInvData(mapRows(local));
       showToast(local.length + " resultado(s) — caché local", "info");
-      fromServer(t, true);
+      searchServer(term, true);
       return;
     }
-    fromServer(t, false);
+    searchServer(term, false);
   };
 
-  const fromServer = async (t: string, background: boolean) => {
-    if (!background) setBuscando(true);
+  const mapRows = (rows: (string | number | null)[][]): ItemInventario[] => {
+    const mapped = rows.map((r, idx) => ({
+      rowIndex: (r[9] as number) || (idx + 2),
+      code: r[0]?.toString().trim() || '',
+      descripcion: r[1]?.toString().trim() || '',
+      unidad: r[2]?.toString().trim() || '',
+      cantidadERP: parseFloat((r[3] as string) || "0") || 0,
+      locator: r[4]?.toString().trim() || '',
+      orgCode: r[5]?.toString().trim() || '',
+      cantidadFisica: r[6] === '' || r[6] == null ? null : parseFloat((r[6] as string) || "0"),
+      fechaCaducidad: (r[10] as string) || '',
+      estado: (r[11] as string) || '',
+      comentariosInv: (r[12] as string) || '',
+    }));
+    mapped.sort((a, b) => a.locator.localeCompare(b.locator));
+    return mapped;
+  };
+
+  const searchServer = async (term: string, background: boolean) => {
+    if (!background) setLoading(true);
     try {
-      const res = await apiStock<{ success: boolean; results?: InvItem[]; message?: string }>(
-        "searchInventory", { searchTerm: t, userEmail }
+      const res = await api<{ success: boolean; results?: ItemInventario[]; message?: string }>(
+        "searchInventory", { searchTerm: term, userEmail: currentUserEmail }
       );
       if (res.success && res.results) {
         setInvData(res.results);
         if (!background) showToast(res.results.length + " resultado(s)");
+        // Si no había caché, la sembramos en segundo plano para que la próxima búsqueda sea instantánea
+        if (!hasInvCache()) void refrescarCache();
       } else if (!background) showToast(res.message || "Sin resultados", "error");
-    } catch (e) { if (!background) showToast((e as Error).message, "error"); }
-    finally { if (!background) setBuscando(false); }
+    } catch (e) {
+      if (!background) showToast((e as Error).message, "error");
+    } finally {
+      if (!background) setLoading(false);
+    }
   };
 
   const loadReorder = async () => {
-    setBuscando(true);
+    setLoading(true);
     try {
-      const res = await apiStock<{ success: boolean; results?: InvItem[]; message?: string }>("getReorderItems", { userEmail });
+      const res = await api<{ success: boolean; results?: ItemInventario[]; message?: string }>(
+        "getReorderItems", { userEmail: currentUserEmail }
+      );
       if (res.success && res.results) { setInvData(res.results); setReorderMode(true); }
       else showToast(res.message || "Error", "error");
     } catch (e) { showToast((e as Error).message, "error"); }
-    finally { setBuscando(false); }
+    finally { setLoading(false); }
   };
 
-  const sortInv = (col: number) => {
-    const dir = sortDirs[col] ? 1 : -1;
-    setInvData((prev) => {
-      const c = prev.slice();
-      c.sort((a, b) => {
-        let vA: string | number = "";
-        let vB: string | number = "";
-        if (col === 0) { vA = a.locator; vB = b.locator; }
-        else if (col === 1) { vA = a.orgCode; vB = b.orgCode; }
-        else if (col === 2) { vA = a.code; vB = b.code; }
-        else if (col === 3) { vA = a.descripcion; vB = b.descripcion; }
-        else { vA = a.cantidadERP; vB = b.cantidadERP; }
-        if (vA === vB) return 0;
-        const r = typeof vA === "number" && typeof vB === "number"
-          ? vA - vB : String(vA).localeCompare(String(vB));
-        return r * dir;
-      });
-      return c;
-    });
-    setSortDirs((p) => p.map((v, i) => (i === col ? !v : v)));
-  };
-
-  const regInvChange = (item: InvItem, raw: string) => {
-    const v = raw === "" ? null : parseFloat(raw);
-    setPending((p) => {
-      const n = { ...p };
-      if (v === null) delete n[item.rowIndex];
-      else n[item.rowIndex] = v;
-      return n;
-    });
-  };
-
-  const saveChanges = async () => {
-    const keys = Object.keys(pending).map(Number);
-    if (!keys.length) return;
-    const updates = keys.map((k) => {
-      const it = invData.find((d) => d.rowIndex === k);
-      return { rowIndex: k, quantity: pending[k], expectedCode: it ? it.code : "" };
-    });
-    setSaving(true);
-    try {
-      const res = await apiStock<{ success: boolean; message?: string }>("saveInventoryChanges", { updates, userEmail });
-      if (res.success) {
-        showToast("Cambios guardados");
-        keys.forEach((k) => updateInvCacheLocal(k, pending[k]));
-        setPending({});
-        setReviewOpen(false);
-        preloadInventarioStock(true);
-      } else showToast(res.message || "Error", "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-    finally { setSaving(false); }
-  };
-
-  const regInvExpiry = async (item: InvItem, val: string) => {
-    setInvData((prev) => prev.map((d) => (d.rowIndex === item.rowIndex ? { ...d, fechaCaducidad: val } : d)));
-    try {
-      const res = await apiStock<{ success: boolean; message?: string }>(
-        "updateExpiryDate", { rowIndex: item.rowIndex, expiryDate: val, expectedCode: item.code, userEmail }
-      );
-      if (res.success) { showToast(res.message || "Caducidad guardada"); updateInvExpiryCacheLocal(item.rowIndex, val); }
-      else showToast(res.message || "Error", "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-  };
-
-  const regInvEstado = (item: InvItem, val: string) => {
-    if (val === (item.estado || "")) return;
-    if (val !== "") { setPhotos({ rowIndex: item.rowIndex, item, files: [], pendingEstado: val }); return; }
-    setInvData((prev) => prev.map((d) => (d.rowIndex === item.rowIndex ? { ...d, estado: "" } : d)));
-    apiStock<{ success: boolean; message?: string }>(
-      "updateInvEstado", { rowIndex: item.rowIndex, estado: "", expectedCode: item.code, userEmail }
-    ).then((res) => {
-      if (res.success) { showToast(res.message || "Estado limpiado"); updateInvEstadoCacheLocal(item.rowIndex, ""); }
-      else showToast(res.message || "Error", "error");
-    }).catch((e) => showToast((e as Error).message, "error"));
-  };
-
-  const regInvComentario = (item: InvItem, val: string) => {
-    setInvData((prev) => prev.map((d) => (d.rowIndex === item.rowIndex ? { ...d, comentariosInv: val } : d)));
-    apiStock<{ success: boolean; message?: string }>(
-      "updateInvComentario", { rowIndex: item.rowIndex, comentariosInv: val, expectedCode: item.code, userEmail }
-    ).then((res) => {
-      if (res.success) { showToast(res.message || "Comentario guardado"); updateInvComentarioCacheLocal(item.rowIndex, val); }
-      else showToast(res.message || "Error", "error");
-    }).catch((e) => showToast((e as Error).message, "error"));
-  };
-
-  const addPhotos = async (files: FileList | null) => {
-    if (!files || !files.length || !photos) return;
-    const room = 4 - photos.files.length;
-    if (room <= 0) { showToast("Máximo 4 fotos por registro", "error"); return; }
-    const arr = Array.from(files).slice(0, room);
-    const adds: FotoStock[] = [];
-    for (const f of arr) {
-      const c = await compressImageFile(f);
-      adds.push({
-        id: Date.now() + Math.random(), name: f.name || "foto.jpg", mimeType: "image/jpeg",
-        data: c.compressed.includes(",") ? c.compressed.split(",")[1] : c.compressed,
-      });
-    }
-    setPhotos((p) => (p ? { ...p, files: p.files.concat(adds) } : p));
-  };
-
-  const enviarPhotos = async () => {
-    if (!photos) return;
-    if (!photos.files.length) { showToast("Agrega al menos una foto", "error"); return; }
-    const it = photos.item;
-    setSaving(true);
-    try {
-      const payload = {
-        rowIndex: photos.rowIndex, code: it.code, locator: it.locator, orgCode: it.orgCode,
-        descripcion: it.descripcion, cantidadERP: it.cantidadERP, cantidadFisica: it.cantidadFisica,
-        fechaCaducidad: it.fechaCaducidad || "", estado: it.estado || "",
-        estadoNuevo: photos.pendingEstado || "", comentariosInv: it.comentariosInv || "",
-        origen: photosOrigen,
-        fotos: photos.files.map((f) => ({ name: f.name, mimeType: f.mimeType, data: f.data })),
-        userEmail,
-      };
-      const res = await apiStock<{ success: boolean; message?: string }>("subirFotosInventario", payload);
-      if (res.success) {
-        if (photos.pendingEstado) {
-          const st = photos.pendingEstado;
-          setInvData((prev) => prev.map((d) => (d.rowIndex === photos.rowIndex ? { ...d, estado: st } : d)));
-          updateInvEstadoCacheLocal(photos.rowIndex, st);
-        }
-        showToast(res.message || "Fotos enviadas a Drive y Telegram");
-        setPhotos(null);
-      } else showToast(res.message || "Error", "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-    finally { setSaving(false); }
-  };
-
-  const openTransfer = (item: InvItem) => {
-    setTransfer({ rowIndex: item.rowIndex, code: item.code, desc: item.descripcion, loc: item.locator });
-    setTrLoc("");
-    setTrQty(String(pendingVal(item) ?? item.cantidadERP));
-  };
-
-  const submitTransfer = async () => {
-    if (!transfer) return;
-    const data = { rowIndex: transfer.rowIndex, nuevaUbicacion: trLoc, nuevaCantidad: parseFloat(trQty) || 0 };
-    try {
-      const res = await apiStock<{ success: boolean; message?: string }>("registerTransfer", { data, email: userEmail });
-      showToast(res.message || (res.success ? "Transferencia registrada" : "Error"), res.success ? "success" : "error");
-      if (res.success) { setTransfer(null); searchWith(); }
-    } catch (e) { showToast((e as Error).message, "error"); }
-  };
-
-  const submitFinding = async () => {
-    const data = { code: fCode, description: fDesc, quantity: parseFloat(fQty) || 1, organization: fOrg, location: fLoc };
-    try {
-      const res = await apiStock<{ success: boolean; message?: string }>("addManualFinding", { data, email: userEmail });
-      showToast(res.message || "Hallazgo registrado", res.success ? "success" : "error");
-      if (res.success) setFindingOpen(false);
-    } catch (e) { showToast((e as Error).message, "error"); }
-  };
-
-  const fetchLogs = async (type: "history" | "transfers" | "findings" | "manual") => {
-    const titles = { history: "Historial", transfers: "Transferencias", findings: "Hallazgos", manual: "Hallazgos Manuales" };
-    try {
-      const res = await apiStock<{ success: boolean; headers?: string[]; rows?: string[][]; message?: string }>(
-        "getInventoryLogs", { type, email: userEmail }
-      );
-      if (res.success) setLogs({ title: titles[type], headers: res.headers || [], rows: res.rows || [] });
-      else showToast(res.message || "Error", "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-  };
-
+  // ───── SYNC: SOLO cruza Drive → maestro. Independiente del buscador ─────
   const syncStock = async () => {
-    if (!window.confirm("¿Sincronizar Stock?")) return;
+    if (!confirm("¿Sincronizar Stock? (cruza los archivos de Drive contra el maestro)")) return;
     setSyncing(true);
     try {
-      const res = await apiStock<{ success: boolean; message?: string }>("ejecutarSincronizacion", {});
-      preloadInventarioStock(true);
+      const res = await api<{ success: boolean; message?: string }>("ejecutarSincronizacion", {});
+      await refrescarCache();
+      if (invData.length && searchTerm.trim()) await buscar(searchTerm);
       showToast(res.message || (res.success ? "Sync OK" : "Error"), res.success ? "success" : "error");
     } catch (e) { showToast((e as Error).message, "error"); }
     finally { setSyncing(false); }
   };
 
+  const sortInv = (col: number) => {
+    const isNum = col === 4;
+    const dir = sortDirs[col] ? 1 : -1;
+    const copy = invData.slice();
+    copy.sort((a, b) => {
+      let vA: unknown, vB: unknown;
+      if (col === 0) { vA = a.locator; vB = b.locator; }
+      else if (col === 1) { vA = a.orgCode; vB = b.orgCode; }
+      else if (col === 2) { vA = a.code; vB = b.code; }
+      else if (col === 3) { vA = a.descripcion; vB = b.descripcion; }
+      else { vA = a.cantidadERP; vB = b.cantidadERP; }
+      if (vA === vB) return 0;
+      return isNum ? ((vA as number) - (vB as number)) * dir : (vA as string).localeCompare(vB as string) * dir;
+    });
+    setInvData(copy);
+    setSortDirs(prev => prev.map((v, i) => i === col ? !v : v));
+  };
+
+  const regInvChange = (rowIndex: number, val: string) => {
+    const newQty = val === '' ? null : parseFloat(val);
+    const item = invData.find(i => i.rowIndex === rowIndex);
+    if (!item) return;
+    setPendingUpdates(prev => {
+      const copy = { ...prev };
+      if (newQty === null) delete copy[rowIndex];
+      else copy[rowIndex] = { quantity: newQty, code: item.code, desc: item.descripcion, locator: item.locator, erp: item.cantidadERP };
+      return copy;
+    });
+  };
+
+  const saveInvChanges = async () => {
+    const updates = Object.keys(pendingUpdates).map(k => ({
+      rowIndex: parseInt(k), quantity: pendingUpdates[parseInt(k)].quantity,
+      expectedCode: pendingUpdates[parseInt(k)].code,
+    }));
+    setLoading(true);
+    try {
+      const res = await api<{ success: boolean; message?: string }>(
+        "saveInventoryChanges", { updates, userEmail: currentUserEmail }
+      );
+      if (res.success) {
+        showToast("Cambios guardados");
+        Object.keys(pendingUpdates).forEach(k => updateInvCacheLocal(parseInt(k), pendingUpdates[parseInt(k)].quantity));
+        setPendingUpdates({});
+        setChangesOpen(false);
+        await refrescarCache();
+      } else showToast(res.message || "Error", "error");
+    } catch (e) { showToast((e as Error).message, "error"); }
+    finally { setLoading(false); }
+  };
+
+  const regInvExpiry = async (rowIndex: number, val: string) => {
+    const item = invData.find(d => d.rowIndex === rowIndex);
+    const code = item ? item.code : '';
+    if (item) setInvData(prev => prev.map(x => x.rowIndex === rowIndex ? { ...x, fechaCaducidad: val || '' } : x));
+    try {
+      const res = await api<{ success: boolean; message?: string }>(
+        "updateExpiryDate", { rowIndex, expiryDate: val || '', expectedCode: code, userEmail: currentUserEmail }
+      );
+      if (res.success) { showToast(res.message || "Caducidad guardada"); updateInvExpiryCacheLocal(rowIndex, val || ''); }
+      else showToast(res.message || "Error", "error");
+    } catch (e) { showToast((e as Error).message, "error"); }
+  };
+
+  const regInvEstado = (rowIndex: number, val: string) => {
+    const item = invData.find(d => d.rowIndex === rowIndex);
+    if (!item) return;
+    const prev = item.estado || '';
+    if (val === prev) return;
+    if (val !== '') {
+      setPhotosItem(item);
+      setPhotosEstadoNuevo(val);
+      setPhotosFiles([]);
+      setPhotosOrigen("inspeccion");
+      setPhotosOpen(true);
+    } else {
+      api<{ success: boolean; message?: string }>("updateInvEstado", {
+        rowIndex, estado: '', expectedCode: item.code, userEmail: currentUserEmail
+      }).then(res => {
+        if (res.success) { showToast(res.message || "Estado limpiado"); updateInvEstadoCacheLocal(rowIndex, ''); setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: '' } : x)); }
+        else { setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: prev } : x)); showToast(res.message || "Error", "error"); }
+      }).catch(e => { setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: prev } : x)); showToast((e as Error).message, "error"); });
+    }
+  };
+
+  const regInvComentario = async (rowIndex: number, val: string) => {
+    const item = invData.find(d => d.rowIndex === rowIndex);
+    const code = item ? item.code : '';
+    if (item) setInvData(prev => prev.map(x => x.rowIndex === rowIndex ? { ...x, comentariosInv: val || '' } : x));
+    try {
+      const res = await api<{ success: boolean; message?: string }>(
+        "updateInvComentario", { rowIndex, comentariosInv: val || '', expectedCode: code, userEmail: currentUserEmail }
+      );
+      if (res.success) { showToast(res.message || "Comentario guardado"); updateInvComentarioCacheLocal(rowIndex, val || ''); }
+      else showToast(res.message || "Error", "error");
+    } catch (e) { showToast((e as Error).message, "error"); }
+  };
+
+  const openPhotos = (rowIndex: number, estadoNuevo?: string) => {
+    const item = invData.find(d => d.rowIndex === rowIndex);
+    if (!item) return;
+    setPhotosItem(item);
+    setPhotosEstadoNuevo(estadoNuevo || '');
+    setPhotosFiles([]);
+    setPhotosOrigen("inspeccion");
+    setPhotosOpen(true);
+  };
+
+  const compressFile = (file: File): Promise<string> => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const b64 = ev.target?.result as string;
+      const img = new Image();
+      img.src = b64;
+      img.onload = () => {
+        const MAX = 800;
+        let w = img.width, h = img.height;
+        if (w > MAX || h > MAX) {
+          if (w > h) { h = Math.round((h * MAX) / w); w = MAX; }
+          else { w = Math.round((w * MAX) / h); h = MAX; }
+        }
+        const cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        cv.getContext("2d")!.drawImage(img, 0, 0, w, h);
+        let compressed = cv.toDataURL("image/jpeg", 0.45);
+        if (Math.round((compressed.length * 0.75) / 1024) > 600) compressed = cv.toDataURL("image/jpeg", 0.3);
+        resolve(compressed);
+      };
+      img.onerror = () => resolve(b64);
+    };
+    reader.onerror = () => reject(new Error("Error leyendo imagen"));
+    reader.readAsDataURL(file);
+  });
+
+  const handlePhotosInput = async (files: FileList | null) => {
+    if (!files) return;
+    const newFiles: typeof photosFiles = [];
+    for (const f of Array.from(files)) {
+      if (photosFiles.length + newFiles.length >= 4) { showToast("Máximo 4 fotos", "error"); break; }
+      try {
+        const compressed = await compressFile(f);
+        const data = compressed.includes(',') ? compressed.split(',')[1] : compressed;
+        newFiles.push({ id: Date.now() + Math.random() + "", name: f.name || "foto.jpg", data, mimeType: "image/jpeg" });
+      } catch { /* ignore */ }
+    }
+    setPhotosFiles(prev => [...prev, ...newFiles]);
+  };
+
+  const enviarFotos = async () => {
+    if (!photosItem || photosFiles.length === 0) { showToast("Agrega al menos una foto", "error"); return; }
+    if (photosFiles.length > 4) { showToast("Máximo 4 fotos", "error"); return; }
+    setLoading(true);
+    try {
+      const payload = {
+        rowIndex: photosItem.rowIndex,
+        code: photosItem.code, locator: photosItem.locator, orgCode: photosItem.orgCode,
+        descripcion: photosItem.descripcion, cantidadERP: photosItem.cantidadERP,
+        cantidadFisica: photosItem.cantidadFisica, fechaCaducidad: photosItem.fechaCaducidad || '',
+        estado: photosItem.estado || '', estadoNuevo: photosEstadoNuevo || '',
+        comentariosInv: photosItem.comentariosInv || '', origen: photosOrigen,
+        fotos: photosFiles.map(f => ({ name: f.name, mimeType: f.mimeType, data: f.data })),
+        userEmail: currentUserEmail,
+      };
+      const res = await api<{ success: boolean; message?: string }>("subirFotosInventario", payload);
+      if (res.success) {
+        showToast(res.message || "Fotos enviadas");
+        if (photosEstadoNuevo) {
+          updateInvEstadoCacheLocal(photosItem.rowIndex, photosEstadoNuevo);
+          setInvData(p => p.map(x => x.rowIndex === photosItem!.rowIndex ? { ...x, estado: photosEstadoNuevo } : x));
+        }
+        setPhotosOpen(false);
+      } else showToast(res.message || "Error", "error");
+    } catch (e) { showToast((e as Error).message, "error"); }
+    finally { setLoading(false); }
+  };
+
+  const openTransfer = (item: ItemInventario) => {
+    setTransferItem(item);
+    setTransferForm({ nuevaUbicacion: "", nuevaCantidad: pendingUpdates[item.rowIndex]?.quantity ?? (item.cantidadFisica ?? item.cantidadERP) });
+    setTransferOpen(true);
+  };
+
+  const submitTransfer = async () => {
+    if (!transferItem) return;
+    try {
+      const res = await api<{ success: boolean; message?: string }>("registerTransfer", {
+        data: { rowIndex: transferItem.rowIndex, nuevaUbicacion: transferForm.nuevaUbicacion, nuevaCantidad: transferForm.nuevaCantidad },
+        email: currentUserEmail,
+      });
+      showToast(res.message || "Transferencia registrada", res.success ? "success" : "error");
+      if (res.success) { setTransferOpen(false); await buscar(); }
+    } catch (e) { showToast((e as Error).message, "error"); }
+  };
+
+  const submitManualFinding = async () => {
+    try {
+      const res = await api<{ success: boolean; message?: string }>("addManualFinding", {
+        data: findingForm, email: currentUserEmail,
+      });
+      showToast(res.message || "Hallazgo registrado", res.success ? "success" : "error");
+      if (res.success) { setFindingOpen(false); setFindingForm({ code: "", description: "", quantity: "1", organization: "", location: "" }); }
+    } catch (e) { showToast((e as Error).message, "error"); }
+  };
+
+  const fetchInvLogs = async (type: TipoLog) => {
+    setLogsType(type);
+    setLogsOpen(true);
+    setLogsData({ headers: [], rows: [] });
+    try {
+      const res = await api<{ success: boolean; headers?: string[]; rows?: string[][]; message?: string }>(
+        "getInventoryLogs", { type, email: currentUserEmail }
+      );
+      if (res.success) setLogsData({ headers: res.headers || [], rows: res.rows || [] });
+      else setLogsData({ headers: ["Error"], rows: [[res.message || "Error"]] });
+    } catch (e) { setLogsData({ headers: ["Error"], rows: [[(e as Error).message]] }); }
+  };
+
+  const startScanner = (ctx: "search" | "manual" | "transfer") => {
+    setScanContext(ctx);
+    setScannerOpen(true);
+  };
+
   useEffect(() => {
-    if (!scannerOpen) return;
-    const reader = new BrowserMultiFormatReader();
-    let alive = true;
-    reader.decodeFromVideoDevice(undefined, videoRef.current ?? undefined, (result) => {
-      if (!alive || !result) return;
-      const text = result.getText();
-      alive = false;
-      setScannerOpen(false);
-      if (scanContext.current === "search") {
-        const nt = term ? term + " " + text : text;
-        setTerm(nt);
-        searchWith(nt);
-      } else {
-        setFCode(text);
-      }
-    }).catch((e) => { showToast("Cámara: " + (e as Error).message, "error"); setScannerOpen(false); });
-    return () => { alive = false; try { reader.reset(); } catch { /* stop */ } };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (scannerOpen && videoRef.current) {
+      const reader = new BrowserMultiFormatReader();
+      readerRef.current = reader;
+      reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
+        if (result) {
+          stopScanner();
+          const text = result.getText();
+          if (scanContext === "search") {
+            const next = searchTerm ? searchTerm + " " + text : text;
+            setSearchTerm(next);
+            setTimeout(() => buscar(next), 100);
+          } else if (scanContext === "manual") {
+            setFindingForm(prev => ({ ...prev, code: text }));
+          }
+        }
+      });
+    }
   }, [scannerOpen]);
 
-  const pendingCount = Object.keys(pending).length;
+  const stopScanner = () => {
+    if (readerRef.current) {
+      try { (readerRef.current as unknown as { reset?: () => void }).reset?.(); } catch { /* noop */ }
+      readerRef.current = null;
+    }
+    setScannerOpen(false);
+  };
+
+  const pendingCount = Object.keys(pendingUpdates).length;
 
   return (
-    <div className="max-w-7xl mx-auto p-4 space-y-3">
-      <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }}
-        onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
+    <div className="max-w-7xl mx-auto p-4 pb-24 space-y-3">
+      <div className="flex items-center gap-3">
+        <h1 className="text-xl font-bold text-slate-800">Control de Stock</h1>
+        {cacheStatus !== "off" && (
+          <span className={"text-[10px] font-bold px-2 py-0.5 rounded-full " +
+            (cacheStatus === "ok" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
+            Inv: {cacheStatus === "ok" ? "✓ Cache" : "⟳ …"}
+          </span>
+        )}
+      </div>
 
-      <div className="flex gap-2">
-        <input value={term} onChange={(e) => setTerm(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") searchWith(); }}
-          placeholder="Código, ubicación…" className={INP} />
-        <button onClick={() => searchWith()} disabled={buscando}
-          className="px-5 py-1.5 bg-slate-900 text-white rounded-lg text-sm font-bold hover:bg-slate-700 disabled:opacity-50">
-          {buscando ? "…" : "🔍"}
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+        <div className="flex gap-2 col-span-2">
+          <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") buscar(); }}
+            placeholder="Código, ubicación…" className={INP + " uppercase"} />
+          <button onClick={() => buscar()} disabled={loading}
+            className="px-4 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50">🔍</button>
+        </div>
+        <button onClick={() => startScanner("search")} className="px-3 py-2 bg-slate-800 text-white rounded-lg font-bold text-sm">📷 Escanear</button>
+        <button onClick={loadReorder} disabled={loading} className="px-3 py-2 bg-amber-500 text-white rounded-lg font-bold text-sm disabled:opacity-50">⚠️ Reorden</button>
+        <button onClick={() => setFindingOpen(true)} className="px-3 py-2 bg-cyan-500 text-white rounded-lg font-bold text-sm">➕ Hallazgo</button>
+        <button onClick={syncStock} disabled={syncing} title="Cruza archivos de Drive contra el maestro"
+          className="px-3 py-2 bg-slate-900 text-white rounded-lg font-bold text-sm disabled:opacity-50">
+          {syncing ? "…" : "🔄 Sync"}
         </button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-        <button onClick={() => { scanContext.current = "search"; setScannerOpen(true); }}
-          className="py-2 border border-slate-300 rounded-lg text-sm font-bold bg-white hover:bg-slate-50">📷 Escanear</button>
-        <button onClick={loadReorder} disabled={buscando}
-          className="py-2 bg-amber-400 text-white rounded-lg text-sm font-bold hover:bg-amber-500 disabled:opacity-50">⚠️ Reorden</button>
-        <button onClick={() => setFindingOpen(true)}
-          className="py-2 bg-cyan-400 text-white rounded-lg text-sm font-bold hover:bg-cyan-500">➕ Hallazgo</button>
-        <details className="relative">
-          <summary className="py-2 bg-slate-500 text-white rounded-lg text-sm font-bold hover:bg-slate-600 cursor-pointer list-none text-center">📋 Registros</summary>
-          <div className="absolute z-20 mt-1 w-56 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
-            <button onClick={() => fetchLogs("history")} className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50">🕘 Historial (Actualizaciones)</button>
-            <button onClick={() => fetchLogs("transfers")} className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50">🔁 Transferencias</button>
-            <button onClick={() => fetchLogs("findings")} className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50">🔎 Hallazgos</button>
-            <button onClick={() => fetchLogs("manual")} className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50">➕ Hallazgos Manuales</button>
-          </div>
-        </details>
-        <button onClick={syncStock} disabled={syncing}
-          className="py-2 bg-slate-900 text-white rounded-lg text-sm font-bold hover:bg-slate-700 disabled:opacity-50">
-          {syncing ? "…" : "🔄 Sync Almacén"}
-        </button>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => fetchInvLogs("history")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">📜 Historial</button>
+        <button onClick={() => fetchInvLogs("transfers")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔀 Transferencias</button>
+        <button onClick={() => fetchInvLogs("findings")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔍 Hallazgos</button>
+        <button onClick={() => fetchInvLogs("manual")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">✍️ Hallazgos Manuales</button>
       </div>
 
       {reorderMode && (
-        <div className="bg-amber-50 border border-amber-300 text-amber-800 rounded-lg px-3 py-2 text-sm font-bold flex justify-between items-center">
-          <span>⚠️ VISTA: PUNTO DE REORDEN</span>
-          <button onClick={() => setReorderMode(false)} className="font-bold">✕</button>
+        <div className="bg-amber-100 border-2 border-amber-400 rounded-lg p-3 flex justify-between items-center">
+          <span className="font-bold text-amber-900">⚠️ VISTA: PUNTO DE REORDEN</span>
+          <button onClick={() => setReorderMode(false)} className="text-amber-700 font-bold">✕</button>
         </div>
       )}
 
       {invData.length === 0 ? (
-        <div className="text-center py-16 text-slate-400">
-          <div className="text-5xl mb-3">🔍</div>
-          <p className="text-sm">Usa el buscador para consultar el inventario</p>
+        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center text-slate-400 text-sm">
+          {loading ? "Cargando…" : "🔍 Usa el buscador o escanea un código"}
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="min-w-[1180px] w-full text-xs">
-              <thead>
-                <tr className="bg-slate-800 text-white">
-                  {["Ubicación", "Org", "Código", "Descripción", "ERP"].map((h, i) => (
-                    <th key={h} onClick={() => sortInv(i)} className="p-2 text-left cursor-pointer hover:bg-slate-700 whitespace-nowrap">{h} ⇅</th>
-                  ))}
-                  <th className="p-2 text-left">Físico</th>
+              <thead className="bg-slate-800 text-white">
+                <tr>
+                  <th onClick={() => sortInv(0)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Ubicación ⇅</th>
+                  <th onClick={() => sortInv(1)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Org ⇅</th>
+                  <th onClick={() => sortInv(2)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Código ⇅</th>
+                  <th onClick={() => sortInv(3)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Descripción ⇅</th>
+                  <th onClick={() => sortInv(4)} className="p-2 text-left cursor-pointer hover:bg-slate-700">ERP ⇅</th>
+                  <th className="p-2 text-left min-w-[90px]">Físico</th>
                   <th className="p-2 text-left">Dif</th>
                   <th className="p-2 text-left">Acción</th>
-                  <th className="p-2 text-left">Caducidad</th>
-                  <th className="p-2 text-left">Estado</th>
-                  <th className="p-2 text-left">Comentarios</th>
+                  <th className="p-2 text-left min-w-[150px]">Caducidad</th>
+                  <th className="p-2 text-left min-w-[135px]">Estado</th>
+                  <th className="p-2 text-left min-w-[170px]">Comentarios</th>
                   <th className="p-2 text-left">Fotos</th>
                 </tr>
               </thead>
               <tbody>
-                {invData.map((item) => {
-                  const val = pendingVal(item);
-                  const num = val === null ? 0 : val;
-                  const diff = num - item.cantidadERP;
+                {invData.map(item => {
+                  const pending = pendingUpdates[item.rowIndex]?.quantity ?? (item.cantidadFisica ?? '');
+                  const valNum = Number(pending || 0);
+                  const diff = valNum - item.cantidadERP;
                   return (
                     <tr key={item.rowIndex} className="border-b border-slate-100 hover:bg-blue-50">
-                      <td className="p-2"><span className="bg-slate-800 text-white text-[10px] font-bold px-2 py-0.5 rounded">{item.locator}</span></td>
-                      <td className="p-2 text-slate-500 font-semibold">{item.orgCode}</td>
+                      <td className="p-2"><span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">{item.locator}</span></td>
+                      <td className="p-2 text-slate-500 text-[10px]">{item.orgCode}</td>
                       <td className="p-2 font-bold text-blue-600">{item.code}</td>
-                      <td className="p-2">{item.descripcion}</td>
+                      <td className="p-2 text-[11px]">{item.descripcion}</td>
                       <td className="p-2">{item.cantidadERP}</td>
                       <td className="p-2">
-                        <input type="number" value={val === null ? "" : val}
-                          onChange={(e) => regInvChange(item, e.target.value)}
-                          className="w-20 border border-blue-400 rounded px-2 py-1 text-xs outline-none" />
+                        <input type="number" defaultValue={String(pending ?? '')}
+                          onBlur={e => regInvChange(item.rowIndex, e.target.value)}
+                          className="w-20 border border-blue-400 rounded px-2 py-1 text-sm" />
                       </td>
                       <td className="p-2">
-                        {diff === 0 ? <span className="text-slate-500">0</span>
-                          : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-1.5 py-0.5 rounded">+{diff}</span>
-                          : <span className="bg-red-100 text-red-800 font-bold px-1.5 py-0.5 rounded">{diff}</span>}
+                        {diff === 0 ? <span className="text-slate-400 text-xs">0</span>
+                          : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
+                          : <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>}
                       </td>
                       <td className="p-2">
                         <button onClick={() => openTransfer(item)} title="Transferir"
-                          className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50">🔁</button>
+                          className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50">🔀</button>
                       </td>
                       <td className="p-2">
-                        <input type="date" value={item.fechaCaducidad || ""}
-                          onChange={(e) => regInvExpiry(item, e.target.value)}
-                          className="w-36 border border-slate-300 rounded px-2 py-1 text-xs outline-none" />
+                        <input type="date" defaultValue={item.fechaCaducidad || ''}
+                          onBlur={e => regInvExpiry(item.rowIndex, e.target.value)}
+                          className="w-36 border border-slate-300 rounded px-1 py-1 text-xs" />
                       </td>
                       <td className="p-2">
-                        <select value={item.estado || ""} onChange={(e) => regInvEstado(item, e.target.value)}
-                          className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white outline-none">
+                        <select defaultValue={item.estado || ''}
+                          onChange={e => regInvEstado(item.rowIndex, e.target.value)}
+                          className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white">
                           <option value="">—</option>
                           <option value="Excelente">Excelente</option>
                           <option value="Bueno">Bueno</option>
@@ -407,13 +510,12 @@ export function ControlStock({ userEmail }: { userEmail: string }) {
                         </select>
                       </td>
                       <td className="p-2">
-                        <input type="text" value={item.comentariosInv || ""} placeholder="Comentarios…"
-                          onChange={(e) => regInvComentario(item, e.target.value)}
-                          className="w-40 border border-slate-300 rounded px-2 py-1 text-xs outline-none" />
+                        <input type="text" defaultValue={item.comentariosInv || ''}
+                          onBlur={e => regInvComentario(item.rowIndex, e.target.value)}
+                          placeholder="Comentarios…" className="w-40 border border-slate-300 rounded px-2 py-1 text-xs" />
                       </td>
                       <td className="p-2">
-                        <button onClick={() => setPhotos({ rowIndex: item.rowIndex, item, files: [], pendingEstado: null })}
-                          title="Agregar fotos (máx. 4)"
+                        <button onClick={() => openPhotos(item.rowIndex)} title="Agregar fotos"
                           className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50">📷</button>
                       </td>
                     </tr>
@@ -426,168 +528,180 @@ export function ControlStock({ userEmail }: { userEmail: string }) {
       )}
 
       {pendingCount > 0 && (
-        <button onClick={() => setReviewOpen(true)}
-          className="fixed bottom-6 right-6 z-30 bg-green-600 text-white rounded-full px-5 py-3 font-bold shadow-lg hover:bg-green-700">
-          🛒 Revisar <span className="bg-red-600 rounded-full px-2 py-0.5 text-xs ml-1">{pendingCount}</span>
+        <button onClick={() => setChangesOpen(true)}
+          className="fixed bottom-6 right-6 bg-green-600 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:bg-green-700 z-40 flex items-center gap-2">
+          🛒 Revisar <span className="bg-red-500 rounded-full px-2 py-0.5 text-xs">{pendingCount}</span>
         </button>
       )}
 
-      {reviewOpen && (
-        <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setReviewOpen(false)}>
-          <aside className="absolute right-0 top-0 h-full w-80 bg-white shadow-xl p-4 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-bold text-slate-800 mb-3">Cambios Pendientes</h3>
-            {Object.keys(pending).map((k) => {
-              const it = invData.find((d) => d.rowIndex === Number(k));
-              if (!it) return null;
-              return (
-                <div key={k} className="bg-white border border-slate-200 border-l-4 border-l-blue-600 rounded-lg p-2 mb-2">
-                  <div className="flex justify-between"><strong className="text-xs">{it.code}</strong><span className="text-[10px] bg-slate-200 rounded px-1.5">{it.locator}</span></div>
-                  <div className="flex justify-between mt-1 text-xs"><span className="text-slate-500">ERP: {it.cantidadERP}</span><span className="font-bold text-blue-600">→ {pending[Number(k)]}</span></div>
-                </div>
-              );
-            })}
-            <div className="grid gap-2 mt-4">
-              <button onClick={saveChanges} disabled={saving}
-                className="py-3 bg-green-600 text-white rounded-lg font-bold hover:bg-green-700 disabled:opacity-50">
-                {saving ? "…" : "CONFIRMAR Y GUARDAR"}
-              </button>
-              <button onClick={() => { if (window.confirm("¿Descartar todos los cambios?")) setPending({}); }}
-                className="py-2 border border-red-300 text-red-600 rounded-lg font-semibold hover:bg-red-50">Descartar Todo</button>
+      {changesOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex justify-end">
+          <div className="bg-white w-full max-w-md h-full overflow-y-auto p-5">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="font-bold text-lg">📋 Cambios Pendientes</h2>
+              <button onClick={() => setChangesOpen(false)} className="text-slate-500">✕</button>
             </div>
-          </aside>
+            <div className="space-y-2">
+              {Object.entries(pendingUpdates).map(([rowIdx, u]) => (
+                <div key={rowIdx} className="bg-slate-50 border-l-4 border-blue-500 rounded p-3">
+                  <div className="flex justify-between">
+                    <strong className="text-blue-600">{u.code}</strong>
+                    <span className="text-xs bg-slate-200 px-2 py-0.5 rounded">{u.locator}</span>
+                  </div>
+                  <div className="flex justify-between mt-1 text-sm">
+                    <span className="text-slate-500">ERP: {u.erp}</span>
+                    <span className="font-bold text-blue-600">→ {u.quantity}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 grid gap-2">
+              <button onClick={saveInvChanges} disabled={loading}
+                className="bg-green-600 text-white font-bold py-3 rounded-lg disabled:opacity-50">✅ CONFIRMAR Y GUARDAR</button>
+              <button onClick={() => { if (confirm("¿Descartar todos los cambios?")) { setPendingUpdates({}); setChangesOpen(false); } }}
+                className="border border-red-300 text-red-600 font-semibold py-2 rounded-lg">🗑️ Descartar Todo</button>
+            </div>
+          </div>
         </div>
       )}
 
-      {transfer && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm">
-            <div className="px-5 py-4 rounded-t-2xl bg-amber-400 text-white font-bold flex justify-between">
-              🔁 Transferir Material
-              <button onClick={() => setTransfer(null)}>✕</button>
+      {logsOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="bg-slate-800 text-white px-5 py-3 flex justify-between items-center">
+              <h3 className="font-bold">📜 {logsType.toUpperCase()}</h3>
+              <button onClick={() => setLogsOpen(false)} className="text-white">✕</button>
             </div>
-            <div className="p-5 space-y-3">
-              <div className="bg-slate-50 rounded p-2 text-xs"><strong className="text-blue-600">{transfer.code}</strong><br />{transfer.desc}<br /><span className="bg-slate-200 rounded px-1.5">{transfer.loc}</span></div>
-              <div><label className="block text-xs font-semibold text-slate-500 mb-0.5">Destino</label>
-                <input value={trLoc} onChange={(e) => setTrLoc(e.target.value)} placeholder="Ej: A-02-01" className={INP} /></div>
-              <div><label className="block text-xs font-semibold text-slate-500 mb-0.5">Cantidad</label>
-                <input type="number" value={trQty} onChange={(e) => setTrQty(e.target.value)} className={INP} /></div>
+            <div className="flex-1 overflow-auto p-4">
+              {logsData.rows.length === 0 ? <p className="text-slate-400 text-center py-8">Sin registros</p> : (
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>{logsData.headers.map((h, i) => <th key={i} className="p-2 text-left">{h}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {logsData.rows.map((row, i) => (
+                      <tr key={i} className="border-b hover:bg-slate-50">
+                        {row.map((cell, j) => <td key={j} className="p-2">{cell}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
-            <div className="px-5 py-3 border-t flex justify-end gap-2">
-              <button onClick={() => setTransfer(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm">Cancelar</button>
-              <button onClick={submitTransfer} className="px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">Confirmar</button>
+          </div>
+        </div>
+      )}
+
+      {transferOpen && transferItem && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5">
+            <h3 className="font-bold text-lg mb-3">🔀 Transferir Material</h3>
+            <div className="bg-slate-50 p-3 rounded mb-3">
+              <div className="font-bold text-blue-600">{transferItem.code}</div>
+              <div className="text-xs text-slate-500">{transferItem.descripcion}</div>
+              <span className="inline-block mt-1 bg-slate-200 text-xs px-2 py-0.5 rounded">{transferItem.locator}</span>
+            </div>
+            <label className="block text-xs font-semibold mb-1">Destino</label>
+            <input value={transferForm.nuevaUbicacion} onChange={e => setTransferForm(p => ({ ...p, nuevaUbicacion: e.target.value }))}
+              placeholder="Ej: A-02-01" className={INP + " mb-3"} />
+            <label className="block text-xs font-semibold mb-1">Cantidad</label>
+            <input type="number" value={transferForm.nuevaCantidad} onChange={e => setTransferForm(p => ({ ...p, nuevaCantidad: parseFloat(e.target.value) || 0 }))}
+              className={INP + " mb-4"} />
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setTransferOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
+              <button onClick={submitTransfer} className="px-4 py-2 bg-slate-800 text-white rounded-lg font-bold">Confirmar</button>
             </div>
           </div>
         </div>
       )}
 
       {findingOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm">
-            <div className="px-5 py-4 rounded-t-2xl bg-cyan-400 text-white font-bold flex justify-between">
-              ➕ Registrar Hallazgo
-              <button onClick={() => setFindingOpen(false)}>✕</button>
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5">
+            <h3 className="font-bold text-lg mb-3">🔍 Registrar Hallazgo</h3>
+            <div className="flex gap-2 mb-2">
+              <input value={findingForm.code} onChange={e => setFindingForm(p => ({ ...p, code: e.target.value }))}
+                placeholder="Código" className={INP + " uppercase"} />
+              <button onClick={() => startScanner("manual")} className="px-3 border border-slate-300 rounded">📷</button>
             </div>
-            <div className="p-5 space-y-2">
-              <div className="flex gap-2">
-                <input value={fCode} onChange={(e) => setFCode(e.target.value)} placeholder="Código" className={INP} />
-                <button onClick={() => { scanContext.current = "manual"; setScannerOpen(true); }}
-                  className="px-3 border border-slate-300 rounded-lg">📷</button>
-              </div>
-              <input value={fDesc} onChange={(e) => setFDesc(e.target.value)} placeholder="Descripción" className={INP} />
-              <div className="grid grid-cols-2 gap-2">
-                <input type="number" value={fQty} onChange={(e) => setFQty(e.target.value)} placeholder="Cant" className={INP} />
-                <input value={fOrg} onChange={(e) => setFOrg(e.target.value)} placeholder="Org" className={INP} />
-              </div>
-              <input value={fLoc} onChange={(e) => setFLoc(e.target.value)} placeholder="Ubicación" className={INP} />
+            <input value={findingForm.description} onChange={e => setFindingForm(p => ({ ...p, description: e.target.value }))}
+              placeholder="Descripción" className={INP + " mb-2"} />
+            <div className="grid grid-cols-2 gap-2 mb-2">
+              <input type="number" value={findingForm.quantity} onChange={e => setFindingForm(p => ({ ...p, quantity: e.target.value }))}
+                placeholder="Cant" className={INP} />
+              <input value={findingForm.organization} onChange={e => setFindingForm(p => ({ ...p, organization: e.target.value }))}
+                placeholder="Org" className={INP} />
             </div>
-            <div className="px-5 py-3 border-t flex justify-end">
-              <button onClick={submitFinding} className="w-full py-2 bg-cyan-500 text-white rounded-lg text-sm font-bold">Guardar Hallazgo</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {photos && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md">
-            <div className="px-5 py-4 rounded-t-2xl bg-blue-600 text-white font-bold flex justify-between">
-              📷 Evidencia Fotográfica
-              <button onClick={() => setPhotos(null)}>✕</button>
-            </div>
-            <div className="p-5 space-y-3">
-              <div className="bg-slate-50 rounded p-2 text-xs"><strong className="text-blue-600">{photos.item.code}</strong> · {photos.item.locator} · {photos.item.orgCode}</div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-0.5">Origen del registro</label>
-                <select value={photosOrigen} onChange={(e) => setPhotosOrigen(e.target.value)} className={INP + " bg-white"}>
-                  <option value="inspeccion">🔍 Inspección Visual</option>
-                  <option value="registro">📦 Registro de Entrada</option>
-                </select>
-              </div>
-              {photos.pendingEstado && (
-                <div className="bg-amber-50 border border-amber-300 rounded p-2 text-xs text-amber-800">
-                  ⚠️ Cambio de estado a <b>{photos.pendingEstado}</b>: adjunta de 1 a 4 fotos (obligatorio).
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-0.5">Fotos (máx. 4)</label>
-                <button onClick={() => fileRef.current?.click()} className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-bold">➕ Agregar fotos</button>
-                <div className="mt-2 space-y-1">
-                  {photos.files.map((f) => (
-                    <div key={f.id} className="flex items-center justify-between bg-slate-50 rounded px-2 py-1 text-xs">
-                      <span>🖼️ {f.name}</span>
-                      <button onClick={() => setPhotos((p) => (p ? { ...p, files: p.files.filter((x) => x.id !== f.id) } : p))} className="text-red-500 font-bold">✕</button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="px-5 py-3 border-t flex justify-end gap-2">
-              <button onClick={() => setPhotos(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm">Cancelar</button>
-              <button onClick={enviarPhotos} disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold disabled:opacity-50">
-                {saving ? "…" : "📨 Enviar a Telegram + Drive"}
-              </button>
+            <input value={findingForm.location} onChange={e => setFindingForm(p => ({ ...p, location: e.target.value }))}
+              placeholder="Ubicación" className={INP + " mb-4"} />
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setFindingOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
+              <button onClick={submitManualFinding} className="px-4 py-2 bg-cyan-500 text-white rounded-lg font-bold">Guardar</button>
             </div>
           </div>
         </div>
       )}
 
-      {logs && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[85vh] flex flex-col">
-            <div className="px-5 py-4 rounded-t-2xl bg-slate-900 text-white font-bold flex justify-between">
-              📋 {logs.title}
-              <button onClick={() => setLogs(null)}>✕</button>
+      {photosOpen && photosItem && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 max-h-[90vh] overflow-y-auto">
+            <h3 className="font-bold text-lg mb-3">📷 Evidencia Fotográfica</h3>
+            <div className="bg-slate-50 p-2 rounded mb-3 text-xs">
+              <strong className="text-blue-600">{photosItem.code}</strong> · {photosItem.locator}
             </div>
-            <div className="p-0 overflow-auto">
-              <table className="w-full text-xs">
-                <thead><tr className="bg-slate-800 text-white">{logs.headers.map((h, i) => <th key={i} className="p-2 text-left whitespace-nowrap">{h}</th>)}</tr></thead>
-                <tbody>
-                  {logs.rows.length === 0 && <tr><td colSpan={Math.max(logs.headers.length, 1)} className="p-6 text-center text-slate-400">Sin registros</td></tr>}
-                  {logs.rows.map((row, i) => (
-                    <tr key={i} className="border-b border-slate-100">{row.map((cell, ci) => <td key={ci} className="p-2 whitespace-nowrap">{cell}</td>)}</tr>
-                  ))}
-                </tbody>
-              </table>
+            <label className="block text-xs font-semibold mb-1">Origen del registro</label>
+            <select value={photosOrigen} onChange={e => setPhotosOrigen(e.target.value as "inspeccion" | "registro")} className={INP + " mb-3 bg-white"}>
+              <option value="inspeccion">🔍 Inspección Visual</option>
+              <option value="registro">📦 Registro de Entrada</option>
+            </select>
+            {photosEstadoNuevo && (
+              <div className="bg-amber-50 border border-amber-300 rounded p-2 mb-3 text-xs">
+                ⚠️ Cambio de estado a <b>{photosEstadoNuevo}</b>: adjunta de <b>1 a 4 fotos</b> de evidencia.
+              </div>
+            )}
+            <input ref={photosInputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
+              onChange={e => { handlePhotosInput(e.target.files); e.target.value = ""; }} />
+            <div className="flex gap-2 mb-3">
+              <button onClick={() => { photosInputRef.current?.setAttribute("capture", "camera"); photosInputRef.current?.click(); }}
+                className="flex-1 px-3 py-2 bg-blue-600 text-white rounded-lg font-bold text-sm">📷 Cámara</button>
+              <button onClick={() => { photosInputRef.current?.removeAttribute("capture"); photosInputRef.current?.click(); }}
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg font-semibold text-sm">🖼️ Galería</button>
+            </div>
+            {photosFiles.length > 0 && (
+              <div className="space-y-1 mb-3">
+                {photosFiles.map(f => (
+                  <div key={f.id} className="flex items-center gap-2 bg-slate-50 p-2 rounded text-xs">
+                    <span>📷</span>
+                    <span className="flex-1 truncate">{f.name}</span>
+                    <button onClick={() => setPhotosFiles(prev => prev.filter(x => x.id !== f.id))} className="text-red-500">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="bg-blue-50 border border-blue-200 rounded p-2 text-xs text-blue-700 mb-3">
+              ℹ️ Las fotos se enviarán al chat de Telegram de Registro de Entradas y a Drive (N–Q).
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setPhotosOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
+              <button onClick={enviarFotos} disabled={loading || photosFiles.length === 0}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50">📤 Enviar a Telegram</button>
             </div>
           </div>
         </div>
       )}
 
       {scannerOpen && (
-        <div className="fixed inset-0 z-50 bg-black flex flex-col">
-          <div className="p-3 flex justify-between items-center text-white">
-            <span className="font-bold">📷 Escanear código</span>
-            <button onClick={() => setScannerOpen(false)} className="px-3 py-1 border border-white/40 rounded">✕</button>
-          </div>
-          <div className="flex-1 relative overflow-hidden">
-            <video ref={videoRef} muted autoPlay playsInline className="w-full h-full object-cover" />
-            <div className="absolute left-[10%] right-[10%] top-1/2 h-0.5 bg-red-500 opacity-70"></div>
+        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center">
+          <div className="relative w-full max-w-lg">
+            <video ref={videoRef} muted autoPlay playsInline className="w-full rounded-xl" />
+            <div className="absolute top-1/2 left-[10%] right-[10%] h-0.5 bg-red-500 shadow-[0_0_4px_red] pointer-events-none" />
+            <button onClick={stopScanner}
+              className="absolute top-4 right-4 bg-white/90 text-slate-800 rounded-full w-10 h-10 font-bold">✕</button>
           </div>
         </div>
       )}
-
       {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-[360px]">
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] w-[90%] max-w-[360px] pointer-events-none">
           <div className={"rounded-xl px-4 py-3 font-semibold text-sm flex items-center gap-2 shadow-lg " +
             (toast.type === "success" ? "bg-green-50 text-green-800 border border-green-300"
               : toast.type === "error" ? "bg-red-50 text-red-800 border border-red-300"

@@ -73,7 +73,6 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
-{ to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
   ],
   comprador: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
@@ -81,20 +80,17 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
-{ to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
   ],
   auditado: [
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
-{ to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
   ],
   auditor: [
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
-{ to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
   ],
 };
 
