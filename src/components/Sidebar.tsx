@@ -1,4 +1,5 @@
 import { Boxes as IconoStock } from "lucide-react";
+import { Clock as IconoGin, FileSignature as IconoResp, Shirt as IconoUnif, ArrowLeftRight as IconoTurno } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import {
   CalendarDays,
@@ -41,6 +42,10 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
+    { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
+    { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
+    { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
+    { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
 { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
@@ -58,6 +63,10 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
+    { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
+    { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
+    { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
+    { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
 { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
@@ -73,6 +82,10 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
+    { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
+    { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
+    { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
+    { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
   ],
   comprador: [
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
@@ -80,6 +93,10 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
+    { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
+    { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
+    { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
+    { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
   ],
   auditado: [
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
@@ -91,6 +108,10 @@ const itemsPorRol: Record<Rol, { to: string; label: string; icon: any }[]> = {
     { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/entradas", label: "Registro Entradas", icon: Package },
+    { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
+    { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
+    { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
+    { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
   ],
 };
 
@@ -192,3 +213,4 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
     </>
   );
 }
+

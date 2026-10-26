@@ -29,6 +29,10 @@ import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
 import { PaginaVacaciones } from "@/features/vacaciones/PaginaVacaciones";
 import { PaginaEntradas } from "@/features/entradas/PaginaEntradas";
 import { PaginaStock } from "@/features/stock/PaginaStock";
+import { PaginaGin } from "@/features/gin/PaginaGin";
+import { PaginaResponsiva } from "@/features/responsiva/PaginaResponsiva";
+import { PaginaUniformes } from "@/features/uniformes/PaginaUniformes";
+import { PaginaTurno } from "@/features/turno/PaginaTurno";
 import { PaginaCotizarPublica } from "@/features/compras/PaginaCotizarPublica";
 import TestRfqPdf from "@/features/TestRfqPdf";
 import { PaginaProveedoresTemporales } from "@/features/compras/PaginaProveedoresTemporales";
@@ -122,6 +126,10 @@ export default function App() {
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/vacaciones" element={<PaginaVacaciones />} />
             <Route path="/supervisor/entradas" element={<PaginaEntradas />} />
+            <Route path="/supervisor/gin" element={<PaginaGin />} />
+            <Route path="/supervisor/responsiva" element={<PaginaResponsiva />} />
+            <Route path="/supervisor/uniformes" element={<PaginaUniformes />} />
+            <Route path="/supervisor/turno" element={<PaginaTurno />} />
           </Route>
         </Route>
         <Route element={<RutaProtegida rolesPermitidos={["admin"]} />}>
