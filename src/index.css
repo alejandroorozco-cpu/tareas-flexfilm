@@ -9,3 +9,33 @@ html, body, #root {
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+/* ── REGLAS GLOBALES PARA IMPRESIÓN ── */
+@media print {
+  /* Ocultar absolutamente todo el body */
+  body * {
+    visibility: hidden !important;
+  }
+  /* Hacer visible SOLO el contenedor de impresión y sus hijos */
+  .print-container,
+  .print-container * {
+    visibility: visible !important;
+  }
+  /* Forzar que el contenedor ocupe toda la hoja */
+  .print-container {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: white !important;
+    z-index: 99999 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .page-break {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+}

@@ -107,7 +107,90 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
     doc.head.appendChild(style);
 
     iframeRef.current?.contentWindow?.focus();
-    iframeRef.current?.contentWindow?.print();
+    // Generar PDF (Imprimir) usando un iframe oculto (sin abrir pestañas)
+    try {
+      const res = await fetch('/formatoOriginal.html');
+      let htmlContent = await res.text();
+      
+      // Ocultar la barra de herramientas del HTML
+      htmlContent = htmlContent.replace('<body>', '<body><style>.bar { display: none !important; }</style>');
+
+      // Crear un iframe invisible
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.bottom = '0';
+      iframe.style.right = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      document.body.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document;
+      if (!doc) throw new Error("No se pudo crear el iframe");
+
+      doc.open();
+      doc.write(htmlContent);
+      doc.close();
+      
+      // Esperar a que cargue y llenar los datos
+      setTimeout(() => {
+        const hoy = new Date();
+        const meses = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+        const [iniAnio, iniMes, iniDia] = fechaInicio.split("-");
+        const [finAnio, finMes, finDia] = fechaFin.split("-");
+        const [ingAnio, ingMes, ingDia] = (datosEmpleado.fecha_ingreso || '').split("-");
+
+        const setVal = (name: string, val: string) => {
+          const input = doc.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+          if (input) input.value = val;
+        };
+
+        setVal("emp_no", datosEmpleado.numero_empleado || "");
+        setVal("emp_name", datosEmpleado.empleado_nombre || "");
+        setVal("depto", datosEmpleado.departamento || "");
+        
+        if (ingAnio && ingMes && ingDia) {
+          setVal("ing_dia", ingDia);
+          setVal("ing_mes", ingMes);
+          setVal("ing_anio", ingAnio);
+        }
+
+        setVal("fecha_dia", String(hoy.getDate()).padStart(2, "0"));
+        setVal("fecha_mes", String(hoy.getMonth() + 1).padStart(2, "0"));
+        setVal("fecha_anio", String(hoy.getFullYear()));
+
+        setVal("dias", String(dias));
+        setVal("f_dia", iniDia);
+        setVal("f_mes", iniMes);
+        setVal("f_anio", iniAnio);
+        setVal("t_dia", finDia);
+        setVal("t_mes", finMes);
+        setVal("t_anio", finAnio);
+
+        const radios = doc.querySelectorAll('input[name="tipo"]');
+        radios.forEach((r: any) => {
+          if (r.value === tipo) r.checked = true;
+        });
+
+        const writeArea = doc.querySelector('.write .ed');
+        if (writeArea) writeArea.textContent = cubreA ? `Quién cubre: ${cubreA}` : "";
+
+        // Mandar a imprimir el iframe
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        
+        // Limpiar el iframe después de imprimir
+        setTimeout(() => {
+          document.body.removeChild(iframe);
+        }, 3000);
+
+      }, 500);
+
+    } catch (error) {
+      console.error("Error al cargar el formato:", error);
+      alert("Error al generar el PDF.");
+    }
+    onClose();
     
     onClose();
   };
