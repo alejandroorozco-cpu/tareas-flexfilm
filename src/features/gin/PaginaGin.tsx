@@ -1,9 +1,5 @@
-import { PendientesGin } from "./components/PendientesGin";
+import { DashboardGIN } from "./components/DashboardGIN";
 
 export function PaginaGin() {
-  return (
-    <div className="min-h-screen bg-slate-100">
-      <PendientesGin />
-    </div>
-  );
+  return <DashboardGIN />;
 }

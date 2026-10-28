@@ -10,12 +10,11 @@ import {
   Hash,
   ChevronLeft,
   ChevronRight,
-  Calendar,
   X,
-  Send,
   Users,
   Building2,
   FileText,
+  ArrowUpDown,
 } from "lucide-react";
 import type { PRItem } from "@/types/compras";
 import { cn } from "@/lib/utils";
@@ -24,6 +23,7 @@ import { ModalAsignarProveedor } from "./ModalAsignarProveedor";
 const POR_PAGINA = 50;
 
 type FiltroFecha = "todas" | "hoy" | "semana" | "mes" | "rango";
+type SortKey = "org_code" | "pr_item" | "descripcion" | "cantidad" | "req_date" | "proveedor" | "estatus" | null;
 
 export function PaginaCompras() {
   const navigate = useNavigate();
@@ -38,17 +38,20 @@ export function PaginaCompras() {
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
   const [cargando, setCargando] = useState(true);
-  
+
+  // --- ESTADOS PARA ORDENAMIENTO ---
+  const [sortKey, setSortKey] = useState<SortKey>(null);
+  const [sortAsc, setSortAsc] = useState(true);
+
   // Selección
   const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
   const [modalAsignar, setModalAsignar] = useState(false);
 
   // Cargar datos desde Supabase
   async function cargar() {
-    console.log(">>> FUNCIÓN CARGAR INICIADA <<<");
     if (!usuario) return;
     setCargando(true);
-    
+
     try {
       let query = supabase
         .from("pr_items")
@@ -61,10 +64,10 @@ export function PaginaCompras() {
 
       const { data, error } = await query;
       if (error) throw error;
-      
+
       let dataFiltrada = data || [];
 
-      // 1. FILTRO BASE: Estatus válido (pendiente, approved, in process) y sin PO
+      // 1. FILTRO BASE
       dataFiltrada = dataFiltrada.filter(item => {
         const estatus = (item.req_status || "").toString().trim().toLowerCase();
         const esValido = estatus === "approved";
@@ -83,9 +86,7 @@ export function PaginaCompras() {
         if (aliasData && aliasData.alias_erp) {
           const aliasBuscado = aliasData.alias_erp.toLowerCase().trim();
           dataFiltrada = dataFiltrada.filter(item => {
-            // Si el item no tiene comprador, no lo mostramos (solo lo suyo)
             if (!item.assign_buyer_name) return false;
-            // Comparar si el nombre incluye el alias
             return item.assign_buyer_name.toLowerCase().trim().includes(aliasBuscado);
           });
         } else {
@@ -94,18 +95,15 @@ export function PaginaCompras() {
       }
 
       // --- CRUZAR CON RFQs ---
-      // 1. Obtener todos los IDs de los items filtrados
       const itemIds = dataFiltrada.map(item => item.id);
 
       if (itemIds.length > 0) {
-        // 2. Buscar los RFQs enviados para esos items
         const { data: rfqsData } = await supabase
           .from("asignaciones_rfq")
           .select("rfq_no, pr_item_id, proveedor_id, proveedor_temp_id")
           .in("pr_item_id", itemIds);
 
         if (rfqsData && rfqsData.length > 0) {
-          // 3. Obtener los IDs únicos de proveedores para buscar sus nombres
           const provIds = rfqsData.map(r => r.proveedor_id).filter(id => id);
           const tempIds = rfqsData.map(r => r.proveedor_temp_id).filter(id => id);
 
@@ -122,25 +120,22 @@ export function PaginaCompras() {
             temps?.forEach(t => { tempMap[t.id] = t.vendor_name; });
           }
 
-          // 4. Agrupar los nombres por item
           const rfqsPorItem: Record<number, string[]> = {};
           rfqsData.forEach(r => {
             if (!rfqsPorItem[r.pr_item_id]) rfqsPorItem[r.pr_item_id] = [];
-            const nombre = (r.proveedor_id ? provMap[r.proveedor_id] : null) || 
-                           (r.proveedor_temp_id ? tempMap[r.proveedor_temp_id] : null) || 
+            const nombre = (r.proveedor_id ? provMap[r.proveedor_id] : null) ||
+                           (r.proveedor_temp_id ? tempMap[r.proveedor_temp_id] : null) ||
                            "Proveedor desconocido";
             if (!rfqsPorItem[r.pr_item_id].includes(nombre)) {
               rfqsPorItem[r.pr_item_id].push(nombre);
             }
           });
 
-          // 5. Agregar el arreglo "rfqs" a cada item con los nombres
           dataFiltrada = dataFiltrada.map(item => ({
             ...item,
             rfqs: rfqsPorItem[item.id] || []
           }));
         } else {
-          // Si no hay RFQs, asignamos un arreglo vacío a cada item
           dataFiltrada = dataFiltrada.map(item => ({ ...item, rfqs: [] }));
         }
       } else {
@@ -149,7 +144,7 @@ export function PaginaCompras() {
 
       setItems(dataFiltrada);
       setTotal(dataFiltrada.length);
-      
+
     } catch (e: any) {
       console.error("EXCEPCIÓN EN CARGAR:", e);
       toast.error("Error al cargar compras: " + (e.message || e));
@@ -157,16 +152,14 @@ export function PaginaCompras() {
       setCargando(false);
     }
   }
-useEffect(() => {
-    console.log("USUARIO EN USEEFFECT:", usuario?.email);
-    // Llamar a cargar sin importar si hay usuario (para probar)
+
+  useEffect(() => {
     cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usuario]);
 
   const totalPaginas = Math.ceil(total / POR_PAGINA);
 
-  // Toggle selección
   function toggleSeleccion(id: number) {
     const nuevo = new Set(seleccionados);
     if (nuevo.has(id)) nuevo.delete(id);
@@ -177,12 +170,9 @@ useEffect(() => {
   function toggleTodos() {
     const todosEnPagina = items.every((i) => seleccionados.has(i.id));
     const nuevo = new Set(seleccionados);
-    
     if (todosEnPagina) {
-      // Deseleccionar solo los de esta página
       items.forEach((i) => nuevo.delete(i.id));
     } else {
-      // Seleccionar los de esta página (sin borrar los de otras)
       items.forEach((i) => nuevo.add(i.id));
     }
     setSeleccionados(nuevo);
@@ -195,12 +185,20 @@ useEffect(() => {
     setFechaDesde("");
     setFechaHasta("");
     setPagina(1);
-    // NO limpiamos los seleccionados al limpiar filtros
   }
 
-  // --- LÓGICA DE FILTRADO ---
-  const itemsFiltrados = items.filter(item => {
-    // 1. Filtro de búsqueda (texto)
+  // --- FUNCIÓN PARA ORDENAR ---
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortKey(key);
+      setSortAsc(true);
+    }
+  };
+
+  // --- LÓGICA DE FILTRADO Y ORDENAMIENTO ---
+  let itemsFiltrados = items.filter(item => {
     if (busqueda.trim()) {
       const q = busqueda.toLowerCase().trim();
       const coincide =
@@ -213,14 +211,11 @@ useEffect(() => {
       if (!coincide) return false;
     }
 
-    // 2. Filtro de Org Code
     if (filtroOrgCode !== "todos" && (item as any).org_code !== filtroOrgCode) return false;
 
-    // 3. Filtro de estatus
     if (filtroEstatus === "sin_proveedor" && item.proveedor_id) return false;
     if (filtroEstatus === "con_proveedor" && !item.proveedor_id) return false;
 
-    // 3. Filtro de fecha
     if (filtroFecha !== "todas") {
       if (!item.req_date) return false;
       const fechaItem = new Date(item.req_date + 'T00:00:00');
@@ -246,10 +241,55 @@ useEffect(() => {
     return true;
   });
 
-  const hayFiltrosActivos =
-    busqueda ||
-    filtroEstatus !== "todos" ||
-    filtroFecha !== "todas";
+  // Aplicar ordenamiento
+  if (sortKey) {
+    itemsFiltrados.sort((a, b) => {
+      let valA: any = "";
+      let valB: any = "";
+
+      if (sortKey === "org_code") {
+        valA = (a as any).org_code || "";
+        valB = (b as any).org_code || "";
+      } else if (sortKey === "pr_item") {
+        valA = `${a.pr?.req_no || ""} ${a.item_code || ""}`;
+        valB = `${b.pr?.req_no || ""} ${b.item_code || ""}`;
+      } else if (sortKey === "descripcion") {
+        valA = a.descripcion || "";
+        valB = b.descripcion || "";
+      } else if (sortKey === "cantidad") {
+        valA = Number(a.cantidad) || 0;
+        valB = Number(b.cantidad) || 0;
+      } else if (sortKey === "req_date") {
+        valA = a.req_date ? new Date(a.req_date).getTime() : 0;
+        valB = b.req_date ? new Date(b.req_date).getTime() : 0;
+      } else if (sortKey === "proveedor") {
+        valA = a.proveedor?.vendor_name || "";
+        valB = b.proveedor?.vendor_name || "";
+      } else if (sortKey === "estatus") {
+        valA = a.req_status || "";
+        valB = b.req_status || "";
+      }
+
+      if (typeof valA === "string" && typeof valB === "string") {
+        return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      } else {
+        return sortAsc ? (valA > valB ? 1 : -1) : (valA < valB ? 1 : -1);
+      }
+    });
+  }
+
+  const itemsPaginados = itemsFiltrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const hayFiltrosActivos = busqueda || filtroEstatus !== "todos" || filtroFecha !== "todas" || filtroOrgCode !== "todos";
+
+  // Renderizador de encabezados con flechas
+  const SortableTh = ({ label, column }: { label: string, column: SortKey }) => (
+    <th className="px-4 py-3 cursor-pointer hover:bg-slate-100 transition" onClick={() => handleSort(column)}>
+      <div className="flex items-center gap-1">
+        {label}
+        <ArrowUpDown className={cn("w-3 h-3", sortKey === column ? "text-brand" : "text-slate-400")} />
+      </div>
+    </th>
+  );
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto pb-24">
@@ -286,37 +326,24 @@ useEffect(() => {
       {/* Filtros */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* Búsqueda */}
           <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-              Buscar
-            </label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Buscar</label>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="text"
                 placeholder="Buscar por código, descripción, PR, PO o proveedor..."
                 value={busqueda}
-                onChange={(e) => {
-                  setBusqueda(e.target.value);
-                  setPagina(1);
-                }}
+                onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }}
                 className="w-full pl-10 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
               />
             </div>
           </div>
-
-          {/* Estatus */}
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-              Estatus Proveedor
-            </label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Estatus Proveedor</label>
             <select
               value={filtroEstatus}
-              onChange={(e) => {
-                setFiltroEstatus(e.target.value);
-                setPagina(1);
-              }}
+              onChange={(e) => { setFiltroEstatus(e.target.value); setPagina(1); }}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
             >
               <option value="todos">Todos</option>
@@ -326,12 +353,9 @@ useEffect(() => {
           </div>
         </div>
 
-        {/* Filtro fecha */}
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-              Fecha PR
-            </label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Fecha PR</label>
             <div className="flex gap-1">
               {[
                 { v: "todas", l: "Todas" },
@@ -345,9 +369,7 @@ useEffect(() => {
                   onClick={() => setFiltroFecha(op.v as FiltroFecha)}
                   className={cn(
                     "px-3 py-1.5 rounded-lg border text-xs font-semibold transition",
-                    filtroFecha === op.v
-                      ? "border-brand bg-brand/5 text-brand"
-                      : "border-slate-200 text-slate-600 hover:border-slate-300"
+                    filtroFecha === op.v ? "border-brand bg-brand/5 text-brand" : "border-slate-200 text-slate-600 hover:border-slate-300"
                   )}
                 >
                   {op.l}
@@ -359,41 +381,21 @@ useEffect(() => {
           {filtroFecha === "rango" && (
             <>
               <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-                  Desde
-                </label>
-                <input
-                  type="date"
-                  value={fechaDesde}
-                  onChange={(e) => setFechaDesde(e.target.value)}
-                  className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
-                />
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Desde</label>
+                <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-                  Hasta
-                </label>
-                <input
-                  type="date"
-                  value={fechaHasta}
-                  onChange={(e) => setFechaHasta(e.target.value)}
-                  className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
-                />
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Hasta</label>
+                <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30" />
               </div>
             </>
           )}
 
-          {/* Filtro Org Code */}
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
-              Org Code
-            </label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Org Code</label>
             <select
               value={filtroOrgCode}
-              onChange={(e) => {
-                setFiltroOrgCode(e.target.value);
-                setPagina(1);
-              }}
+              onChange={(e) => { setFiltroOrgCode(e.target.value); setPagina(1); }}
               className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
             >
               <option value="todos">Todos</option>
@@ -404,12 +406,8 @@ useEffect(() => {
           </div>
 
           {hayFiltrosActivos && (
-            <button
-              onClick={limpiarFiltros}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition"
-            >
-              <X className="w-3.5 h-3.5" />
-              Limpiar filtros
+            <button onClick={limpiarFiltros} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition">
+              <X className="w-3.5 h-3.5" /> Limpiar filtros
             </button>
           )}
         </div>
@@ -419,10 +417,9 @@ useEffect(() => {
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         {cargando ? (
           <div className="p-12 flex items-center justify-center gap-2 text-slate-400">
-            <Loader2 className="w-5 h-5 animate-spin" />
-            Cargando items...
+            <Loader2 className="w-5 h-5 animate-spin" /> Cargando items...
           </div>
-        ) : items.length === 0 ? (
+        ) : itemsFiltrados.length === 0 ? (
           <div className="p-12 text-center text-slate-500">
             <Package className="w-12 h-12 mx-auto mb-3 text-slate-300" />
             <p>No hay items que coincidan con los filtros.</p>
@@ -433,73 +430,40 @@ useEffect(() => {
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr className="text-left text-xs font-bold uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-3 w-10">
-                    <input
-                      type="checkbox"
-                      checked={items.length > 0 && items.every((i) => seleccionados.has(i.id))}
-                      onChange={toggleTodos}
-                      className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
-                    />
+                    <input type="checkbox" checked={itemsPaginados.length > 0 && itemsPaginados.every((i) => seleccionados.has(i.id))} onChange={toggleTodos} className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer" />
                   </th>
-                  <th className="px-4 py-3">Org Code</th>
-                  <th className="px-4 py-3">PR / Item</th>
-                  <th className="px-4 py-3">Descripción</th>
-                  <th className="px-4 py-3 text-right">Cantidad</th>
-                  <th className="px-4 py-3">Fecha PR</th>
-                  <th className="px-4 py-3">Proveedor</th>
-                  <th className="px-4 py-3 text-left">Proveedores Cotizados</th>
-                  <th className="px-4 py-3">Estatus</th>
+                  <SortableTh label="Org Code" column="org_code" />
+                  <SortableTh label="PR / Item" column="pr_item" />
+                  <SortableTh label="Descripción" column="descripcion" />
+                  <SortableTh label="Cantidad" column="cantidad" />
+                  <SortableTh label="Fecha PR" column="req_date" />
+                  <SortableTh label="Proveedor" column="proveedor" />
+                  <SortableTh label="Proveedores Cotizados" column={null} />
+                  <SortableTh label="Estatus" column="estatus" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {itemsFiltrados.map((item) => (
-                  <tr
-                    key={item.id}
-                    className={cn(
-                      "hover:bg-slate-50/50 cursor-pointer",
-                      seleccionados.has(item.id) && "bg-brand/5"
-                    )}
-                    onClick={() => toggleSeleccion(item.id)}
-                  >
+                {itemsPaginados.map((item) => (
+                  <tr key={item.id} className={cn("hover:bg-slate-50/50 cursor-pointer", seleccionados.has(item.id) && "bg-brand/5")} onClick={() => toggleSeleccion(item.id)}>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        checked={seleccionados.has(item.id)}
-                        onChange={() => toggleSeleccion(item.id)}
-                        className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer"
-                      />
+                      <input type="checkbox" checked={seleccionados.has(item.id)} onChange={() => toggleSeleccion(item.id)} className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer" />
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {(item as any).org_code || "—"}
-                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">{(item as any).org_code || "—"}</td>
                     <td className="px-4 py-3">
-                      <div className="font-mono font-semibold text-brand">
-                        {item.pr?.req_no}
-                      </div>
-                      <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                        <Hash className="w-3 h-3" />
-                        {item.item_code}
-                      </div>
+                      <div className="font-mono font-semibold text-brand">{item.pr?.req_no}</div>
+                      <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5"><Hash className="w-3 h-3" />{item.item_code}</div>
                     </td>
-                    <td className="px-4 py-3 max-w-xs truncate" title={item.descripcion}>
+                    {/* DESCRIPCIÓN CORREGIDA: Sin truncate, con break-words y ancho controlado */}
+                    <td className="px-4 py-3 min-w-[200px] max-w-sm whitespace-normal break-words">
                       {item.descripcion}
                     </td>
-                    <td className="px-4 py-3 text-right font-medium">
-                      {item.cantidad} {item.uom}
-                    </td>
+                    <td className="px-4 py-3 text-right font-medium">{item.cantidad} {item.uom}</td>
                     <td className="px-4 py-3">
-                      {item.req_date ? (
-                        <span className="text-xs text-slate-600">
-                          {formatFecha(item.req_date)}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
+                      {item.req_date ? <span className="text-xs text-slate-600">{formatFecha(item.req_date)}</span> : <span className="text-xs text-slate-400">—</span>}
                     </td>
                     <td className="px-4 py-3">
                       {item.proveedor ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-green-100 text-green-700 text-xs font-semibold">
-                          {item.proveedor.vendor_name}
-                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-green-100 text-green-700 text-xs font-semibold">{item.proveedor.vendor_name}</span>
                       ) : (
                         <span className="text-slate-400 italic text-xs">Sin asignar</span>
                       )}
@@ -508,14 +472,10 @@ useEffect(() => {
                       {(item as any).rfqs && (item as any).rfqs.length > 0 ? (
                         <div className="space-y-1">
                           {(item as any).rfqs.map((nombre: string, idx: number) => (
-                            <div key={idx} className="truncate max-w-[150px]" title={nombre}>
-                              • {nombre}
-                            </div>
+                            <div key={idx} className="whitespace-normal break-words" title={nombre}>• {nombre}</div>
                           ))}
                         </div>
-                      ) : (
-                        <span className="text-slate-300">—</span>
-                      )}
+                      ) : <span className="text-slate-300">—</span>}
                     </td>
                     <td className="px-4 py-3">
                       <span className={cn(
@@ -534,30 +494,13 @@ useEffect(() => {
           </div>
         )}
 
-        {/* Paginación */}
         {!cargando && total > 0 && (
           <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 text-sm bg-slate-50">
-            <div className="text-slate-500 text-xs">
-              Mostrando {((pagina - 1) * POR_PAGINA) + 1} - {Math.min(pagina * POR_PAGINA, total)} de {total.toLocaleString()}
-            </div>
+            <div className="text-slate-500 text-xs">Mostrando {((pagina - 1) * POR_PAGINA) + 1} - {Math.min(pagina * POR_PAGINA, total)} de {total.toLocaleString()}</div>
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPagina((p) => Math.max(1, p - 1))}
-                disabled={pagina === 1}
-                className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-medium">
-                Página {pagina} de {totalPaginas}
-              </span>
-              <button
-                onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
-                disabled={pagina >= totalPaginas}
-                className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              <button onClick={() => setPagina((p) => Math.max(1, p - 1))} disabled={pagina === 1} className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"><ChevronLeft className="w-4 h-4" /></button>
+              <span className="text-xs font-medium">Página {pagina} de {totalPaginas}</span>
+              <button onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))} disabled={pagina >= totalPaginas} className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"><ChevronRight className="w-4 h-4" /></button>
             </div>
           </div>
         )}
@@ -568,42 +511,23 @@ useEffect(() => {
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40">
           <div className="bg-slate-900 text-white rounded-2xl shadow-2xl px-6 py-3 flex items-center gap-4">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-sm font-bold">
-                {seleccionados.size}
-              </div>
-              <span className="text-sm">
-                {seleccionados.size === 1 ? "item seleccionado" : "items seleccionados"}
-              </span>
+              <div className="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-sm font-bold">{seleccionados.size}</div>
+              <span className="text-sm">{seleccionados.size === 1 ? "item seleccionado" : "items seleccionados"}</span>
             </div>
             <div className="w-px h-6 bg-slate-700" />
-            <button
-              onClick={() => setModalAsignar(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-dark transition font-semibold text-sm"
-            >
-              <Users className="w-4 h-4" />
-              Asignar proveedor
+            <button onClick={() => setModalAsignar(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-dark transition font-semibold text-sm">
+              <Users className="w-4 h-4" /> Asignar proveedor
             </button>
-            <button
-              onClick={() => setSeleccionados(new Set())}
-              className="p-1.5 rounded-lg hover:bg-slate-800 transition"
-              title="Limpiar selección"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <button onClick={() => setSeleccionados(new Set())} className="p-1.5 rounded-lg hover:bg-slate-800 transition" title="Limpiar selección"><X className="w-4 h-4" /></button>
           </div>
         </div>
       )}
 
-      {/* Modal Asignar */}
       {modalAsignar && (
         <ModalAsignarProveedor
           itemsSeleccionados={Array.from(seleccionados).map(id => { const enPagina = items.find(i => i.id === id); return enPagina ? enPagina : ({ id } as any); })}
           onClose={() => setModalAsignar(false)}
-          onGuardado={() => {
-            setModalAsignar(false);
-            setSeleccionados(new Set());
-            cargar();
-          }}
+          onGuardado={() => { setModalAsignar(false); setSeleccionados(new Set()); cargar(); }}
         />
       )}
     </div>
