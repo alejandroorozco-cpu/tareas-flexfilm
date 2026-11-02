@@ -183,33 +183,33 @@ export function GinDashboard() {
   if (loading) return <div className="flex items-center justify-center h-64 text-slate-400">⏳ Cargando datos…</div>;
   if (!dash) return <div className="text-red-400 p-4">Error cargando dashboard</div>;
 
-  const buyers = Object.keys(dash.compradores).sort();
+  const buyers = dash.compradores ? Object.keys(dash.compradores).sort() : [];
 
   // ── DATOS PARA RECHARTS ──
   const pieData = [
-    { name: "Cerrados", value: dash.closed },
-    { name: "Abiertos", value: dash.open }
+    { name: "Cerrados", value: dash.closed || 0 },
+    { name: "Abiertos", value: dash.open || 0 }
   ];
   const buyersBarData = buyers.map(b => ({
     name: b,
-    Cerrados: dash.compradores[b].closed,
-    Abiertos: dash.compradores[b].open
+    Cerrados: dash.compradores?.[b]?.closed || 0,
+    Abiertos: dash.compradores?.[b]?.open || 0
   }));
-  const weekLineData = dash.weeklyCumulative.map(w => ({
+  const weekLineData = (dash.weeklyCumulative || []).map(w => ({
     week: w.week,
-    Aperturas: w.opened,
-    Cierres: w.closed,
-    Abiertos: w.open
+    Aperturas: w.opened || 0,
+    Cierres: w.closed || 0,
+    Abiertos: w.open || 0
   }));
-  const weekBarData = dash.weeklyNewClosed.map(w => ({
+  const weekBarData = (dash.weeklyNewClosed || []).map(w => ({
     week: w.week,
-    Nuevos: w.new,
-    Cerrados: w.closed
+    Nuevos: w.new || 0,
+    Cerrados: w.closed || 0
   }));
-  const motPieData = Object.entries(dash.motivos)
-    .filter(m => m[1].open > 0)
-    .sort((a, b) => b[1].open - a[1].open)
-    .map(m => ({ name: m[0], value: m[1].open }));
+  const motPieData = Object.entries(dash.motivos || {})
+    .filter(m => (m[1]?.open || 0) > 0)
+    .sort((a, b) => (b[1]?.open || 0) - (a[1]?.open || 0))
+    .map(m => ({ name: m[0], value: m[1]?.open || 0 }));
 
   const DocsCell = ({ pen }: { pen: string }) => {
     const list = docs[pen] || [];
@@ -318,7 +318,7 @@ export function GinDashboard() {
         <button onClick={() => setActiveTab("general")} className={"px-4 py-2.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-all " + (activeTab === "general" ? "text-blue-400 border-blue-500 bg-slate-700/30" : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-700/30")}>📋 Resumen General</button>
         <button onClick={() => setActiveTab("detalle")} className={"px-4 py-2.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-all " + (activeTab === "detalle" ? "text-blue-400 border-blue-500 bg-slate-700/30" : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-700/30")}>🔴 Detalle ({filteredRows.length})</button>
         {buyers.map(b => {
-          const open = dash.compradores[b].open;
+          const open = dash.compradores?.[b]?.open || 0;
           return <button key={b} onClick={() => setActiveTab(safe(b))} className={"px-4 py-2.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-all " + (activeTab === safe(b) ? "text-blue-400 border-blue-500 bg-slate-700/30" : "text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-700/30")}>{b}{open > 0 && ` (${open})`}</button>;
         })}
       </div>
@@ -328,10 +328,10 @@ export function GinDashboard() {
         {activeTab === "general" && (
           <>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <Kpi label="Total Pendientes" value={dash.total} color="text-blue-400" />
-              <Kpi label="Cerrados (con GIN)" value={dash.closed} color="text-green-400" p={pct(dash.closed, dash.total)} barColor="#34d399" />
-              <Kpi label="Abiertos (sin GIN)" value={dash.open} color="text-red-400" p={pct(dash.open, dash.total)} barColor="#f87171" />
-              <Kpi label="Compradores" value={Object.keys(dash.compradores).length} color="text-yellow-400" />
+              <Kpi label="Total Pendientes" value={dash.total || 0} color="text-blue-400" />
+              <Kpi label="Cerrados (con GIN)" value={dash.closed || 0} color="text-green-400" p={pct(dash.closed || 0, dash.total || 0)} barColor="#34d399" />
+              <Kpi label="Abiertos (sin GIN)" value={dash.open || 0} color="text-red-400" p={pct(dash.open || 0, dash.total || 0)} barColor="#f87171" />
+              <Kpi label="Compradores" value={dash.compradores ? Object.keys(dash.compradores).length : 0} color="text-yellow-400" />
             </div>
             <div className="grid md:grid-cols-2 gap-4">
               <div className="bg-slate-800/80 rounded-xl p-4 border border-slate-700/50">
@@ -404,7 +404,7 @@ export function GinDashboard() {
                 </ResponsiveContainer>
               </div>
             </div>
-            <OpenTable items={dash.openItems} title="Pendientes Abiertos (sin GIN)" />
+            <OpenTable items={dash.openItems || []} title="Pendientes Abiertos (sin GIN)" />
           </>
         )}
 
@@ -476,10 +476,10 @@ export function GinDashboard() {
         {activeTab !== "general" && activeTab !== "detalle" && (() => {
           const b = buyers.find(x => safe(x) === activeTab);
           if (!b) return null;
-          const c = dash.compradores[b];
-          const openItems = c.items.filter(i => !i.closed);
-          const buyerPie = [{ name: "Cerrados", value: c.closed }, { name: "Abiertos", value: c.open }];
-          const buyerWeek = c.weekly && c.weekly.length ? c.weekly.map(w => ({ week: w.week, Total: w.opened, Cerrados: w.closed, Abiertos: w.open })) : [];
+          const c = dash.compradores?.[b] || { total: 0, closed: 0, open: 0, items: [], motivos: {} };
+          const openItems = (c.items || []).filter(i => !i.closed);
+          const buyerPie = [{ name: "Cerrados", value: c.closed || 0 }, { name: "Abiertos", value: c.open || 0 }];
+          const buyerWeek = c.weekly && c.weekly.length > 0 ? c.weekly.map(w => ({ week: w.week, Total: w.opened || 0, Cerrados: w.closed || 0, Abiertos: w.open || 0 })) : [];
           return (
             <>
               <div className="grid grid-cols-3 gap-3">
