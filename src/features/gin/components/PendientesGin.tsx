@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiGin } from "../utils/ginApi";
 import { buscarGINPOEnCache, preloadPOIndexGin, type GinPOItem } from "../utils/ginCache";
 import { abrirPdfBase64, generarEtiquetaProvisionalGIN } from "../utils/ginPdf";
+import { GinDashboard } from "./GinDashboard";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-violet-500";
 const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
@@ -35,6 +36,7 @@ export function PendientesGin() {
   const [enviando, setEnviando] = useState(false);
   const [successId, setSuccessId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [activeView, setActiveView] = useState<"nuevo" | "dashboard">("nuevo");
   const toastTimer = useRef<number | undefined>(undefined);
   const facturaInputRef = useRef<HTMLInputElement>(null);
   const materialInputRef = useRef<HTMLInputElement>(null);
@@ -189,8 +191,18 @@ export function PendientesGin() {
   const selCount = getSelectedItems().length;
 
   return (
-    <div className="max-w-5xl mx-auto p-4 space-y-4">
-      <h1 className="text-xl font-bold text-slate-800">Pendientes GIN</h1>
+    <div className="min-h-screen bg-slate-100">
+      {/* TABS PRINCIPALES */}
+      <div className="bg-white border-b border-slate-200 sticky top-0 z-40">
+        <div className="max-w-5xl mx-auto flex">
+          <button onClick={() => setActiveView("nuevo")} className={"px-6 py-3 text-sm font-bold border-b-2 transition " + (activeView === "nuevo" ? "border-violet-600 text-violet-600" : "border-transparent text-slate-500 hover:text-slate-700")}>➕ Nuevo Registro</button>
+          <button onClick={() => setActiveView("dashboard")} className={"px-6 py-3 text-sm font-bold border-b-2 transition " + (activeView === "dashboard" ? "border-violet-600 text-violet-600" : "border-transparent text-slate-500 hover:text-slate-700")}>📊 Dashboard</button>
+        </div>
+      </div>
+
+      {activeView === "dashboard" ? <GinDashboard /> : (
+      <div className="max-w-5xl mx-auto p-4 space-y-4">
+        <h1 className="text-xl font-bold text-slate-800">Pendientes GIN</h1>
 
       {/* Progreso de pasos */}
       <div className="relative flex justify-between mb-2">
@@ -326,7 +338,7 @@ export function PendientesGin() {
               <button onClick={() => materialInputRef.current?.click()} className="px-3 py-1.5 border border-amber-500 text-amber-600 rounded text-xs font-bold mb-2">📷 Subir fotos</button>
               {materialFiles.map((f) => (
                 <div key={f.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1 mb-1 text-xs">
-                  <span></span><span className="flex-1 truncate">{f.file.name}</span>
+                  <span>📷</span><span className="flex-1 truncate">{f.file.name}</span>
                   <button onClick={() => setMaterialFiles((prev) => prev.filter((x) => x.id !== f.id))} className="text-red-500 font-bold">✕</button>
                 </div>
               ))}
@@ -404,6 +416,8 @@ export function PendientesGin() {
             <span>{toast.msg}</span>
           </div>
         </div>
+      )}
+      </div>
       )}
     </div>
   );

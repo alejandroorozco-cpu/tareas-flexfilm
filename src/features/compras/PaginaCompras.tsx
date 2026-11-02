@@ -26,6 +26,7 @@ type FiltroFecha = "todas" | "hoy" | "semana" | "mes" | "rango";
 type SortKey = "org_code" | "pr_item" | "descripcion" | "cantidad" | "req_date" | "proveedor" | "estatus" | null;
 
 export function PaginaCompras() {
+  const [tabActiva, setTabActiva] = useState<"pendientes" | "asignados" | "todos">("pendientes");
   const navigate = useNavigate();
   const { usuario } = useAuthStore();
   const [items, setItems] = useState<PRItem[]>([]);
@@ -33,11 +34,15 @@ export function PaginaCompras() {
   const [pagina, setPagina] = useState(1);
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstatus, setFiltroEstatus] = useState("todos");
-  const [filtroOrgCode, setFiltroOrgCode] = useState("todos");
+  
+  
+  
+  
+  const [cargando, setCargando] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState<FiltroFecha>("todas");
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
-  const [cargando, setCargando] = useState(true);
+  const [filtroOrgCode, setFiltroOrgCode] = useState("todos");
 
   // --- ESTADOS PARA ORDENAMIENTO ---
   const [sortKey, setSortKey] = useState<SortKey>(null);
@@ -71,8 +76,7 @@ export function PaginaCompras() {
       dataFiltrada = dataFiltrada.filter(item => {
         const estatus = (item.req_status || "").toString().trim().toLowerCase();
         const esValido = estatus === "approved";
-        const sinPO = !item.po_number || String(item.po_number).trim() === "";
-        return esValido && sinPO;
+        return esValido;
       });
 
       // 2. FILTRO POR ROL
@@ -100,7 +104,7 @@ export function PaginaCompras() {
       if (itemIds.length > 0) {
         const { data: rfqsData } = await supabase
           .from("asignaciones_rfq")
-          .select("rfq_no, pr_item_id, proveedor_id, proveedor_temp_id")
+          .select("rfq_no, pr_item_id, proveedor_id, proveedor_temp_id, estado")
           .in("pr_item_id", itemIds);
 
         if (rfqsData && rfqsData.length > 0) {
@@ -121,11 +125,13 @@ export function PaginaCompras() {
           }
 
           const rfqsPorItem: Record<number, string[]> = {};
+        const asignadosPorItem: Record<number, boolean> = {};
           rfqsData.forEach(r => {
             if (!rfqsPorItem[r.pr_item_id]) rfqsPorItem[r.pr_item_id] = [];
             const nombre = (r.proveedor_id ? provMap[r.proveedor_id] : null) ||
                            (r.proveedor_temp_id ? tempMap[r.proveedor_temp_id] : null) ||
                            "Proveedor desconocido";
+            asignadosPorItem[r.pr_item_id] = true;
             if (!rfqsPorItem[r.pr_item_id].includes(nombre)) {
               rfqsPorItem[r.pr_item_id].push(nombre);
             }
@@ -133,7 +139,8 @@ export function PaginaCompras() {
 
           dataFiltrada = dataFiltrada.map(item => ({
             ...item,
-            rfqs: rfqsPorItem[item.id] || []
+            rfqs: rfqsPorItem[item.id] || [],
+            tieneAsignacion: !!asignadosPorItem[item.id] || (!!item.vendor_name && item.vendor_name !== "EMPTY" && item.vendor_name !== "N/A")
           }));
         } else {
           dataFiltrada = dataFiltrada.map(item => ({ ...item, rfqs: [] }));
@@ -181,9 +188,6 @@ export function PaginaCompras() {
   function limpiarFiltros() {
     setBusqueda("");
     setFiltroEstatus("todos");
-    setFiltroFecha("todas");
-    setFechaDesde("");
-    setFechaHasta("");
     setPagina(1);
   }
 
@@ -212,16 +216,11 @@ export function PaginaCompras() {
     }
 
     if (filtroOrgCode !== "todos" && (item as any).org_code !== filtroOrgCode) return false;
-
-    if (filtroEstatus === "sin_proveedor" && item.proveedor_id) return false;
-    if (filtroEstatus === "con_proveedor" && !item.proveedor_id) return false;
-
     if (filtroFecha !== "todas") {
       if (!item.req_date) return false;
-      const fechaItem = new Date(item.req_date + 'T00:00:00');
+      const fechaItem = new Date(item.req_date + "T00:00:00");
       const hoy = new Date();
       hoy.setHours(0, 0, 0, 0);
-
       if (filtroFecha === "hoy") {
         if (fechaItem.getTime() !== hoy.getTime()) return false;
       } else if (filtroFecha === "semana") {
@@ -233,8 +232,8 @@ export function PaginaCompras() {
         hace30.setDate(hoy.getDate() - 30);
         if (fechaItem < hace30) return false;
       } else if (filtroFecha === "rango") {
-        if (fechaDesde && fechaItem < new Date(fechaDesde + 'T00:00:00')) return false;
-        if (fechaHasta && fechaItem > new Date(fechaHasta + 'T00:00:00')) return false;
+        if (fechaDesde && fechaItem < new Date(fechaDesde + "T00:00:00")) return false;
+        if (fechaHasta && fechaItem > new Date(fechaHasta + "T00:00:00")) return false;
       }
     }
 
@@ -339,79 +338,32 @@ export function PaginaCompras() {
               />
             </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Estatus Proveedor</label>
-            <select
-              value={filtroEstatus}
-              onChange={(e) => { setFiltroEstatus(e.target.value); setPagina(1); }}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
-            >
-              <option value="todos">Todos</option>
-              <option value="sin_proveedor">Sin proveedor</option>
-              <option value="con_proveedor">Con proveedor</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Fecha PR</label>
-            <div className="flex gap-1">
-              {[
-                { v: "todas", l: "Todas" },
-                { v: "hoy", l: "Hoy" },
-                { v: "semana", l: "Últ. semana" },
-                { v: "mes", l: "Últ. mes" },
-                { v: "rango", l: "Rango" },
-              ].map((op) => (
-                <button
-                  key={op.v}
-                  onClick={() => setFiltroFecha(op.v as FiltroFecha)}
-                  className={cn(
-                    "px-3 py-1.5 rounded-lg border text-xs font-semibold transition",
-                    filtroFecha === op.v ? "border-brand bg-brand/5 text-brand" : "border-slate-200 text-slate-600 hover:border-slate-300"
-                  )}
-                >
-                  {op.l}
-                </button>
-              ))}
+                    {/* Pestañas en lugar del select */}
+          <div className="md:col-span-2 flex items-end">
+            <div className="flex bg-slate-100 p-1 rounded-lg w-full">
+              <button
+                onClick={() => { setTabActiva("pendientes"); setPagina(1); cargar(); }}
+                className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition-colors ${tabActiva === "pendientes" ? "bg-white shadow-sm text-brand" : "text-slate-500 hover:text-slate-700"}`}
+              >
+                Pendientes ({items.filter(i => !(i as any).tieneAsignacion).length})
+              </button>
+              <button
+                onClick={() => { setTabActiva("asignados"); setPagina(1); cargar(); }}
+                className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition-colors ${tabActiva === "asignados" ? "bg-white shadow-sm text-green-600" : "text-slate-500 hover:text-slate-700"}`}
+              >
+                Asignados ({items.filter(i => (i as any).tieneAsignacion).length})
+              </button>
+              <button
+                onClick={() => { setTabActiva("todos"); setPagina(1); cargar(); }}
+                className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition-colors ${tabActiva === "todos" ? "bg-white shadow-sm text-slate-800" : "text-slate-500 hover:text-slate-700"}`}
+              >
+                Todos
+              </button>
             </div>
           </div>
-
-          {filtroFecha === "rango" && (
-            <>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Desde</label>
-                <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1.5">Hasta</label>
-                <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30" />
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Org Code</label>
-            <select
-              value={filtroOrgCode}
-              onChange={(e) => { setFiltroOrgCode(e.target.value); setPagina(1); }}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
-            >
-              <option value="todos">Todos</option>
-              {Array.from(new Set(items.map(i => (i as any).org_code).filter(Boolean))).sort().map(org => (
-                <option key={org as string} value={org as string}>{org as string}</option>
-              ))}
-            </select>
-          </div>
-
-          {hayFiltrosActivos && (
-            <button onClick={limpiarFiltros} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition">
-              <X className="w-3.5 h-3.5" /> Limpiar filtros
-            </button>
-          )}
         </div>
-      </div>
+
+              </div>
 
       {/* Lista */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
