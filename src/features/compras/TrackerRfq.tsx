@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, FileText, Send, Mail, ShoppingCart } from "lucide-react";
+﻿import { CheckCircle2, Circle, FileText, Send, Mail, ShoppingCart } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props {

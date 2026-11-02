@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/authStore";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
@@ -15,6 +15,8 @@ import {
   Building2,
   FileText,
   ArrowUpDown,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import type { PRItem } from "@/types/compras";
 import { cn } from "@/lib/utils";
@@ -96,6 +98,25 @@ export function PaginaCompras() {
         } else {
           dataFiltrada = [];
         }
+      }
+
+      // --- CRUZAR CON STOCK ALMACEN (NUEVO) ---
+      const codes = dataFiltrada.map(item => item.item_code?.trim()).filter(Boolean);
+      if (codes.length > 0) {
+        const { data: stockData } = await supabase
+          .from("stock_almacen")
+          .select("code, quantity, locator, description")
+          .in("code", codes);
+
+        const stockMap: Record<string, any> = {};
+        if (stockData) {
+          stockData.forEach(s => { stockMap[s.code.trim().toUpperCase()] = s; });
+        }
+
+        dataFiltrada = dataFiltrada.map(item => ({
+          ...item,
+          stock_almacen: stockMap[item.item_code?.trim().toUpperCase() || ""] || null
+        }));
       }
 
       // --- CRUZAR CON RFQs ---
@@ -391,6 +412,7 @@ export function PaginaCompras() {
                   <SortableTh label="Fecha PR" column="req_date" />
                   <SortableTh label="Proveedor" column="proveedor" />
                   <SortableTh label="Proveedores Cotizados" column={null} />
+                  <th className="px-4 py-3 text-xs uppercase tracking-wide">Stock Almacén</th>
                   <SortableTh label="Estatus" column="estatus" />
                 </tr>
               </thead>
@@ -428,6 +450,20 @@ export function PaginaCompras() {
                           ))}
                         </div>
                       ) : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {(item as any).stock_almacen ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {(item as any).stock_almacen.quantity} {item.uom}
+                          </span>
+                          <span className="text-[10px] text-slate-500">Loc: {(item as any).stock_almacen.locator}</span>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-slate-400 italic">
+                          <AlertCircle className="w-3.5 h-3.5" /> Sin stock
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className={cn(
