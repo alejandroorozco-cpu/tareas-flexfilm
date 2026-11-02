@@ -57,7 +57,7 @@ export function GinDashboard() {
   useEffect(() => { loadAll(); }, []);
 
   const getFilteredRows = (): DetailRow[] => {
-    if (!detail) return [];
+    if (!detail || !detail.rows) return [];
     let rows = detail.rows;
     if (!showClosed) rows = rows.filter(r => !r.closed);
     if (activeExpeditor !== "Todos") {
