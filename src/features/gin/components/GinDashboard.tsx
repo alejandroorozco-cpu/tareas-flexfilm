@@ -3,7 +3,7 @@ import {
   PieChart, Pie, Cell, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
-import { apiGin } from "../utils/ginApi";
+import { apiGinDash } from "../utils/ginDashApi";
 import type { DashboardData, DetailData, DetailRow, DocsMap, Expeditor, PenItem } from "../utils/typesGin";
 
 const safe = (s: string) => s.replace(/[^a-zA-Z0-9_]/g, "_");
@@ -38,10 +38,10 @@ export function GinDashboard() {
     setLoading(true);
     try {
       const [dashRes, detailRes, docsRes, expsRes] = await Promise.all([
-        apiGin<DashboardData>("getDashboardData", {}),
-        apiGin<DetailData>("getDetailData", {}),
-        apiGin<DocsMap>("getDocuments", {}),
-        apiGin<Expeditor[]>("getExpeditors", {}),
+        apiGinDash<DashboardData>("getDashboardData", {}),
+        apiGinDash<DetailData>("getDetailData", {}),
+        apiGinDash<DocsMap>("getDocuments", {}),
+        apiGinDash<Expeditor[]>("getExpeditors", {}),
       ]);
       setDash(dashRes);
       setDetail(detailRes);
@@ -84,7 +84,7 @@ export function GinDashboard() {
     btn.innerHTML = "⏳ ...";
     btn.disabled = true;
     try {
-      const res = await apiGin<{ success: boolean; message?: string }>("updateComentarioComprador", { rowIndex, nuevoComentario: nuevo });
+      const res = await apiGinDash<{ success: boolean; message?: string }>("updateComentarioComprador", { rowIndex, nuevoComentario: nuevo });
       if (res.success) {
         btn.innerHTML = "✅ OK";
         showToast("💾 Comentario guardado");
@@ -125,7 +125,7 @@ export function GinDashboard() {
           reader.onerror = () => reject(new Error("Error leyendo archivo"));
           reader.readAsDataURL(f);
         });
-        const res = await apiGin<{ success: boolean; message?: string }>("uploadDocument", {
+        const res = await apiGinDash<{ success: boolean; message?: string }>("uploadDocument", {
           base64, fileName: f.name, mimeType: f.type || "application/octet-stream",
           pen: target.pen, docType: target.type
         });
@@ -138,7 +138,7 @@ export function GinDashboard() {
 
     if (completed > 0) {
       showToast("✅ " + completed + " archivo(s) subidos");
-      const docsRes = await apiGin<DocsMap>("getDocuments", {});
+      const docsRes = await apiGinDash<DocsMap>("getDocuments", {});
       setDocs(docsRes || {});
     }
   };
@@ -147,10 +147,10 @@ export function GinDashboard() {
     if (!confirm("¿Eliminar este documento de Drive y quitar el link de la hoja?")) return;
     showToast("🗑 Eliminando...", "info");
     try {
-      const res = await apiGin<{ success: boolean; message?: string }>("deleteDocument", { fileId: id, pen });
+      const res = await apiGinDash<{ success: boolean; message?: string }>("deleteDocument", { fileId: id, pen });
       if (res.success) {
         showToast("✅ Documento eliminado");
-        const docsRes = await apiGin<DocsMap>("getDocuments", {});
+        const docsRes = await apiGinDash<DocsMap>("getDocuments", {});
         setDocs(docsRes || {});
       } else showToast("❌ " + res.message, "error");
     } catch (e) { showToast("❌ " + (e as Error).message, "error"); }
@@ -159,7 +159,7 @@ export function GinDashboard() {
   const downloadDoc = async (id: string) => {
     showToast("⏳ Preparando descarga…", "info");
     try {
-      const f = await apiGin<{ base64: string; mime: string; name: string }>("downloadDocument", { fileId: id });
+      const f = await apiGinDash<{ base64: string; mime: string; name: string }>("downloadDocument", { fileId: id });
       const a = document.createElement("a");
       a.href = "data:" + f.mime + ";base64," + f.base64;
       a.download = f.name;
@@ -171,7 +171,7 @@ export function GinDashboard() {
   const downloadExcel = async () => {
     showToast("⏳ Generando Excel…", "info");
     try {
-      const f = await apiGin<{ base64: string; mime: string; name: string }>("getExcelFile", {});
+      const f = await apiGinDash<{ base64: string; mime: string; name: string }>("getExcelFile", {});
       const a = document.createElement("a");
       a.href = "data:" + f.mime + ";base64," + f.base64;
       a.download = f.name;
