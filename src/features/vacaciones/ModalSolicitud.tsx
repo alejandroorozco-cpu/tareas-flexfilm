@@ -1,13 +1,14 @@
-import { useState, useEffect, useRef } from "react";
+﻿import { useState, useEffect, useRef } from "react";
 import { Download, X, Calculator } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Props = {
   onClose: () => void;
   datosEmpleado: any;
+  nombreAutorizado: string; // NUEVO: Nombre de Auth
 };
 
-export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
+export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Props) {
   const [tipo, setTipo] = useState("VACACIONES");
   const [fechaInicio, setFechaInicio] = useState("");
   const [fechaFin, setFechaFin] = useState("");
@@ -42,7 +43,7 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
     };
 
     setVal("emp_no", datosEmpleado.numero_empleado || "");
-    setVal("emp_name", datosEmpleado.empleado_nombre || "");
+    setVal("emp_name", nombreAutorizado || datosEmpleado.empleado_nombre || "");
     setVal("depto", datosEmpleado.departamento || "");
     
     if (datosEmpleado.fecha_ingreso) {
@@ -74,7 +75,7 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
     });
 
     const writeArea = doc.querySelector('.write .ed');
-    if (writeArea) writeArea.textContent = cubreA ? `Quién cubre: ${cubreA}` : "";
+    if (writeArea) writeArea.textContent = cubreA ? `QuiÃ©n cubre: ${cubreA}` : "";
 
     // Guardar en la base de datos
     const { error } = await supabase.from("vacaciones_solicitudes").insert({
@@ -94,7 +95,7 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
       return;
     }
 
-    // Descontar días
+    // Descontar dÃ­as
     if (tipo === "VACACIONES") {
       const nuevosDias = datosEmpleado.dias_actuales - Number(dias);
       await supabase.from("vacaciones_registros")
@@ -107,7 +108,7 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
     doc.head.appendChild(style);
 
     iframeRef.current?.contentWindow?.focus();
-    // Generar PDF (Imprimir) usando un iframe oculto (sin abrir pestañas)
+    // Generar PDF (Imprimir) usando un iframe oculto (sin abrir pestaÃ±as)
     try {
       const res = await fetch('/formatoOriginal.html');
       let htmlContent = await res.text();
@@ -146,7 +147,7 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
         };
 
         setVal("emp_no", datosEmpleado.numero_empleado || "");
-        setVal("emp_name", datosEmpleado.empleado_nombre || "");
+        setVal("emp_name", nombreAutorizado || datosEmpleado.empleado_nombre || "");
         setVal("depto", datosEmpleado.departamento || "");
         
         if (ingAnio && ingMes && ingDia) {
@@ -173,13 +174,13 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
         });
 
         const writeArea = doc.querySelector('.write .ed');
-        if (writeArea) writeArea.textContent = cubreA ? `Quién cubre: ${cubreA}` : "";
+        if (writeArea) writeArea.textContent = cubreA ? `QuiÃ©n cubre: ${cubreA}` : "";
 
         // Mandar a imprimir el iframe
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
         
-        // Limpiar el iframe después de imprimir
+        // Limpiar el iframe despuÃ©s de imprimir
         setTimeout(() => {
           document.body.removeChild(iframe);
         }, 3000);
@@ -226,12 +227,12 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
           </div>
 
           <div className="bg-blue-50 border border-blue-200 px-3 py-2 rounded text-sm font-bold text-blue-700 flex items-center gap-2">
-            <Calculator className="w-4 h-4" /> Días calculados: {dias !== "" ? dias : 0}
+            <Calculator className="w-4 h-4" /> DÃ­as calculados: {dias !== "" ? dias : 0}
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1">¿Quién te cubrirá? (Opcional)</label>
-            <input type="text" value={cubreA} onChange={(e) => setCubreA(e.target.value)} placeholder="Ej. Juan Pérez" className="w-full p-2 border rounded text-sm" />
+            <label className="block text-sm font-medium mb-1">Â¿QuiÃ©n te cubrirÃ¡? (Opcional)</label>
+            <input type="text" value={cubreA} onChange={(e) => setCubreA(e.target.value)} placeholder="Ej. Juan PÃ©rez" className="w-full p-2 border rounded text-sm" />
           </div>
 
           <button onClick={generarPDF} className="mt-4 flex justify-center items-center gap-2 bg-blue-600 text-white px-4 py-3 rounded-md hover:bg-blue-700 font-bold transition-colors">
@@ -251,3 +252,4 @@ export function ModalSolicitud({ onClose, datosEmpleado }: Props) {
     </div>
   );
 }
+

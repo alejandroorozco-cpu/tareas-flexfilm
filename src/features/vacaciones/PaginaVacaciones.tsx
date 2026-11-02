@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+﻿import { useState, useEffect } from "react";
 import { CalendarDays, Save, Trash2, Users, Gift, MinusCircle, FileText, Edit, X, AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/authStore";
@@ -134,7 +134,7 @@ export function PaginaVacaciones() {
           const bInicio = new Date(b.fecha_inicio).getTime();
           const bFin = new Date(b.fecha_fin).getTime();
           if (aInicio <= bFin && aFin >= bInicio) {
-            traslapes.push(`¡Alerta! ${a.empleado_nombre} y ${b.empleado_nombre} se traslapan en el depto ${a.departamento}.`);
+            traslapes.push(`Â¡Alerta! ${a.empleado_nombre} y ${b.empleado_nombre} se traslapan en el depto ${a.departamento}.`);
           }
         }
       }
@@ -162,7 +162,17 @@ export function PaginaVacaciones() {
         </div>
       </div>
 
-      {modalSolicitud && <ModalSolicitud onClose={() => { setModalSolicitud(null); cargarDatos(); }} datosEmpleado={modalSolicitud} />}
+      {modalSolicitud && (
+        <ModalSolicitud 
+          onClose={() => { setModalSolicitud(null); cargarDatos(); }} 
+          datosEmpleado={modalSolicitud} 
+          nombreAutorizado={
+            modalSolicitud.user_id === usuario?.uid 
+              ? (usuario?.nombre || usuario?.email?.split("@")[0] || modalSolicitud.empleado_nombre)
+              : modalSolicitud.empleado_nombre
+          } 
+        />
+      )}
       {modalHistorial && <ModalHistorial onClose={() => setModalHistorial(null)} empleado={modalHistorial} />}
 
       {modalEditar && (
@@ -215,7 +225,7 @@ export function PaginaVacaciones() {
                 <input type="date" value={fechaIngreso} onChange={(e) => setFechaIngreso(e.target.value)} className="w-full p-2 border rounded-md" />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Días Actuales</label>
+                <label className="block text-sm font-medium mb-1">DÃ­as Actuales</label>
                 <input type="number" value={diasActuales} onChange={(e) => setDiasActuales(e.target.value === "" ? "" : Number(e.target.value))} className="w-full p-2 border rounded-md" />
               </div>
             </div>
@@ -238,7 +248,7 @@ export function PaginaVacaciones() {
 
             {!esAdmin && registros.length === 0 && (
               <div className="bg-blue-50 border-l-4 border-blue-500 p-4 text-sm text-blue-700 m-4 rounded">
-                <strong>¡Aún no tienes registro!</strong> Por favor, llena el formulario de arriba con tus datos para poder generar solicitudes de vacaciones.
+                <strong>Â¡AÃºn no tienes registro!</strong> Por favor, llena el formulario de arriba con tus datos para poder generar solicitudes de vacaciones.
               </div>
             )}
 
@@ -246,7 +256,7 @@ export function PaginaVacaciones() {
               <thead className="bg-slate-100 border-b border-slate-200">
                 <tr>
                   <th className="p-4">Empleado</th>
-                  <th className="p-4 text-center">Días Disponibles</th>
+                  <th className="p-4 text-center">DÃ­as Disponibles</th>
                   <th className="p-4 text-center">Acciones</th>
                 </tr>
               </thead>
@@ -254,7 +264,10 @@ export function PaginaVacaciones() {
                 {registros.map((r) => (
                   <tr key={r.id} className="border-t border-slate-200 hover:bg-slate-50">
                     <td className="p-4 font-medium">
-                      {r.empleado_nombre}
+                      {/* Lógica: Si es mi registro, uso mi nombre de Auth. Si no, uso el nombre de la tabla */}
+                      {r.user_id === usuario?.uid 
+                        ? (usuario?.nombre || usuario?.email?.split("@")[0] || r.empleado_nombre)
+                        : r.empleado_nombre}
                       <div className="text-xs text-slate-500">No. {r.numero_empleado || '-'} | Depto: {r.departamento || '-'}</div>
                     </td>
                     <td className="p-4 text-center">
@@ -274,8 +287,8 @@ export function PaginaVacaciones() {
                       </button>
                       {esAdmin && (
                         <>
-                          <button className="text-xs bg-purple-600 text-white px-2 py-1.5 rounded" title="Sumar Año"><Gift className="w-3 h-3" /></button>
-                          <button className="text-xs bg-orange-500 text-white px-2 py-1.5 rounded" title="Descontar Días"><MinusCircle className="w-3 h-3" /></button>
+                          <button className="text-xs bg-purple-600 text-white px-2 py-1.5 rounded" title="Sumar AÃ±o"><Gift className="w-3 h-3" /></button>
+                          <button className="text-xs bg-orange-500 text-white px-2 py-1.5 rounded" title="Descontar DÃ­as"><MinusCircle className="w-3 h-3" /></button>
                           <button className="text-xs bg-red-600 text-white px-2 py-1.5 rounded" title="Eliminar Registro"><Trash2 className="w-3 h-3" /></button>
                         </>
                       )}
@@ -312,7 +325,7 @@ export function PaginaVacaciones() {
               height="auto"
               eventClick={(info) => {
                 const data = info.event.extendedProps;
-                alert(`Empleado: ${data.empleado_nombre}\nTipo: ${data.tipo}\nDías: ${data.dias}\nDel: ${data.fecha_inicio} al ${data.fecha_fin}`);
+                alert(`Empleado: ${data.empleado_nombre}\nTipo: ${data.tipo}\nDÃ­as: ${data.dias}\nDel: ${data.fecha_inicio} al ${data.fecha_fin}`);
               }}
             />
           </div>
@@ -321,3 +334,4 @@ export function PaginaVacaciones() {
     </div>
   );
 }
+

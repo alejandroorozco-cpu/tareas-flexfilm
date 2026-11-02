@@ -408,6 +408,7 @@ export function PaginaCompras() {
                   <SortableTh label="Org Code" column="org_code" />
                   <SortableTh label="PR / Item" column="pr_item" />
                   <SortableTh label="Descripción" column="descripcion" />
+                  <th className="px-4 py-3 text-xs uppercase tracking-wide">Solicitante</th>
                   <SortableTh label="Cantidad" column="cantidad" />
                   <SortableTh label="Fecha PR" column="req_date" />
                   <SortableTh label="Proveedor" column="proveedor" />
@@ -430,6 +431,9 @@ export function PaginaCompras() {
                     {/* DESCRIPCIÓN CORREGIDA: Sin truncate, con break-words y ancho controlado */}
                     <td className="px-4 py-3 min-w-[200px] max-w-sm whitespace-normal break-words">
                       {item.descripcion}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      {(item as any).requestor || "—"}
                     </td>
                     <td className="px-4 py-3 text-right font-medium">{item.cantidad} {item.uom}</td>
                     <td className="px-4 py-3">
@@ -527,3 +531,5 @@ function formatFecha(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
+
+

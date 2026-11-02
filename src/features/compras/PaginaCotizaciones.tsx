@@ -360,6 +360,54 @@ export function PaginaCotizaciones() {
                         <Users className="w-4 h-4" />
                       </button>
                     </div>
+                        {/* 🔥 BOTÓN TEMPORAL PARA DESCARGAR EL PDF */}
+                        <button
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            toast.loading("Generando PDF...", { id: "pdf-download" });
+                            try {
+                              const { generarPdfRfq } = await import("@/lib/generarRfqPdf");
+                              const data = {
+                                rfqNo: rfq.rfq_no,
+                                fecha: new Date().toLocaleDateString("es-MX"),
+                                correoComprador: usuario?.email || "",
+                                nombreSolicitante: usuario?.nombre || "",
+                                proveedorNombre: rfq.proveedor_nombre,
+                                proveedorContacto: rfq.proveedor_email,
+                                proveedorDireccion: "",
+                                lineas: rfq.items.map((item) => ({
+                                  itemCode: item.item_code,
+                                  descripcion: item.descripcion,
+                                  cantidad: item.cantidad,
+                                  unidad: item.uom,
+                                  req_no: item.req_no,
+                                })),
+                              };
+                              const prsTexto = rfq.prs.join(", ");
+                              const blob = await generarPdfRfq(data, prsTexto);
+                              
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              a.href = url;
+                              a.download = `RFQ-${rfq.rfq_no}.pdf`;
+                              document.body.appendChild(a);
+                              a.click();
+                              document.body.removeChild(a);
+                              URL.revokeObjectURL(url);
+                              
+                              toast.success("PDF descargado", { id: "pdf-download" });
+                            } catch (error: any) {
+                              console.error(error);
+                              toast.error("Error al generar PDF: " + error.message, { id: "pdf-download" });
+                            }
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 text-xs font-semibold hover:bg-slate-300 transition"
+                          title="Descargar PDF del RFQ"
+                        >
+                          <FileText className="w-3 h-3" />
+                          PDF
+                        </button>
+
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
