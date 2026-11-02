@@ -1,0 +1,142 @@
+﻿import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
+import { Calendar, Loader2, RefreshCw } from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { RolTurno } from "@/types/rol_turnos";
+
+const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+export function PaginaRolTurnos() {
+  const [cargando, setCargando] = useState(true);
+  const [datos, setDatos] = useState<RolTurno[]>([]);
+  const [mesActual, setMesActual] = useState(new Date().getMonth()); // 0 = Enero
+  
+  async function cargarDatos() {
+    setCargando(true);
+    try {
+      const anio = new Date().getFullYear();
+      const mesStr = String(mesActual + 1).padStart(2, "0");
+      const inicio = `${anio}-${mesStr}-01`;
+      const fin = `${anio}-${mesStr}-31`;
+
+      const { data, error } = await supabase
+        .from("rol_turnos")
+        .select("*")
+        .gte("fecha", inicio)
+        .lte("fecha", fin)
+        .order("fecha", { ascending: true });
+
+      if (error) throw error;
+      setDatos(data || []);
+    } catch (e: any) {
+      toast.error("Error al cargar rol: " + e.message);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargarDatos();
+  }, [mesActual]);
+
+  // Obtener días del mes
+  const anio = new Date().getFullYear();
+  const diasEnMes = new Date(anio, mesActual + 1, 0).getDate();
+  const diasArray = Array.from({ length: diasEnMes }, (_, i) => i + 1);
+
+  // Obtener empleados únicos
+  const empleados = Array.from(new Set(datos.map(d => d.empleado))).sort();
+
+  // Mapa de colores por turno
+  const getColorTurno = (turno: string) => {
+    if (turno === "A") return "bg-blue-100 text-blue-800 font-bold";
+    if (turno === "B") return "bg-green-100 text-green-800 font-bold";
+    if (turno === "C") return "bg-amber-100 text-amber-800 font-bold";
+    return "bg-slate-200 text-slate-500"; // Descanso (D)
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Calendar className="w-8 h-8 text-slate-400" />
+            Rol de Turnos
+          </h1>
+          <p className="text-slate-500 mt-1">Calendario de guardias del personal de almacén</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <select
+            value={mesActual}
+            onChange={(e) => setMesActual(Number(e.target.value))}
+            className="px-4 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-brand/30 font-semibold text-slate-700"
+          >
+            {MESES.map((mes, idx) => (
+              <option key={idx} value={idx}>{mes} {anio}</option>
+            ))}
+          </select>
+          <button onClick={cargarDatos} className="p-2.5 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition text-slate-600">
+            <RefreshCw className={cn("w-5 h-5", cargando && "animate-spin")} />
+          </button>
+        </div>
+      </div>
+
+      {/* Tabla */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {cargando ? (
+          <div className="p-12 flex items-center justify-center gap-2 text-slate-400">
+            <Loader2 className="w-6 h-6 animate-spin" /> Cargando rol...
+          </div>
+        ) : empleados.length === 0 ? (
+          <div className="p-12 text-center text-slate-500">
+            <p>No hay datos registrados para este mes.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead className="bg-slate-100 border-b border-slate-300">
+                <tr>
+                  <th className="px-4 py-3 text-left sticky left-0 bg-slate-100 z-10 shadow-[1px_0_0_0_#e2e8f0]">Empleado</th>
+                  {diasArray.map(dia => (
+                    <th key={dia} className="px-1 py-3 text-center min-w-[35px] font-bold text-slate-600">{dia}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {empleados.map(emp => (
+                  <tr key={emp} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-semibold text-slate-800 sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#e2e8f0]">{emp}</td>
+                    {diasArray.map(dia => {
+                      const registro = datos.find(d => d.empleado === emp && new Date(d.fecha).getDate() === dia);
+                      return (
+                        <td key={dia} className="px-1 py-2 text-center">
+                          {registro ? (
+                            <div className={cn("w-8 h-8 mx-auto rounded-md flex items-center justify-center text-xs", getColorTurno(registro.turno))} title={`${registro.hora_inicio} - ${registro.hora_fin}`}>
+                              {registro.turno}
+                            </div>
+                          ) : (
+                            <div className="w-8 h-8 mx-auto rounded-md bg-slate-50 text-slate-300 flex items-center justify-center text-xs">-</div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Leyenda */}
+      <div className="flex items-center gap-4 text-xs font-semibold text-slate-600 bg-white p-4 rounded-xl border border-slate-200 w-fit">
+        <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded bg-blue-100 border border-blue-300" /> Turno A (7am - 3pm)</div>
+        <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded bg-green-100 border border-green-300" /> Turno B (3pm - 11pm)</div>
+        <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded bg-amber-100 border border-amber-300" /> Turno C (11pm - 7am)</div>
+        <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded bg-slate-200 border border-slate-300" /> Descanso</div>
+      </div>
+    </div>
+  );
+}

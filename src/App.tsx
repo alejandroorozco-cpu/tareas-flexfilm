@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+﻿import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { useAuthListener } from "@/features/auth/useAuthListener";
 import { useInicializarCatalogos } from "@/hooks/useInicializarCatalogos";
@@ -25,6 +25,7 @@ import { PaginaEscanearQr } from "@/features/basculas/PaginaEscanearQr";
 import { PaginaScanBascula } from "@/features/basculas/PaginaScanBascula";
 import { PaginaDetalleEquipo } from "@/features/equipos/PaginaDetalleEquipo";
 import { PaginaCompras } from "@/features/compras/PaginaCompras";
+import { PaginaRolTurnos } from "@/features/rol_turnos/PaginaRolTurnos";
 import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
 import { PaginaVacaciones } from "@/features/vacaciones/PaginaVacaciones";
 import { PaginaEntradas } from "@/features/entradas/PaginaEntradas";
@@ -77,6 +78,7 @@ export default function App() {
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/compras" element={<PaginaCompras />} />
+            <Route path="/supervisor/rol-turnos" element={<PaginaRolTurnos />} />
             <Route path="/supervisor/compras/proveedores" element={<PaginaProveedoresTemporales />} />
             <Route path="/supervisor/compras/cotizaciones" element={<PaginaCotizaciones />} />
             <Route path="/supervisor/compras/cotizaciones/:rfqNo" element={<PaginaRespuestasRfq />} />

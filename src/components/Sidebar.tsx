@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+﻿import { NavLink } from "react-router-dom";
 import {
   CalendarDays,
   LayoutDashboard,
@@ -58,6 +58,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
@@ -87,6 +88,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
@@ -110,6 +112,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
     { section: 'MÓDULOS' },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
@@ -225,7 +228,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
 
         <div className="p-3 border-t border-slate-800">
           <div className="px-3 py-2 text-[11px] text-slate-500">
-            v1.0 · Producción
+            v1.0 Â· Producción
           </div>
         </div>
       </aside>
