@@ -18,7 +18,9 @@ export function PaginaRolTurnos() {
       const anio = new Date().getFullYear();
       const mesStr = String(mesActual + 1).padStart(2, "0");
       const inicio = `${anio}-${mesStr}-01`;
-      const fin = `${anio}-${mesStr}-31`;
+      // Calcular el último día real del mes (evita el error del 31 de Noviembre)
+      const ultimoDia = new Date(anio, mesActual + 1, 0).getDate();
+      const fin = `${anio}-${mesStr}-${String(ultimoDia).padStart(2, "0")}`;
 
       const { data, error } = await supabase
         .from("rol_turnos")
@@ -140,3 +142,4 @@ export function PaginaRolTurnos() {
     </div>
   );
 }
+
