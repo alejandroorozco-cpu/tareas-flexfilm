@@ -100,6 +100,25 @@ export function PaginaCompras() {
         }
       }
 
+      // --- CRUZAR CON VERIFICACIONES DE STOCK ---
+      const itemIdsVerif = dataFiltrada.map(item => item.id);
+      if (itemIdsVerif.length > 0) {
+        const { data: verifData } = await supabase
+          .from("verificaciones_stock")
+          .select("*")
+          .in("pr_item_id", itemIdsVerif)
+          .eq("estatus", "verificado");
+          
+        if (verifData) {
+          const verifMap: Record<number, any> = {};
+          verifData.forEach(v => { verifMap[v.pr_item_id] = v; });
+          dataFiltrada = dataFiltrada.map(item => ({
+            ...item,
+            verificacion_stock: verifMap[item.id] || null
+          }));
+        }
+      }
+
       // --- CRUZAR CON STOCK ALMACEN (NUEVO) ---
       const codes = dataFiltrada.map(item => item.item_code?.trim()).filter(Boolean);
       if (codes.length > 0) {
@@ -456,7 +475,18 @@ export function PaginaCompras() {
                       ) : <span className="text-slate-300">—</span>}
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      {(item as any).stock_almacen ? (
+                      {(item as any).verificacion_stock ? (
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); window.open((item as any).verificacion_stock.fotos_urls[0], "_blank"); }}
+                          className="flex flex-col items-start gap-0.5 hover:opacity-80 text-left"
+                          title="Ver foto de verificación"
+                        >
+                          <span className="inline-flex items-center gap-1 font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> ✓ Verificado ({(item as any).verificacion_stock.cantidad_fisica})
+                          </span>
+                          <span className="text-[10px] text-slate-500 underline">Ver foto</span>
+                        </button>
+                      ) : (item as any).stock_almacen ? (
                         <div className="flex flex-col gap-0.5">
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
                             <CheckCircle2 className="w-3.5 h-3.5" /> {(item as any).stock_almacen.quantity} {item.uom}
@@ -531,5 +561,7 @@ function formatFecha(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
+
+
 
 

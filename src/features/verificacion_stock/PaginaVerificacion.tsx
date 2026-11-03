@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Loader2, AlertCircle, Camera, CheckCircle2 } from "lucide-react";
 import { subirDocumento } from "@/lib/cloudinaryDoc";
 
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
+
 export function PaginaVerificacion() {
   const { token } = useParams<{ token: string }>();
   const [cargando, setCargando] = useState(true);
@@ -44,6 +46,19 @@ export function PaginaVerificacion() {
           .select(`*, pr:prs(req_no)`)
           .eq("id", verData.pr_item_id)
           .single();
+
+        // 🔥 Buscamos el stock real directamente por código
+        if (itemData) {
+          const { data: stockData } = await supabase
+            .from("stock_almacen")
+            .select("*")
+            .ilike("code", itemData.item_code?.trim() || "")
+            .single();
+          
+          if (stockData) {
+            itemData.stock_info = stockData;
+          }
+        }
 
         setItem(itemData);
         setVerificacion(verData);
@@ -94,6 +109,29 @@ export function PaginaVerificacion() {
         })
         .eq("token", token);
 
+      // 🔥 Enviar correo de vuelta al comprador
+      const { data: tokenData } = await supabase
+        .from("verificaciones_stock")
+        .select("*, pr_item:pr_items(*, pr:prs(req_no))")
+        .eq("token", token)
+        .single();
+
+      if (tokenData && tokenData.pr_item) {
+        await fetch(APPS_SCRIPT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body: JSON.stringify({
+            accion: "notificarVerificacion",
+            datos: {
+              item: tokenData.pr_item,
+              cantidad_fisica: Number(cantidad),
+              foto_url: foto,
+              comentarios: comentarios
+            }
+          })
+        });
+      }
+
       setExito(true);
     } catch (e: any) {
       toast.error("Error al guardar: " + e.message);
@@ -131,7 +169,7 @@ export function PaginaVerificacion() {
             <p className="text-xs font-bold text-slate-500 uppercase">PR / Item</p>
             <p className="font-mono text-brand font-bold">{item?.pr?.req_no} - {item?.item_code}</p>
             <p className="text-sm mt-2 font-semibold">{item?.descripcion}</p>
-            <p className="text-xs text-slate-600 mt-1">Stock en sistema: <b>{item?.stock_almacen?.[0]?.quantity || 0}</b></p>
+            <p className="text-xs text-slate-600 mt-1">Stock en sistema: <b>{item?.stock_info?.quantity || 0}</b></p>
           </div>
 
           <div>
@@ -183,3 +221,7 @@ export function PaginaVerificacion() {
     </div>
   );
 }
+
+
+
+
