@@ -63,6 +63,7 @@ export function ModalAsignarProveedor({
   const [modalCC, setModalCC] = useState<{ nombre: string; email: string } | null>(null);
   const [itemsCompletos, setItemsCompletos] = useState<PRItem[]>([]);
   const [cargandoItems, setCargandoItems] = useState(false);
+  const [notasPorProveedor, setNotasPorProveedor] = useState<Record<string, string>>({}); // NUEVO
 
   // Cargar items faltantes desde Supabase
   useEffect(() => {
@@ -254,6 +255,7 @@ export function ModalAsignarProveedor({
             creado_por: usuario.uid,
             creado_por_nombre: usuario.nombre,
             creado_por_email: usuario.email,
+            notas: notasPorProveedor[`${rfq.proveedor.origen}-${rfq.proveedor.id}`]?.trim() || null, // NUEVO
           });
         }
       }
@@ -328,6 +330,7 @@ export function ModalAsignarProveedor({
           pdfBlob,
           linkCotizar,
           prsTexto,
+          instrucciones: notasPorProveedor[`${rfq.proveedor.origen}-${rfq.proveedor.id}`] || "", // NUEVO
         });
       }
 
@@ -456,17 +459,26 @@ export function ModalAsignarProveedor({
                             p.origen === "oficial" ? "bg-slate-400" : "bg-amber-500"
                           )}
                         />
-                        <span className="flex-1 truncate font-medium">{p.nombre}</span>
+                        <div className="flex-1 min-w-0">
+                          <span className="truncate font-medium block">{p.nombre}</span>
+                          <input
+                            type="text"
+                            value={notasPorProveedor[`${p.origen}-${p.id}`] || ""}
+                            onChange={(e) => setNotasPorProveedor(prev => ({ ...prev, [`${p.origen}-${p.id}`]: e.target.value }))}
+                            placeholder="Instrucciones / Cita..."
+                            className="w-full mt-1 px-2 py-1 text-[11px] border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-brand/30"
+                          />
+                        </div>
                         <button
                           onClick={() => setModalCC({ nombre: p.nombre, email: p.email || "" })}
-                          className="text-slate-400 hover:text-brand transition"
+                          className="text-slate-400 hover:text-brand transition ml-1"
                           title="Gestionar copias (CC)"
                         >
                           <Users className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => quitarSeleccionado(p)}
-                          className="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 transition"
+                          className="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 transition ml-1"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -590,6 +602,8 @@ export function ModalAsignarProveedor({
             </div>
           </div>
 
+
+
           {/* Footer */}
           <div className="p-4 border-t border-slate-200 flex items-center justify-between gap-2 flex-shrink-0">
             <div className="text-xs text-slate-500">
@@ -645,3 +659,12 @@ export function ModalAsignarProveedor({
     </>
   );
 }
+
+
+
+
+
+
+
+
+

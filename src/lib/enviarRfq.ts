@@ -1,5 +1,5 @@
-// ============================================================
-// Envío de RFQ por email (llama a Apps Script)
+﻿// ============================================================
+// EnvÃ­o de RFQ por email (llama a Apps Script)
 // ============================================================
 
 import { supabase } from "./supabase";
@@ -7,6 +7,7 @@ import { supabase } from "./supabase";
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
 
 export interface DatosEnvioRfq {
+  instrucciones?: string;
   compradorEmail?: string;
   prsTexto?: string;
   rfqNo: string;
@@ -35,7 +36,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Envía el RFQ por email a través del Apps Script.
+ * EnvÃ­a el RFQ por email a travÃ©s del Apps Script.
  */
 export async function enviarRfqPorEmail(
   datos: DatosEnvioRfq
@@ -63,6 +64,7 @@ export async function enviarRfqPorEmail(
       total_items: datos.totalItems,
       pdf_base64: pdfBase64,
       link_cotizar: datos.linkCotizar,
+      instrucciones: datos.instrucciones || "", // 🔥 FALTABA ESTA LÍNEA
     },
   };
 
@@ -94,3 +96,6 @@ export async function enviarRfqPorEmail(
     };
   }
 }
+
+
+
