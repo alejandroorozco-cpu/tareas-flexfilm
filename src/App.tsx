@@ -40,6 +40,7 @@ import { PaginaProveedoresTemporales } from "@/features/compras/PaginaProveedore
 import { PaginaCotizaciones } from "@/features/compras/PaginaCotizaciones";
 import { PaginaRespuestasRfq } from "@/features/compras/PaginaRespuestasRfq";
 import { PaginaHistorialTiempoExtra } from "@/features/tiempoExtra/PaginaHistorialTiempoExtra";
+import { PaginaVerificacion } from "@/features/verificacion_stock/PaginaVerificacion";
 
 export default function App() {
   useAuthListener();
@@ -51,6 +52,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/cotizar/:token" element={<PaginaCotizarPublica />} />
+        <Route path="/verificar/:token" element={<PaginaVerificacion />} />
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />
 
@@ -154,3 +156,4 @@ export default function App() {
     </BrowserRouter>
   );
 }
+
