@@ -7,10 +7,10 @@ const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outli
 const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
 
 const ITEMS: { key: ItemKey; label: string; icon: string }[] = [
-  { key: "zapatos", label: "Zapatos", icon: "👟" },
+  { key: "zapatos", label: "Zapatos", icon: "🥾" },
   { key: "camisa", label: "Camisa", icon: "👕" },
   { key: "pantalon", label: "Pantalón", icon: "👖" },
-  { key: "overol", label: "Overol", icon: "🥼" },
+  { key: "overol", label: "Overol", icon: "🦺" },
   { key: "cofia", label: "Cofia", icon: "🧢" },
   { key: "camisa_regalo", label: "Camisa Regalo", icon: "🎁" },
 ];
@@ -402,3 +402,4 @@ export function EntregaUniformes() {
     </div>
   );
 }
+
