@@ -1,9 +1,10 @@
-export interface Entregados {
+﻿export interface Entregados {
   zapatos: boolean;
   camisa: boolean;
   pantalon: boolean;
   overol: boolean;
   cofia: boolean;
+  camisa_regalo: boolean; // NUEVO
 }
 
 export interface EmpleadoUniformes {
@@ -21,6 +22,7 @@ export interface EmpleadoUniformes {
   telefono: string;
   area: string;
   cofia: string;
+  camisa_regalo: string; // NUEVO
   organizacion: string;
   autorizado: boolean;
   entregados: Entregados;
@@ -42,13 +44,14 @@ export interface UniformesResponse {
   telefono?: string;
   area?: string;
   cofia?: string;
+  camisa_regalo?: string; // NUEVO
   organizacion?: string;
   autorizado?: boolean;
   entregados?: Entregados;
   message?: string;
 }
 
-export type ItemKey = "zapatos" | "camisa" | "pantalon" | "overol" | "cofia";
+export type ItemKey = "zapatos" | "camisa" | "pantalon" | "overol" | "cofia" | "camisa_regalo"; // NUEVO
 
 export interface ItemsSeleccion {
   zapatos: boolean;
@@ -56,4 +59,5 @@ export interface ItemsSeleccion {
   pantalon: boolean;
   overol: boolean;
   cofia: boolean;
+  camisa_regalo: boolean; // NUEVO
 }

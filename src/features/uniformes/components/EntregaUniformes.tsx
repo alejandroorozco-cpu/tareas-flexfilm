@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import SignaturePad from "signature_pad";
 import { apiUnif } from "../utils/unifApi";
 import type { EmpleadoUniformes, ItemKey, ItemsSeleccion, UniformesResponse } from "../utils/typesUnif";
@@ -7,11 +7,12 @@ const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outli
 const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
 
 const ITEMS: { key: ItemKey; label: string; icon: string }[] = [
-  { key: "zapatos", label: "Zapatos", icon: "👢" },
+  { key: "zapatos", label: "Zapatos", icon: "👟" },
   { key: "camisa", label: "Camisa", icon: "👕" },
   { key: "pantalon", label: "Pantalón", icon: "👖" },
-  { key: "overol", label: "Overol", icon: "🦺" },
-  { key: "cofia", label: "Cofia", icon: "🎭" },
+  { key: "overol", label: "Overol", icon: "🥼" },
+  { key: "cofia", label: "Cofia", icon: "🧢" },
+  { key: "camisa_regalo", label: "Camisa Regalo", icon: "🎁" },
 ];
 
 interface ToastState { msg: string; type: "success" | "error" | "info"; }
@@ -20,7 +21,7 @@ export function EntregaUniformes() {
   const [numEmp, setNumEmp] = useState("");
   const [emp, setEmp] = useState<EmpleadoUniformes | null>(null);
   const [loading, setLoading] = useState(false);
-  const [itemsSel, setItemsSel] = useState<ItemsSeleccion>({ zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false });
+  const [itemsSel, setItemsSel] = useState<ItemsSeleccion>({ zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false, camisa_regalo: false });
   const [acepto, setAcepto] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
@@ -36,7 +37,6 @@ export function EntregaUniformes() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3800);
   };
 
-  // Sincroniza el estado "acepto" con la realidad de firma + checkbox
   const sincronizarAcepto = () => {
     const firmaOk = padRef.current !== null && !padRef.current.isEmpty();
     const checkOk = acepto;
@@ -44,7 +44,6 @@ export function EntregaUniformes() {
     if (btn) btn.disabled = !(firmaOk && checkOk);
   };
 
-  // Inicializar firma cuando el empleado exista Y haya items seleccionados
   useEffect(() => {
     const haySeleccionLocal = Object.values(itemsSel).some((v) => v);
     if (!emp || !haySeleccionLocal || !canvasRef.current) return;
@@ -52,18 +51,14 @@ export function EntregaUniformes() {
 
     const initPad = () => {
       if (!alive || !canvasRef.current) return;
-      
-      // Limpiar instancia previa si existe
       if (padRef.current) {
         try { padRef.current.off(); } catch { /* ignore */ }
         padRef.current = null;
       }
 
       const canvas = canvasRef.current;
-      // Esperar un frame para asegurar que el DOM ya pintó el canvas con sus dimensiones reales
       requestAnimationFrame(() => {
         if (!alive) return;
-        
         const rect = canvas.getBoundingClientRect();
         const w = Math.max(rect.width, 300);
         const h = Math.max(rect.height, 150);
@@ -90,7 +85,6 @@ export function EntregaUniformes() {
             minWidth: 1,
             maxWidth: 3,
           });
-
           const onEnd = () => { if (alive) sincronizarAcepto(); };
           canvas.addEventListener("pointerup", onEnd);
           canvas.addEventListener("touchend", onEnd);
@@ -117,13 +111,10 @@ export function EntregaUniformes() {
         padRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emp, itemsSel]);
 
-  // Re-sincronizar cuando cambie el checkbox
   useEffect(() => { sincronizarAcepto(); }, [acepto]);
 
-  // Vigilancia: si el usuario borra la firma, revocar aceptación automáticamente
   useEffect(() => {
     if (!acepto) return;
     const intervalo = window.setInterval(() => {
@@ -135,33 +126,15 @@ export function EntregaUniformes() {
     return () => window.clearInterval(intervalo);
   }, [acepto]);
 
-  const validar = () => {
-    const firmaOk = padRef.current && !padRef.current.isEmpty();
-    setAcepto(!!firmaOk && acepto);
-  };
-
   const buscar = async () => {
     const num = numEmp.trim();
     if (!num) { showToast("Ingrese número de empleado", "error"); return; }
-    const cacheKey = "ffErp_unif_" + num;
-    let cargadoDeCache = false;
-    let cachedStr: string | null = null;
-    try { cachedStr = localStorage.getItem(cacheKey); } catch { /* ignore */ }
-    if (cachedStr) {
-      try {
-        const parsed = JSON.parse(cachedStr) as EmpleadoUniformes;
-        setEmp(parsed);
-        resetItems(parsed);
-        showToast("Cargado al instante (Caché local)", "info");
-        cargadoDeCache = true;
-      } catch { /* ignore */ }
-    }
-    if (!cargadoDeCache) setLoading(true);
+    setLoading(true);
     try {
       const res = await apiUnif<UniformesResponse>("getEmpleadoData", { numEmpleado: num });
-      if (!cargadoDeCache) setLoading(false);
+      setLoading(false);
       if (!res.success) {
-        if (!cargadoDeCache) showToast(res.message || "No encontrado", "error");
+        showToast(res.message || "No encontrado", "error");
         return;
       }
       const empFull: EmpleadoUniformes = {
@@ -179,34 +152,28 @@ export function EntregaUniformes() {
         telefono: res.telefono || "N/A",
         area: res.area || "N/A",
         cofia: res.cofia || "N/A",
+        camisa_regalo: res.camisa_regalo || "N/A",
         organizacion: res.organizacion || "SIN ORGANIZACIÓN",
         autorizado: res.autorizado || false,
-        entregados: res.entregados || { zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false },
+        entregados: res.entregados || { zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false, camisa_regalo: false },
       };
-      const strNew = JSON.stringify(empFull);
-      if (cargadoDeCache && cachedStr !== strNew) {
-        showToast("Datos actualizados desde el servidor", "info");
-        setEmp(empFull);
-        resetItems(empFull);
-      } else if (!cargadoDeCache) {
-        setEmp(empFull);
-        resetItems(empFull);
-      }
-      try { localStorage.setItem(cacheKey, strNew); } catch { /* ignore */ }
+      setEmp(empFull);
+      resetItems(empFull);
     } catch (e) {
-      if (!cargadoDeCache) { setLoading(false); showToast((e as Error).message, "error"); }
+      setLoading(false);
+      showToast((e as Error).message, "error");
     }
   };
 
   const resetItems = (empData: EmpleadoUniformes) => {
-    setItemsSel({ zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false });
+    setItemsSel({ zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false, camisa_regalo: false });
     setAcepto(false);
     if (padRef.current) padRef.current.clear();
   };
 
   const toggleItem = (key: ItemKey) => {
     if (!emp || !emp.autorizado) return;
-    if (emp.entregados[key]) return; // ya entregado, no se puede tocar
+    if (emp.entregados[key]) return;
     setItemsSel((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       const haySel = Object.values(next).some((v) => v);
@@ -237,7 +204,6 @@ export function EntregaUniformes() {
       const res = await apiUnif<{ success: boolean; message?: string }>("registrarConformidad", { datos: payload });
       if (res.success) {
         showToast("¡Registro exitoso! Firma guardada.", "success");
-        try { localStorage.removeItem("ffErp_unif_" + emp.numEmp); } catch { /* ignore */ }
         reset();
       } else {
         showToast("Error: " + (res.message || "Desconocido"), "error");
@@ -252,7 +218,7 @@ export function EntregaUniformes() {
   const reset = () => {
     setEmp(null);
     setNumEmp("");
-    setItemsSel({ zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false });
+    setItemsSel({ zapatos: false, camisa: false, pantalon: false, overol: false, cofia: false, camisa_regalo: false });
     setAcepto(false);
     if (padRef.current) padRef.current.clear();
   };
@@ -266,7 +232,6 @@ export function EntregaUniformes() {
     <div className="max-w-5xl mx-auto p-4 space-y-4">
       <h1 className="text-xl font-bold text-slate-800">Entrega de Uniformes</h1>
 
-      {/* Buscador */}
       {!emp && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">🔍 Buscar Colaborador</div>
@@ -284,19 +249,17 @@ export function EntregaUniformes() {
               disabled={loading}
               className="px-5 py-1.5 bg-blue-600 text-white rounded-lg font-bold text-sm disabled:opacity-50"
             >
-              {loading ? "…" : " Buscar"}
+              {loading ? "…" : "🔎 Buscar"}
             </button>
           </div>
         </div>
       )}
 
-      {/* Contenido del empleado */}
       {emp && (
         <div className="space-y-4">
-          {/* Alerta de adelanto */}
           {emp.adelanto && emp.adelanto !== "N/A" && (
             <div className="border-2 border-red-500 bg-red-50 rounded-xl p-4 flex items-start gap-3">
-              <div className="text-red-600 text-2xl">️</div>
+              <div className="text-red-600 text-2xl">⚠️</div>
               <div>
                 <div className="font-bold text-red-700">¡ADELANTO DETECTADO!</div>
                 <div className="text-sm text-red-600">Registrado: <strong>{emp.adelanto}</strong></div>
@@ -305,7 +268,6 @@ export function EntregaUniformes() {
             </div>
           )}
 
-          {/* Alerta de no autorizado */}
           {!emp.autorizado && (
             <div className="border-2 border-red-400 bg-red-50 rounded-xl p-4 text-red-700">
               <div className="font-bold flex items-center gap-2">
@@ -315,7 +277,6 @@ export function EntregaUniformes() {
             </div>
           )}
 
-          {/* Datos generales */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
             <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">👤 Datos Generales</div>
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-sm">
@@ -328,7 +289,6 @@ export function EntregaUniformes() {
             </div>
           </div>
 
-          {/* Items de seguridad */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
             <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">🛡️ Conjunto de Seguridad</div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -351,9 +311,13 @@ export function EntregaUniformes() {
                   >
                     <div className="text-3xl mb-2">{it.icon}</div>
                     <div className="text-xs font-bold uppercase text-slate-500">{it.label}</div>
-                    <div className="font-bold text-sm mt-1">
-                      {it.key === "cofia" && !yaEntregado ? "ENTREGAR" : (emp[it.key] as string) || "N/A"}
+                    
+                    <div className="font-bold text-sm mt-1 break-all">
+                      {it.key === "camisa_regalo" 
+                        ? (emp.camisa_regalo && emp.camisa_regalo !== "N/A" ? emp.camisa_regalo : "N/A")
+                        : (emp[it.key] as string) || "N/A"}
                     </div>
+                    
                     {yaEntregado && (
                       <span className="inline-block mt-2 text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">
                         YA ENTREGADO
@@ -365,7 +329,6 @@ export function EntregaUniformes() {
             </div>
           </div>
 
-          {/* Área de firma */}
           {haySeleccion && (
             <div className="bg-white rounded-xl border-2 border-amber-400 shadow-sm p-4" style={{ overflow: "visible" }}>
               <div className="text-xs font-bold text-amber-600 uppercase tracking-wider mb-2">✍️ Firma de Conformidad</div>
@@ -406,7 +369,7 @@ export function EntregaUniformes() {
                 id="btnUnifFinalizar" className="w-full mt-4 py-3 bg-emerald-600 text-white rounded-xl font-bold text-base hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {enviando ? (
-                  <><span className="animate-spin">⟳</span> Registrando…</>
+                  <><span className="animate-spin">⏳</span> Registrando…</>
                 ) : (
                   <>✅ REGISTRAR Y FINALIZAR</>
                 )}
@@ -414,7 +377,6 @@ export function EntregaUniformes() {
             </div>
           )}
 
-          {/* Volver */}
           <div className="text-center">
             <button
               onClick={reset}
@@ -426,14 +388,13 @@ export function EntregaUniformes() {
         </div>
       )}
 
-      {/* Toast inline */}
       {toast && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] w-[90%] max-w-[360px] pointer-events-none">
           <div className={"rounded-xl px-4 py-3 font-semibold text-sm flex items-center gap-2 shadow-lg " +
             (toast.type === "success" ? "bg-green-50 text-green-800 border border-green-300"
               : toast.type === "error" ? "bg-red-50 text-red-800 border border-red-300"
               : "bg-blue-50 text-blue-800 border border-blue-300")}>
-            <span>{toast.type === "success" ? "✅" : toast.type === "error" ? "" : "ℹ️"}</span>
+            <span>{toast.type === "success" ? "✅" : toast.type === "error" ? "❌" : "ℹ️"}</span>
             <span>{toast.msg}</span>
           </div>
         </div>
