@@ -20,6 +20,7 @@ import {
   FileSignature as IconoResp,
   Shirt as IconoUnif,
   ArrowLeftRight as IconoTurno,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -58,6 +59,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/scrap", label: "Scrap", icon: Trash2 },
     { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
     { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
@@ -88,6 +90,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/inventario-global", label: "Inventario general", icon: PackageSearch },
     { to: "/supervisor/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/scrap", label: "Scrap", icon: Trash2 },
     { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
@@ -112,6 +115,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
     { section: 'MÓDULOS' },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
+    { to: "/supervisor/scrap", label: "Scrap", icon: Trash2 },
     { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
     { to: "/supervisor/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
