@@ -1,0 +1,151 @@
+﻿// src/features/scrap/components/VistaCatalogo.tsx
+import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
+import type { Material, NuevoMaterialForm } from "../types";
+
+interface Props {
+  materiales: Material[];
+  nuevoMaterial: NuevoMaterialForm;
+  setNuevoMaterial: React.Dispatch<React.SetStateAction<NuevoMaterialForm>>;
+  editandoId: number | null;
+  setEditandoId: React.Dispatch<React.SetStateAction<number | null>>;
+  editForm: Material | null;
+  setEditForm: React.Dispatch<React.SetStateAction<Material | null>>;
+  agregarMaterial: () => void;
+  guardarEdicion: () => void;
+  solicitarEliminarMaterial: (id: number) => void;
+}
+
+export function VistaCatalogo({
+  materiales,
+  nuevoMaterial,
+  setNuevoMaterial,
+  editandoId,
+  setEditandoId,
+  editForm,
+  setEditForm,
+  agregarMaterial,
+  guardarEdicion,
+  solicitarEliminarMaterial,
+}: Props) {
+  return (
+    <div className="space-y-6">
+      {/* Formulario de nuevo material */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">➕ Agregar Nuevo Material</h2>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Código</label>
+            <input
+              type="text"
+              value={nuevoMaterial.codigo}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, codigo: e.target.value.toUpperCase() })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre Común</label>
+            <input
+              type="text"
+              value={nuevoMaterial.nombre_comun}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, nombre_comun: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Unidad</label>
+            <select
+              value={nuevoMaterial.unidad}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, unidad: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            >
+              <option value="KG">KG</option>
+              <option value="PIEZA">PIEZA</option>
+              <option value="EA">EA</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Precio</label>
+            <input
+              type="number"
+              value={nuevoMaterial.precio}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, precio: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            />
+          </div>
+          <div className="md:col-span-4 flex justify-end">
+            <button
+              onClick={agregarMaterial}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition-colors"
+            >
+              <Plus className="w-4 h-4" /> Guardar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabla de materiales */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              <th className="px-4 py-3">Código</th>
+              <th className="px-4 py-3">Nombre Común</th>
+              <th className="px-4 py-3">Unidad</th>
+              <th className="px-4 py-3 text-right">Precio</th>
+              <th className="px-4 py-3 text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {materiales.map((m) => (
+              <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                {editandoId === m.id && editForm ? (
+                  <>
+                    <td className="px-4 py-2">
+                      <input type="text" value={editForm.codigo} onChange={(e) => setEditForm({ ...editForm, codigo: e.target.value.toUpperCase() })} className="w-full p-1 border rounded text-sm" />
+                    </td>
+                    <td className="px-4 py-2">
+                      <input type="text" value={editForm.nombre_comun} onChange={(e) => setEditForm({ ...editForm, nombre_comun: e.target.value })} className="w-full p-1 border rounded text-sm" />
+                    </td>
+                    <td className="px-4 py-2">
+                      <select value={editForm.unidad} onChange={(e) => setEditForm({ ...editForm, unidad: e.target.value })} className="w-full p-1 border rounded text-sm">
+                        <option value="KG">KG</option>
+                        <option value="PIEZA">PIEZA</option>
+                        <option value="EA">EA</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-2">
+                      <input type="number" value={editForm.precio} onChange={(e) => setEditForm({ ...editForm, precio: Number(e.target.value) })} className="w-full p-1 border rounded text-right text-sm" />
+                    </td>
+                    <td className="px-4 py-2 flex justify-center gap-2">
+                      <button onClick={guardarEdicion} className="p-1.5 bg-green-100 text-green-700 rounded hover:bg-green-200 transition-colors">
+                        <Check className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => { setEditandoId(null); setEditForm(null); }} className="p-1.5 bg-slate-100 text-slate-600 rounded hover:bg-slate-200 transition-colors">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td className="px-4 py-3 font-mono font-semibold text-brand">{m.codigo}</td>
+                    <td className="px-4 py-3">{m.nombre_comun}</td>
+                    <td className="px-4 py-3 text-slate-500">{m.unidad}</td>
+                    <td className="px-4 py-3 text-right font-semibold">${m.precio.toFixed(2)}</td>
+                    <td className="px-4 py-3 flex justify-center gap-2">
+                      <button onClick={() => { setEditandoId(m.id); setEditForm(m); }} className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors">
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => solicitarEliminarMaterial(m.id)} className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
