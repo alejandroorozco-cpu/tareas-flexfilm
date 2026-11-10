@@ -1,6 +1,4 @@
 ﻿// src/features/scrap/types.ts
-// Tipos del modulo Scrap. Extraidos de PaginaScrap.tsx sin cambios de forma.
-
 export interface Material {
   id: number;
   codigo: string;
@@ -47,6 +45,12 @@ export interface NuevoMaterialForm {
   precio: string;
 }
 
-export type VistaScrap = "formulario" | "catalogo";
+// NUEVOS TIPOS
+export interface ScrapCorreo {
+  id: number;
+  correo: string;
+}
+
+export type VistaScrap = "formulario" | "catalogo" | "reportes" | "configuracion";
 
 export type CampoTransporte = "caja_no" | "placas_caja" | "conductor";

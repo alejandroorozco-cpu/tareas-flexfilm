@@ -1,21 +1,20 @@
 ﻿// src/features/scrap/PaginaScrap.tsx
 import { useState, useEffect } from "react";
-import { Trash2, FileText, Settings2 } from "lucide-react";
+import { Trash2, FileText, Settings2, BarChart3, Mail } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 
-// Hooks
 import { useMateriales } from "./hooks/useMateriales";
 import { useFolio } from "./hooks/useFolio";
 import { useCatalogos } from "./hooks/useCatalogos";
 import { useImpresionRemision } from "./hooks/useImpresionRemision";
 
-// Constantes y tipos
 import { crearDatosIniciales, crearLineaVacia } from "./constants";
 import type { DatosRemision, TicketLinea, CampoTransporte, VistaScrap } from "./types";
 
-// Componentes
 import { VistaFormulario } from "./components/VistaFormulario";
 import { VistaCatalogo } from "./components/VistaCatalogo";
+import { VistaReportes } from "./components/VistaReportes";
+import { VistaConfiguracion } from "./components/VistaConfiguracion";
 import { ModalConfirmar } from "./components/ModalConfirmar";
 import { ModalAgregarOpcion } from "./components/ModalAgregarOpcion";
 
@@ -23,20 +22,16 @@ export function PaginaScrap() {
   const { usuario } = useAuthStore();
   const [vista, setVista] = useState<VistaScrap>("formulario");
 
-  // -- Hooks de Lógica y DB --
   const { folio, recargarFolio } = useFolio();
   const { 
-    materiales, 
-    nuevoMaterial, setNuevoMaterial, 
-    editandoId, setEditandoId, 
-    editForm, setEditForm,
+    materiales, nuevoMaterial, setNuevoMaterial, 
+    editandoId, setEditandoId, editForm, setEditForm,
     agregarMaterial, guardarEdicion, eliminarMaterial 
   } = useMateriales();
   
   const { cajas, placas, conductores, agregarOpcion } = useCatalogos();
   const { imprimiendo, guardarEImprimir } = useImpresionRemision();
 
-  // -- Estados Locales del Formulario --
   const [datos, setDatos] = useState<DatosRemision>(() => {
     const inicial = crearDatosIniciales();
     inicial.remision_no = folio;
@@ -45,23 +40,19 @@ export function PaginaScrap() {
 
   const [lineas, setLineas] = useState<TicketLinea[]>([crearLineaVacia()]);
 
-  // -- Estados de Modales --
   const [modalOpcionAbierto, setModalOpcionAbierto] = useState(false);
   const [campoOpcionActivo, setCampoOpcionActivo] = useState<CampoTransporte | null>(null);
   
   const [modalConfirmarAbierto, setModalConfirmarAbierto] = useState(false);
   const [idMaterialAEliminar, setIdMaterialAEliminar] = useState<number | null>(null);
 
-  // Sincronizar folio cuando el hook lo calcula
   useEffect(() => {
     setDatos(prev => ({ ...prev, remision_no: folio }));
   }, [folio]);
 
-  // Cálculos de totales
   const pesoNetoTotal = lineas.reduce((sum, l) => sum + (Number(l.peso_neto) || 0), 0);
   const pesoBrutoTotal = lineas.reduce((sum, l) => sum + (Number(l.peso_bruto) || 0), 0);
 
-  // Handlers del Formulario
   function handleChangeDatos(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) {
     const { name, value } = e.target;
     setDatos(prev => ({ ...prev, [name]: value }));
@@ -70,7 +61,6 @@ export function PaginaScrap() {
   function handleLineaChange(index: number, field: keyof TicketLinea, value: string) {
     const nuevas = [...lineas];
     nuevas[index] = { ...nuevas[index], [field]: value };
-    
     if (field === "codigo") {
       const mat = materiales.find(m => m.codigo === value);
       if (mat) {
@@ -81,16 +71,12 @@ export function PaginaScrap() {
     setLineas(nuevas);
   }
 
-  function agregarLinea() {
-    setLineas([...lineas, crearLineaVacia()]);
-  }
-
+  function agregarLinea() { setLineas([...lineas, crearLineaVacia()]); }
   function eliminarLinea(index: number) {
     if (lineas.length === 1) return;
     setLineas(lineas.filter((_, i) => i !== index));
   }
 
-  // Handlers de Modales
   function handleAbrirModalOpcion(campo: CampoTransporte) {
     setCampoOpcionActivo(campo);
     setModalOpcionAbierto(true);
@@ -119,21 +105,12 @@ export function PaginaScrap() {
     setIdMaterialAEliminar(null);
   }
 
-  // Handler principal con Lógica de Limpieza
   function handleGuardarEImprimir() {
     guardarEImprimir(
-      datos, 
-      lineas, 
-      pesoNetoTotal, 
-      pesoBrutoTotal, 
-      usuario?.email,
+      datos, lineas, pesoNetoTotal, pesoBrutoTotal, usuario?.email,
       () => {
-        // Callback de éxito:
-        // 1. Limpiamos los tickets a una línea vacía
         setLineas([crearLineaVacia()]);
-        // 2. Limpiamos las observaciones (opcional, por si no quieres arrastrarlas)
         setDatos(prev => ({ ...prev, observaciones: "" }));
-        // 3. Forzamos recálculo del folio (leerá el nuevo count de la DB)
         recargarFolio();
       }
     );
@@ -148,64 +125,56 @@ export function PaginaScrap() {
             <Trash2 className="w-8 h-8 text-slate-400" /> Módulo Scrap
           </h1>
         </div>
-        <div className="flex bg-slate-200 p-1 rounded-lg">
-          <button onClick={() => setVista("formulario")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${vista === "formulario" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
-            <FileText className="w-4 h-4 inline mr-2"/> Nueva Remisión
+        <div className="flex bg-slate-200 p-1 rounded-lg overflow-x-auto">
+          <button onClick={() => setVista("formulario")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "formulario" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <FileText className="w-4 h-4 inline mr-2"/> Remisión
           </button>
-          <button onClick={() => setVista("catalogo")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${vista === "catalogo" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+          <button onClick={() => setVista("catalogo")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "catalogo" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
             <Settings2 className="w-4 h-4 inline mr-2"/> Catálogo
+          </button>
+          <button onClick={() => setVista("reportes")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "reportes" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <BarChart3 className="w-4 h-4 inline mr-2"/> Reportes
+          </button>
+          <button onClick={() => setVista("configuracion")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "configuracion" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <Mail className="w-4 h-4 inline mr-2"/> Configuración
           </button>
         </div>
       </div>
 
       {/* Vistas */}
-      {vista === "formulario" ? (
+      {vista === "formulario" && (
         <VistaFormulario
-          datos={datos}
-          lineas={lineas}
-          materiales={materiales}
-          pesoNetoTotal={pesoNetoTotal}
-          pesoBrutoTotal={pesoBrutoTotal}
-          imprimiendo={imprimiendo}
-          cajas={cajas}
-          placas={placas}
-          conductores={conductores}
-          onChangeDatos={handleChangeDatos}
-          onLineaChange={handleLineaChange}
-          onAgregarLinea={agregarLinea}
-          onEliminarLinea={eliminarLinea}
-          onAbrirModal={handleAbrirModalOpcion}
-          onGuardarEImprimir={handleGuardarEImprimir}
-        />
-      ) : (
-        <VistaCatalogo
-          materiales={materiales}
-          nuevoMaterial={nuevoMaterial}
-          setNuevoMaterial={setNuevoMaterial}
-          editandoId={editandoId}
-          setEditandoId={setEditandoId}
-          editForm={editForm}
-          setEditForm={setEditForm}
-          agregarMaterial={agregarMaterial}
-          guardarEdicion={guardarEdicion}
-          solicitarEliminarMaterial={solicitarEliminarMaterial}
+          datos={datos} lineas={lineas} materiales={materiales}
+          pesoNetoTotal={pesoNetoTotal} pesoBrutoTotal={pesoBrutoTotal}
+          imprimiendo={imprimiendo} cajas={cajas} placas={placas} conductores={conductores}
+          onChangeDatos={handleChangeDatos} onLineaChange={handleLineaChange}
+          onAgregarLinea={agregarLinea} onEliminarLinea={eliminarLinea}
+          onAbrirModal={handleAbrirModalOpcion} onGuardarEImprimir={handleGuardarEImprimir}
         />
       )}
 
+      {vista === "catalogo" && (
+        <VistaCatalogo
+          materiales={materiales} nuevoMaterial={nuevoMaterial} setNuevoMaterial={setNuevoMaterial}
+          editandoId={editandoId} setEditandoId={setEditandoId} editForm={editForm} setEditForm={setEditForm}
+          agregarMaterial={agregarMaterial} guardarEdicion={guardarEdicion} solicitarEliminarMaterial={solicitarEliminarMaterial}
+        />
+      )}
+
+      {vista === "reportes" && <VistaReportes />}
+
+      {vista === "configuracion" && <VistaConfiguracion />}
+
       {/* Modales Globales */}
       <ModalAgregarOpcion
-        abierto={modalOpcionAbierto}
-        campo={campoOpcionActivo}
-        onAgregar={handleAgregarOpcionModal}
-        onCancelar={() => setModalOpcionAbierto(false)}
+        abierto={modalOpcionAbierto} campo={campoOpcionActivo}
+        onAgregar={handleAgregarOpcionModal} onCancelar={() => setModalOpcionAbierto(false)}
       />
 
       <ModalConfirmar
-        abierto={modalConfirmarAbierto}
-        titulo="Eliminar Material"
+        abierto={modalConfirmarAbierto} titulo="Eliminar Material"
         mensaje="¿Estás seguro de que deseas eliminar este material del catálogo? Esta acción no se puede deshacer."
-        onConfirmar={confirmarEliminarMaterial}
-        onCancelar={() => setModalConfirmarAbierto(false)}
+        onConfirmar={confirmarEliminarMaterial} onCancelar={() => setModalConfirmarAbierto(false)}
       />
     </div>
   );
