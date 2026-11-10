@@ -3,21 +3,16 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { DatosRemision, TicketLinea } from "../types";
 import { guardarRemisionYtickets, listarCorreos } from "../services/scrapService";
-import { imprimirRemision } from "../services/remisionTemplate";
+import { imprimirRemision, generarPDFCloudinary } from "../services/remisionTemplate";
 
-// URL DE TU APPS SCRIPT
-const APPS_SCRIPT_URL = "https://script.google.com/a/macros/flexfilm.com/s/AKfycbxkfG0UyXePxdd8u2UVLBmzdZObrv_R61CVndSFtqJJ4Z7qgQxEo_7flL-V7gbf6dY5/exec";
+// Usamos la URL de Apps Script que nos confirmaste que tiene permisos
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxkfG0UyXePxdd8u2UVLBmzdZObrv_R61CVndSFtqJJ4Z7qgQxEo_7flL-V7gbf6dY5/exec";
 
 export function useImpresionRemision() {
   const [imprimiendo, setImprimiendo] = useState(false);
 
   async function guardarEImprimir(
-    datos: DatosRemision,
-    lineas: TicketLinea[],
-    pesoNetoTotal: number,
-    pesoBrutoTotal: number,
-    creadoPor?: string,
-    onExito?: () => void
+    datos: DatosRemision, lineas: TicketLinea[], pesoNetoTotal: number, pesoBrutoTotal: number, creadoPor?: string, onExito?: () => void
   ) {
     if (lineas.some((l) => !l.codigo || !l.ticket_no)) {
       toast.error("Todos los tickets deben tener Código y No. de Ticket");
@@ -26,56 +21,50 @@ export function useImpresionRemision() {
 
     setImprimiendo(true);
     try {
-      // 1. Guardar en DB
       await guardarRemisionYtickets({
-        remisionNo: datos.remision_no,
-        lineas,
-        pesoNetoTotal,
-        pesoBrutoTotal,
-        cajaNo: datos.caja_no,
-        placasCaja: datos.placas_caja,
-        conductor: datos.conductor,
-        observaciones: datos.observaciones,
-        creadoPor,
+        remisionNo: datos.remision_no, lineas, pesoNetoTotal, pesoBrutoTotal,
+        cajaNo: datos.caja_no, placasCaja: datos.placas_caja, conductor: datos.conductor,
+        observaciones: datos.observaciones, creadoPor,
       });
 
-      // 2. Imprimir
       await imprimirRemision({ datos, lineas, pesoNetoTotal, pesoBrutoTotal });
 
-      // 3. Enviar Correo (silencioso si falla)
-      try {
-        const correosDB = await listarCorreos();
-        const correosDestino = correosDB.map(c => c.correo);
+      const correosDB = await listarCorreos();
+      const correosDestino = correosDB.map(c => c.correo);
 
-        if (correosDestino.length > 0) {
-          await fetch(APPS_SCRIPT_URL, {
-            method: "POST",
-            mode: "no-cors", // Necesario para evitar errores de CORS con Apps Script
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              correos: correosDestino,
-              remisionNo: datos.remision_no,
-              datosRemision: datos
-            })
-          });
-          toast.success("Correo enviado a los destinatarios");
-        }
-      } catch (emailError) {
-        console.error("Error enviando correo", emailError);
-        // No lanzamos error para no detener el flujo principal
+      if (correosDestino.length > 0) {
+        toast.loading("Generando PDF 1:1 en Cloudinary...", { id: "pdf" });
+        // Obtenemos la URL del PDF generado por Cloudinary
+        const pdfUrl = await generarPDFCloudinary({ datos, lineas, pesoNetoTotal, pesoBrutoTotal });
+        
+        toast.loading("Enviando correo...", { id: "pdf" });
+        
+        // Usamos URLSearchParams que es más compatible con Apps Script
+        const formData = new URLSearchParams();
+        formData.append("correos", JSON.stringify(correosDestino));
+        formData.append("remisionNo", datos.remision_no);
+        formData.append("datosRemision", JSON.stringify(datos));
+        formData.append("lineas", JSON.stringify(lineas));
+        formData.append("pdfUrl", pdfUrl);
+
+        await fetch(APPS_SCRIPT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: formData.toString()
+        });
+        
+        toast.dismiss("pdf");
+        toast.success("Correo enviado con PDF 1:1");
       }
 
       if (onExito) onExito();
-
     } catch (e: any) {
+      toast.dismiss("pdf");
       toast.error("Error: " + e.message);
     } finally {
       setImprimiendo(false);
     }
   }
 
-  return {
-    imprimiendo,
-    guardarEImprimir,
-  };
+  return { imprimiendo, guardarEImprimir };
 }

@@ -1,0 +1,1831 @@
+# CONTEXTO DEL MODULO: scrap
+## Arbol de archivos
+src\features\scrap\constants.ts
+src\features\scrap\PaginaScrap.tsx
+src\features\scrap\types.ts
+src\features\scrap\components\ModalAgregarOpcion.tsx
+src\features\scrap\components\ModalConfirmar.tsx
+src\features\scrap\components\SeccionTransporte.tsx
+src\features\scrap\components\TablaTickets.tsx
+src\features\scrap\components\VistaCatalogo.tsx
+src\features\scrap\components\VistaConfiguracion.tsx
+src\features\scrap\components\VistaFormulario.tsx
+src\features\scrap\components\VistaReportes.tsx
+src\features\scrap\hooks\useCatalogos.ts
+src\features\scrap\hooks\useFolio.ts
+src\features\scrap\hooks\useImpresionRemision.ts
+src\features\scrap\hooks\useMateriales.ts
+src\features\scrap\services\remisionTemplate.ts
+src\features\scrap\services\scrapReportes.ts
+src\features\scrap\services\scrapService.ts
+
+## Codigo
+### src\features\scrap\components\ModalAgregarOpcion.tsx
+```
+// src/features/scrap/components/ModalAgregarOpcion.tsx
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import type { CampoTransporte } from "../types";
+
+interface Props {
+  abierto: boolean;
+  campo: CampoTransporte | null;
+  onAgregar: (valor: string) => void;
+  onCancelar: () => void;
+}
+
+export function ModalAgregarOpcion({ abierto, campo, onAgregar, onCancelar }: Props) {
+  const [valor, setValor] = useState("");
+
+  if (!abierto || !campo) return null;
+
+  const titulos: Record<CampoTransporte, string> = {
+    caja_no: "Agregar Nueva Caja",
+    placas_caja: "Agregar Nuevas Placas",
+    conductor: "Agregar Nuevo Conductor",
+  };
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valor.trim()) return;
+    onAgregar(valor);
+    setValor("");
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
+        <div className="p-6">
+          <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
+            <Plus className="w-5 h-5 text-brand" />
+            {titulos[campo]}
+          </h3>
+          
+          <label className="block text-xs font-semibold text-slate-600 mb-1">
+            Valor
+          </label>
+          <input
+            type="text"
+            autoFocus
+            value={valor}
+            onChange={(e) => setValor(e.target.value)}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg mb-6 focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
+            placeholder="Escribe aquí..."
+          />
+          
+          <div className="flex gap-3 w-full">
+            <button
+              type="button"
+              onClick={() => { setValor(""); onCancelar(); }}
+              className="flex-1 px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-lg hover:bg-slate-200 transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={!valor.trim()}
+              className="flex-1 px-4 py-2 bg-brand text-white font-semibold rounded-lg hover:bg-brand-dark transition-colors disabled:opacity-50"
+            >
+              Guardar
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\components\ModalConfirmar.tsx
+```
+// src/features/scrap/components/ModalConfirmar.tsx
+import { AlertTriangle } from "lucide-react";
+
+interface Props {
+  abierto: boolean;
+  titulo: string;
+  mensaje: string;
+  onConfirmar: () => void;
+  onCancelar: () => void;
+}
+
+export function ModalConfirmar({ abierto, titulo, mensaje, onConfirmar, onCancelar }: Props) {
+  if (!abierto) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
+        <div className="p-6 flex flex-col items-center text-center">
+          <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4">
+            <AlertTriangle className="w-6 h-6 text-red-600" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 mb-2">{titulo}</h3>
+          <p className="text-sm text-slate-500 mb-6">{mensaje}</p>
+          
+          <div className="flex gap-3 w-full">
+            <button
+              onClick={onCancelar}
+              className="flex-1 px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-lg hover:bg-slate-200 transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              onClick={onConfirmar}
+              className="flex-1 px-4 py-2 bg-red-600 text-white font-semibold rounded-lg hover:bg-red-700 transition-colors"
+            >
+              Eliminar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\components\SeccionTransporte.tsx
+```
+// src/features/scrap/components/SeccionTransporte.tsx
+import { Plus } from "lucide-react";
+import type { DatosRemision, CampoTransporte } from "../types";
+
+interface Props {
+  datos: DatosRemision;
+  cajas: string[];
+  placas: string[];
+  conductores: string[];
+  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  onAbrirModal: (campo: CampoTransporte) => void;
+}
+
+export function SeccionTransporte({
+  datos,
+  cajas,
+  placas,
+  conductores,
+  onChange,
+  onAbrirModal,
+}: Props) {
+  return (
+    <div>
+      <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">🚚 Transporte</h2>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        
+        {/* Caja */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Caja No.</label>
+          <select
+            name="caja_no"
+            value={datos.caja_no}
+            onChange={onChange}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+          >
+            {cajas.map((c, i) => (
+              <option key={i} value={c}>{c}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onAbrirModal("caja_no")}
+            className="text-[10px] text-brand mt-1 flex items-center gap-1 hover:underline transition-colors"
+          >
+            <Plus className="w-3 h-3" /> Nueva caja
+          </button>
+        </div>
+
+        {/* Placas */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Placas Caja</label>
+          <select
+            name="placas_caja"
+            value={datos.placas_caja}
+            onChange={onChange}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+          >
+            {placas.map((p, i) => (
+              <option key={i} value={p}>{p}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onAbrirModal("placas_caja")}
+            className="text-[10px] text-brand mt-1 flex items-center gap-1 hover:underline transition-colors"
+          >
+            <Plus className="w-3 h-3" /> Nuevas placas
+          </button>
+        </div>
+
+        {/* Conductor */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Conductor</label>
+          <select
+            name="conductor"
+            value={datos.conductor}
+            onChange={onChange}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+          >
+            {conductores.map((c, i) => (
+              <option key={i} value={c}>{c}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onAbrirModal("conductor")}
+            className="text-[10px] text-brand mt-1 flex items-center gap-1 hover:underline transition-colors"
+          >
+            <Plus className="w-3 h-3" /> Nuevo conductor
+          </button>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\components\TablaTickets.tsx
+```
+// src/features/scrap/components/TablaTickets.tsx
+import { Plus, Trash2 } from "lucide-react";
+import type { Material, TicketLinea } from "../types";
+
+interface Props {
+  materiales: Material[];
+  lineas: TicketLinea[];
+  pesoNetoTotal: number;
+  pesoBrutoTotal: number;
+  onAgregarLinea: () => void;
+  onEliminarLinea: (index: number) => void;
+  onLineaChange: (index: number, field: keyof TicketLinea, value: string) => void;
+}
+
+export function TablaTickets({
+  materiales,
+  lineas,
+  pesoNetoTotal,
+  pesoBrutoTotal,
+  onAgregarLinea,
+  onEliminarLinea,
+  onLineaChange,
+}: Props) {
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-3">
+        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider">🎫 Tickets de la Remisión</h2>
+        <button
+          type="button"
+          onClick={onAgregarLinea}
+          className="text-xs font-bold text-brand bg-brand/10 px-3 py-1.5 rounded-lg hover:bg-brand/20 flex items-center gap-1 transition-colors"
+        >
+          <Plus className="w-3 h-3" /> Agregar Ticket
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {lineas.map((linea, index) => (
+          <div key={linea.id_temp} className="grid grid-cols-1 md:grid-cols-12 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 items-end">
+            
+            <div className="md:col-span-2">
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Ticket *</label>
+              <input
+                type="text"
+                value={linea.ticket_no}
+                onChange={(e) => onLineaChange(index, "ticket_no", e.target.value)}
+                placeholder="Ej. 12345"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Código *</label>
+              <select
+                value={linea.codigo}
+                onChange={(e) => onLineaChange(index, "codigo", e.target.value)}
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+              >
+                <option value="">Selecciona...</option>
+                {materiales.map((m) => (
+                  <option key={m.id} value={m.codigo}>
+                    {m.codigo}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Cantidad</label>
+              <input
+                type="number"
+                value={linea.cantidad}
+                onChange={(e) => onLineaChange(index, "cantidad", e.target.value)}
+                placeholder="0"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Peso Neto (Kg)</label>
+              <input
+                type="number"
+                value={linea.peso_neto}
+                onChange={(e) => onLineaChange(index, "peso_neto", e.target.value)}
+                placeholder="0"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Peso Bruto (Kg)</label>
+              <input
+                type="number"
+                value={linea.peso_bruto}
+                onChange={(e) => onLineaChange(index, "peso_bruto", e.target.value)}
+                placeholder="0"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-1 flex justify-center pb-1">
+              <button
+                type="button"
+                onClick={() => onEliminarLinea(index)}
+                disabled={lineas.length === 1}
+                className="p-1.5 text-red-500 hover:bg-red-50 rounded disabled:opacity-30 transition-colors"
+                title="Eliminar ticket"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Totales */}
+      <div className="flex justify-end gap-6 mt-4 pr-2">
+        <div className="text-right">
+          <p className="text-xs text-slate-500 font-semibold">Peso Neto Total</p>
+          <p className="text-lg font-bold text-brand">{pesoNetoTotal.toFixed(2)} Kg</p>
+        </div>
+        <div className="text-right">
+          <p className="text-xs text-slate-500 font-semibold">Peso Bruto Total</p>
+          <p className="text-lg font-bold text-brand">{pesoBrutoTotal.toFixed(2)} Kg</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\components\VistaCatalogo.tsx
+```
+// src/features/scrap/components/VistaCatalogo.tsx
+import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
+import type { Material, NuevoMaterialForm } from "../types";
+
+interface Props {
+  materiales: Material[];
+  nuevoMaterial: NuevoMaterialForm;
+  setNuevoMaterial: React.Dispatch<React.SetStateAction<NuevoMaterialForm>>;
+  editandoId: number | null;
+  setEditandoId: React.Dispatch<React.SetStateAction<number | null>>;
+  editForm: Material | null;
+  setEditForm: React.Dispatch<React.SetStateAction<Material | null>>;
+  agregarMaterial: () => void;
+  guardarEdicion: () => void;
+  solicitarEliminarMaterial: (id: number) => void;
+}
+
+export function VistaCatalogo({
+  materiales,
+  nuevoMaterial,
+  setNuevoMaterial,
+  editandoId,
+  setEditandoId,
+  editForm,
+  setEditForm,
+  agregarMaterial,
+  guardarEdicion,
+  solicitarEliminarMaterial,
+}: Props) {
+  return (
+    <div className="space-y-6">
+      {/* Formulario de nuevo material */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">➕ Agregar Nuevo Material</h2>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Código</label>
+            <input
+              type="text"
+              value={nuevoMaterial.codigo}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, codigo: e.target.value.toUpperCase() })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre Común</label>
+            <input
+              type="text"
+              value={nuevoMaterial.nombre_comun}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, nombre_comun: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Unidad</label>
+            <select
+              value={nuevoMaterial.unidad}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, unidad: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            >
+              <option value="KG">KG</option>
+              <option value="PIEZA">PIEZA</option>
+              <option value="EA">EA</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Precio</label>
+            <input
+              type="number"
+              value={nuevoMaterial.precio}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, precio: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            />
+          </div>
+          <div className="md:col-span-4 flex justify-end">
+            <button
+              onClick={agregarMaterial}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition-colors"
+            >
+              <Plus className="w-4 h-4" /> Guardar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabla de materiales */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              <th className="px-4 py-3">Código</th>
+              <th className="px-4 py-3">Nombre Común</th>
+              <th className="px-4 py-3">Unidad</th>
+              <th className="px-4 py-3 text-right">Precio</th>
+              <th className="px-4 py-3 text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {materiales.map((m) => (
+              <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                {editandoId === m.id && editForm ? (
+                  <>
+                    <td className="px-4 py-2">
+                      <input type="text" value={editForm.codigo} onChange={(e) => setEditForm({ ...editForm, codigo: e.target.value.toUpperCase() })} className="w-full p-1 border rounded text-sm" />
+                    </td>
+                    <td className="px-4 py-2">
+                      <input type="text" value={editForm.nombre_comun} onChange={(e) => setEditForm({ ...editForm, nombre_comun: e.target.value })} className="w-full p-1 border rounded text-sm" />
+                    </td>
+                    <td className="px-4 py-2">
+                      <select value={editForm.unidad} onChange={(e) => setEditForm({ ...editForm, unidad: e.target.value })} className="w-full p-1 border rounded text-sm">
+                        <option value="KG">KG</option>
+                        <option value="PIEZA">PIEZA</option>
+                        <option value="EA">EA</option>
+                      </select>
+                    </td>
+                    <td className="px-4 py-2">
+                      <input type="number" value={editForm.precio} onChange={(e) => setEditForm({ ...editForm, precio: Number(e.target.value) })} className="w-full p-1 border rounded text-right text-sm" />
+                    </td>
+                    <td className="px-4 py-2 flex justify-center gap-2">
+                      <button onClick={guardarEdicion} className="p-1.5 bg-green-100 text-green-700 rounded hover:bg-green-200 transition-colors">
+                        <Check className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => { setEditandoId(null); setEditForm(null); }} className="p-1.5 bg-slate-100 text-slate-600 rounded hover:bg-slate-200 transition-colors">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td className="px-4 py-3 font-mono font-semibold text-brand">{m.codigo}</td>
+                    <td className="px-4 py-3">{m.nombre_comun}</td>
+                    <td className="px-4 py-3 text-slate-500">{m.unidad}</td>
+                    <td className="px-4 py-3 text-right font-semibold">${m.precio.toFixed(2)}</td>
+                    <td className="px-4 py-3 flex justify-center gap-2">
+                      <button onClick={() => { setEditandoId(m.id); setEditForm(m); }} className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors">
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => solicitarEliminarMaterial(m.id)} className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\components\VistaConfiguracion.tsx
+```
+// src/features/scrap/components/VistaConfiguracion.tsx
+import { useState, useEffect } from "react";
+import { Plus, Trash2, Mail } from "lucide-react";
+import { toast } from "sonner";
+import type { ScrapCorreo } from "../types";
+import { listarCorreos, agregarCorreo, eliminarCorreo } from "../services/scrapService";
+
+export function VistaConfiguracion() {
+  const [correos, setCorreos] = useState<ScrapCorreo[]>([]);
+  const [nuevoCorreo, setNuevoCorreo] = useState("");
+  const [cargando, setCargando] = useState(true);
+
+  async function cargar() {
+    setCargando(true);
+    try {
+      const data = await listarCorreos();
+      setCorreos(data);
+    } catch {
+      toast.error("Error al cargar correos");
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => { cargar(); }, []);
+
+  async function handleAgregar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nuevoCorreo.trim() || !nuevoCorreo.includes("@")) {
+      toast.error("Ingresa un correo válido");
+      return;
+    }
+    try {
+      const { error } = await agregarCorreo(nuevoCorreo);
+      if (error) throw error;
+      toast.success("Correo agregado");
+      setNuevoCorreo("");
+      cargar();
+    } catch (e: any) {
+      toast.error("Error: " + e.message);
+    }
+  }
+
+  async function handleEliminar(id: number) {
+    try {
+      const { error } = await eliminarCorreo(id);
+      if (error) throw error;
+      toast.success("Correo eliminado");
+      cargar();
+    } catch (e: any) {
+      toast.error("Error: " + e.message);
+    }
+  }
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-2xl mx-auto">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="p-3 bg-blue-100 text-blue-700 rounded-lg">
+          <Mail className="w-6 h-6" />
+        </div>
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Destinatarios de Correo</h2>
+          <p className="text-sm text-slate-500">Estas personas recibirán un correo cada vez que se guarde una remisión.</p>
+        </div>
+      </div>
+
+      <form onSubmit={handleAgregar} className="flex gap-2 mb-6">
+        <input
+          type="email"
+          value={nuevoCorreo}
+          onChange={(e) => setNuevoCorreo(e.target.value)}
+          placeholder="ejemplo@flexfilm.com"
+          className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+        />
+        <button type="submit" className="px-4 py-2 bg-brand text-white font-bold rounded-lg hover:bg-brand-dark transition flex items-center gap-2">
+          <Plus className="w-4 h-4" /> Agregar
+        </button>
+      </form>
+
+      <div className="space-y-2">
+        {cargando ? (
+          <p className="text-sm text-slate-500 text-center py-4">Cargando...</p>
+        ) : correos.length === 0 ? (
+          <p className="text-sm text-slate-500 text-center py-4">No hay correos configurados.</p>
+        ) : (
+          correos.map((c) => (
+            <div key={c.id} className="flex justify-between items-center p-3 bg-slate-50 border border-slate-200 rounded-lg">
+              <span className="text-sm font-semibold text-slate-700">{c.correo}</span>
+              <button onClick={() => handleEliminar(c.id)} className="p-1.5 text-red-500 hover:bg-red-100 rounded transition">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\components\VistaFormulario.tsx
+```
+// src/features/scrap/components/VistaFormulario.tsx
+import { Printer, Loader2 } from "lucide-react";
+import type { Material, DatosRemision, TicketLinea, CampoTransporte } from "../types";
+import { TablaTickets } from "./TablaTickets";
+import { SeccionTransporte } from "./SeccionTransporte";
+
+interface Props {
+  datos: DatosRemision;
+  lineas: TicketLinea[];
+  materiales: Material[];
+  pesoNetoTotal: number;
+  pesoBrutoTotal: number;
+  imprimiendo: boolean;
+  cajas: string[];
+  placas: string[];
+  conductores: string[];
+  onChangeDatos: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
+  onLineaChange: (index: number, field: keyof TicketLinea, value: string) => void;
+  onAgregarLinea: () => void;
+  onEliminarLinea: (index: number) => void;
+  onAbrirModal: (campo: CampoTransporte) => void;
+  onGuardarEImprimir: () => void;
+}
+
+export function VistaFormulario({
+  datos,
+  lineas,
+  materiales,
+  pesoNetoTotal,
+  pesoBrutoTotal,
+  imprimiendo,
+  cajas,
+  placas,
+  conductores,
+  onChangeDatos,
+  onLineaChange,
+  onAgregarLinea,
+  onEliminarLinea,
+  onAbrirModal,
+  onGuardarEImprimir,
+}: Props) {
+  return (
+    <>
+      {/* Barra superior de folio y botón guardar */}
+      <div className="flex justify-between items-center bg-blue-50 border border-blue-200 p-4 rounded-xl">
+        <div>
+          <p className="text-sm text-blue-900 font-semibold">Folio a generar:</p>
+          <p className="text-2xl font-bold text-brand">{datos.remision_no || "..."}</p>
+        </div>
+        <button
+          onClick={onGuardarEImprimir}
+          disabled={imprimiendo}
+          className="flex items-center gap-2 px-6 py-3 rounded-xl bg-brand text-white font-bold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
+        >
+          {imprimiendo ? <Loader2 className="w-5 h-5 animate-spin" /> : <Printer className="w-5 h-5" />}
+          Guardar e Imprimir
+        </button>
+      </div>
+
+      {/* Tarjeta principal con los campos */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 shadow-sm">
+        
+        <TablaTickets
+          materiales={materiales}
+          lineas={lineas}
+          pesoNetoTotal={pesoNetoTotal}
+          pesoBrutoTotal={pesoBrutoTotal}
+          onAgregarLinea={onAgregarLinea}
+          onEliminarLinea={onEliminarLinea}
+          onLineaChange={onLineaChange}
+        />
+
+        <hr className="border-slate-100" />
+
+        <SeccionTransporte
+          datos={datos}
+          cajas={cajas}
+          placas={placas}
+          conductores={conductores}
+          onChange={onChangeDatos as any}
+          onAbrirModal={onAbrirModal}
+        />
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Observaciones</label>
+          <textarea
+            name="observaciones"
+            rows={2}
+            value={datos.observaciones}
+            onChange={onChangeDatos}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-none focus:ring-2 focus:ring-brand/20 outline-none"
+          />
+        </div>
+      </div>
+    </>
+  );
+}
+
+```
+
+### src\features\scrap\components\VistaReportes.tsx
+```
+// src/features/scrap/components/VistaReportes.tsx
+import { useState, useEffect } from "react";
+import { Download, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import * as XLSX from "xlsx";
+import ReactECharts from "echarts-for-react";
+import { 
+  obtenerDatosReporte, 
+  type ReporteSemana, 
+  type ReporteCodigo,
+  type RemisionExcel,
+  type TicketExcel
+} from "../services/scrapReportes";
+
+export function VistaReportes() {
+  const [cargando, setCargando] = useState(true);
+  const [datosSemanas, setDatosSemanas] = useState<ReporteSemana[]>([]);
+  const [datosCodigos, setDatosCodigos] = useState<ReporteCodigo[]>([]);
+  const [remisiones, setRemisiones] = useState<RemisionExcel[]>([]);
+  const [tickets, setTickets] = useState<TicketExcel[]>([]);
+
+  useEffect(() => {
+    async function cargar() {
+      try {
+        const data = await obtenerDatosReporte();
+        setDatosSemanas(data.semanas);
+        setDatosCodigos(data.codigos);
+        setRemisiones(data.excelData.remisiones);
+        setTickets(data.excelData.tickets);
+      } catch {
+        toast.error("Error al cargar datos del reporte");
+      } finally {
+        setCargando(false);
+      }
+    }
+    cargar();
+  }, []);
+
+  const exportarExcel = () => {
+    if (remisiones.length === 0) {
+      toast.error("No hay datos para exportar");
+      return;
+    }
+
+    const wsRemisiones = XLSX.utils.json_to_sheet(remisiones);
+    const wsTickets = XLSX.utils.json_to_sheet(tickets);
+    const wsSemanas = XLSX.utils.json_to_sheet(datosSemanas);
+    const wsCodigos = XLSX.utils.json_to_sheet(datosCodigos);
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsRemisiones, "Remisiones");
+    XLSX.utils.book_append_sheet(wb, wsTickets, "Tickets Detalle");
+    XLSX.utils.book_append_sheet(wb, wsSemanas, "Resumen Semanas");
+    XLSX.utils.book_append_sheet(wb, wsCodigos, "Top Materiales");
+
+    XLSX.writeFile(wb, `Reporte_Scrap_Completo_${new Date().toISOString().split("T")[0]}.xlsx`);
+    toast.success("Excel con ingresos descargado");
+  };
+
+  if (cargando) {
+    return (
+      <div className="flex justify-center items-center h-64 text-slate-400">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+
+  // Grafico de Barras (Dinero por Semana)
+  const optionBar = {
+    tooltip: { 
+      trigger: "axis",
+      valueFormatter: (value: any) => `$${Number(value).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`
+    },
+    grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
+    xAxis: {
+      type: "category",
+      data: datosSemanas.map((d) => d.semana),
+      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLabel: { color: "#64748b" },
+    },
+    yAxis: {
+      type: "value",
+      splitLine: { lineStyle: { color: "#f1f5f9" } },
+      axisLabel: { color: "#64748b" },
+    },
+    series: [
+      {
+        name: "Ingreso Estimado",
+        type: "bar",
+        data: datosSemanas.map((d) => d.ingresos),
+        itemStyle: { color: "#16a34a", borderRadius: [4, 4, 0, 0] }, // Verde dinero
+      },
+    ],
+  };
+
+  // Grafico de Dona (Ingresos por Material)
+  const optionPie = {
+    tooltip: { 
+      trigger: "item", 
+      formatter: (params: any) => `${params.name}: $${params.value.toLocaleString("es-MX")} (${params.percent}%)`
+    },
+    legend: { top: "bottom", textStyle: { color: "#64748b" } },
+    series: [
+      {
+        name: "Ingresos",
+        type: "pie",
+        radius: ["40%", "70%"],
+        avoidLabelOverlap: false,
+        itemStyle: { borderRadius: 6, borderColor: "#fff", borderWidth: 2 },
+        label: { show: false, position: "center" },
+        emphasis: { label: { show: true, fontSize: 16, fontWeight: "bold" } },
+        labelLine: { show: false },
+        data: datosCodigos.map((d, i) => ({
+          value: d.ingresos,
+          name: d.codigo,
+          itemStyle: { color: ["#2563eb", "#16a34a", "#ea580c", "#dc2626", "#9333ea"][i % 5] }
+        })),
+      },
+    ],
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Resumen Financiero (Últimos 30 días)</h2>
+          <p className="text-sm text-slate-500">Ingresos calculados en base al catálogo de precios</p>
+        </div>
+        <button
+          onClick={exportarExcel}
+          className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition"
+        >
+          <Download className="w-4 h-4" /> Exportar Historial Completo
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        
+        {/* Grafico de Barras */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Ingresos por Día / Semana</h3>
+          <ReactECharts option={optionBar} style={{ height: "300px", width: "100%" }} />
+        </div>
+
+        {/* Grafico de Dona */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Top 5 Materiales por Ganancia</h3>
+          <ReactECharts option={optionPie} style={{ height: "300px", width: "100%" }} />
+        </div>
+        
+      </div>
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\constants.ts
+```
+// src/features/scrap/constants.ts
+// Constantes del modulo Scrap. Extraidas de PaginaScrap.tsx sin cambios de valores.
+
+import type { DatosRemision, TicketLinea } from "./types";
+
+// Opciones iniciales de transporte (hardcodeadas igual que en el original).
+// TODO Fase 2: migrar a tabla scrap_catalogos (Regla de Oro §3).
+export const CAJAS_INICIALES: string[] = ["1", "2", "3", "4"];
+export const PLACAS_INICIALES: string[] = ["2WP009A", "WC9635C", "WS5041C"];
+export const CONDUCTORES_INICIALES: string[] = ["GABRIEL ENRIQUEZ", "ADRIAN OSORIO"];
+
+// Datos por defecto de la remision (identicos al original).
+export function crearDatosIniciales(): DatosRemision {
+  return {
+    fecha: new Date().toLocaleDateString("es-MX"),
+    formato: "FO-LOG-005",
+    remision_no: "",
+    embarcador_nombre: "Flex Américas",
+    embarcador_direccion: "De los Ríos 5680 Zona Puerto Industrial, Altamira, Tamaulipas 89603",
+    embarcador_clave: "FAM 071113 UD3",
+    consignatario_nombre: "Residuos Industriales Mexicanos SA de CV",
+    consignatario_direccion: "Vista Boulevard 220 Col. Linda Vista Guadalupe, N.L. C.P. 67130",
+    linea_transporte: "Reciclados del puerto",
+    caja_no: "1",
+    sello_no: "",
+    placas_caja: "2WP009A",
+    conductor: "GABRIEL ENRIQUEZ",
+    visto_bueno_seguridad: "Security Deparment",
+    visto_bueno_carga: "MARCOS RANGEL",
+    observaciones: "",
+    sello_destinatario: "Sello del Destinatario",
+  };
+}
+
+// Linea vacia inicial para el formulario de tickets.
+export function crearLineaVacia(): TicketLinea {
+  return {
+    id_temp: generarIdTemp(),
+    codigo: "",
+    descripcion: "",
+    cantidad: "",
+    unidad: "EA",
+    peso_neto: "",
+    peso_bruto: "",
+    ticket_no: "",
+  };
+}
+
+// ID temporal para keys de React. crypto.randomUUID con fallback.
+export function generarIdTemp(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return Date.now().toString();
+}
+
+```
+
+### src\features\scrap\hooks\useCatalogos.ts
+```
+// src/features/scrap/hooks/useCatalogos.ts
+import { useState } from "react";
+import { toast } from "sonner";
+import type { CampoTransporte } from "../types";
+import { CAJAS_INICIALES, PLACAS_INICIALES, CONDUCTORES_INICIALES } from "../constants";
+
+export function useCatalogos() {
+  const [cajas, setCajas] = useState<string[]>(CAJAS_INICIALES);
+  const [placas, setPlacas] = useState<string[]>(PLACAS_INICIALES);
+  const [conductores, setConductores] = useState<string[]>(CONDUCTORES_INICIALES);
+
+  /**
+   * Agrega una nueva opcion a la lista correspondiente.
+   * (Reemplaza el prompt() nativo que estaba en el componente original).
+   */
+  function agregarOpcion(campo: CampoTransporte, valor: string, setDato: (val: string) => void) {
+    const valorLimpio = valor.trim();
+    if (!valorLimpio) return;
+
+    if (campo === "caja_no") {
+      if (!cajas.includes(valorLimpio)) setCajas((prev) => [...prev, valorLimpio]);
+    }
+    if (campo === "placas_caja") {
+      if (!placas.includes(valorLimpio)) setPlacas((prev) => [...prev, valorLimpio]);
+    }
+    if (campo === "conductor") {
+      if (!conductores.includes(valorLimpio)) setConductores((prev) => [...prev, valorLimpio]);
+    }
+
+    // Auto-selecciona el nuevo valor en el formulario
+    setDato(valorLimpio);
+    toast.success("Opción agregada");
+  }
+
+  return {
+    cajas,
+    placas,
+    conductores,
+    agregarOpcion,
+  };
+}
+
+```
+
+### src\features\scrap\hooks\useFolio.ts
+```
+// src/features/scrap/hooks/useFolio.ts
+import { useState, useEffect, useRef, useCallback } from "react";
+import { calcularFolioDelDia } from "../services/scrapService";
+
+export function useFolio() {
+  const [folio, setFolio] = useState("");
+  const yaCalculado = useRef(false);
+
+  const calcular = useCallback(async () => {
+    try {
+      const nuevoFolio = await calcularFolioDelDia(new Date());
+      setFolio(nuevoFolio);
+    } catch {
+      setFolio("");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (yaCalculado.current) return;
+    yaCalculado.current = true;
+    calcular();
+  }, [calcular]);
+
+  // Nueva función para forzar el recálculo tras un guardado exitoso
+  const recargarFolio = useCallback(() => {
+    calcular();
+  }, [calcular]);
+
+  return { folio, recargarFolio };
+}
+
+```
+
+### src\features\scrap\hooks\useImpresionRemision.ts
+```
+// src/features/scrap/hooks/useImpresionRemision.ts
+import { useState } from "react";
+import { toast } from "sonner";
+import type { DatosRemision, TicketLinea } from "../types";
+import { guardarRemisionYtickets, listarCorreos } from "../services/scrapService";
+import { imprimirRemision, generarPDFCloudinary } from "../services/remisionTemplate";
+
+// Usamos la URL de Apps Script que nos confirmaste que tiene permisos
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxkfG0UyXePxdd8u2UVLBmzdZObrv_R61CVndSFtqJJ4Z7qgQxEo_7flL-V7gbf6dY5/exec";
+
+export function useImpresionRemision() {
+  const [imprimiendo, setImprimiendo] = useState(false);
+
+  async function guardarEImprimir(
+    datos: DatosRemision, lineas: TicketLinea[], pesoNetoTotal: number, pesoBrutoTotal: number, creadoPor?: string, onExito?: () => void
+  ) {
+    if (lineas.some((l) => !l.codigo || !l.ticket_no)) {
+      toast.error("Todos los tickets deben tener Código y No. de Ticket");
+      return;
+    }
+
+    setImprimiendo(true);
+    try {
+      await guardarRemisionYtickets({
+        remisionNo: datos.remision_no, lineas, pesoNetoTotal, pesoBrutoTotal,
+        cajaNo: datos.caja_no, placasCaja: datos.placas_caja, conductor: datos.conductor,
+        observaciones: datos.observaciones, creadoPor,
+      });
+
+      await imprimirRemision({ datos, lineas, pesoNetoTotal, pesoBrutoTotal });
+
+      const correosDB = await listarCorreos();
+      const correosDestino = correosDB.map(c => c.correo);
+
+      if (correosDestino.length > 0) {
+        toast.loading("Generando PDF 1:1 en Cloudinary...", { id: "pdf" });
+        // Obtenemos la URL del PDF generado por Cloudinary
+        const pdfUrl = await generarPDFCloudinary({ datos, lineas, pesoNetoTotal, pesoBrutoTotal });
+        
+        toast.loading("Enviando correo...", { id: "pdf" });
+        
+        // Usamos URLSearchParams que es más compatible con Apps Script
+        const formData = new URLSearchParams();
+        formData.append("correos", JSON.stringify(correosDestino));
+        formData.append("remisionNo", datos.remision_no);
+        formData.append("datosRemision", JSON.stringify(datos));
+        formData.append("lineas", JSON.stringify(lineas));
+        formData.append("pdfUrl", pdfUrl);
+
+        await fetch(APPS_SCRIPT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: formData.toString()
+        });
+        
+        toast.dismiss("pdf");
+        toast.success("Correo enviado con PDF 1:1");
+      }
+
+      if (onExito) onExito();
+    } catch (e: any) {
+      toast.dismiss("pdf");
+      toast.error("Error: " + e.message);
+    } finally {
+      setImprimiendo(false);
+    }
+  }
+
+  return { imprimiendo, guardarEImprimir };
+}
+
+```
+
+### src\features\scrap\hooks\useMateriales.ts
+```
+// src/features/scrap/hooks/useMateriales.ts
+import { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
+import type { Material, NuevoMaterialForm } from "../types";
+import {
+  listarMateriales,
+  crearMaterial,
+  actualizarMaterial,
+  eliminarMaterialPorId,
+} from "../services/scrapService";
+
+export function useMateriales() {
+  const [materiales, setMateriales] = useState<Material[]>([]);
+  const [cargandoMateriales, setCargandoMateriales] = useState(true);
+
+  // Estados del formulario de catálogo
+  const [nuevoMaterial, setNuevoMaterial] = useState<NuevoMaterialForm>({
+    codigo: "",
+    nombre_comun: "",
+    unidad: "KG",
+    precio: "",
+  });
+  const [editandoId, setEditandoId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<Material | null>(null);
+
+  const cargarMateriales = useCallback(async () => {
+    setCargandoMateriales(true);
+    try {
+      const data = await listarMateriales();
+      setMateriales(data);
+    } catch {
+      toast.error("Error al cargar materiales");
+    } finally {
+      setCargandoMateriales(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarMateriales();
+  }, [cargarMateriales]);
+
+  async function agregarMaterial() {
+    if (!nuevoMaterial.codigo || !nuevoMaterial.nombre_comun) {
+      toast.error("Código y Nombre son obligatorios");
+      return;
+    }
+    try {
+      const { error } = await crearMaterial({
+        codigo: nuevoMaterial.codigo.toUpperCase().trim(),
+        nombre_comun: nuevoMaterial.nombre_comun.trim(),
+        unidad: nuevoMaterial.unidad,
+        precio: Number(nuevoMaterial.precio) || 0,
+      });
+      if (error) throw error;
+      toast.success("Material agregado");
+      setNuevoMaterial({ codigo: "", nombre_comun: "", unidad: "KG", precio: "" });
+      await cargarMateriales();
+    } catch (e: any) {
+      toast.error("Error: " + e.message);
+    }
+  }
+
+  async function guardarEdicion() {
+    if (!editForm) return;
+    try {
+      const { error } = await actualizarMaterial({
+        id: editForm.id,
+        codigo: editForm.codigo.toUpperCase().trim(),
+        nombre_comun: editForm.nombre_comun.trim(),
+        unidad: editForm.unidad,
+        precio: Number(editForm.precio) || 0,
+      });
+      if (error) throw error;
+      toast.success("Actualizado");
+      setEditandoId(null);
+      setEditForm(null);
+      await cargarMateriales();
+    } catch (e: any) {
+      toast.error("Error: " + e.message);
+    }
+  }
+
+  async function eliminarMaterial(id: number) {
+    try {
+      const { error } = await eliminarMaterialPorId(id);
+      if (error) throw error;
+      toast.success("Eliminado");
+      await cargarMateriales();
+    } catch (e: any) {
+      toast.error("Error: " + e.message);
+    }
+  }
+
+  return {
+    materiales,
+    cargandoMateriales,
+    nuevoMaterial,
+    setNuevoMaterial,
+    editandoId,
+    setEditandoId,
+    editForm,
+    setEditForm,
+    agregarMaterial,
+    guardarEdicion,
+    eliminarMaterial,
+    cargarMateriales,
+  };
+}
+
+```
+
+### src\features\scrap\PaginaScrap.tsx
+```
+// src/features/scrap/PaginaScrap.tsx
+import { useState, useEffect } from "react";
+import { Trash2, FileText, Settings2, BarChart3, Mail } from "lucide-react";
+import { useAuthStore } from "@/store/authStore";
+
+import { useMateriales } from "./hooks/useMateriales";
+import { useFolio } from "./hooks/useFolio";
+import { useCatalogos } from "./hooks/useCatalogos";
+import { useImpresionRemision } from "./hooks/useImpresionRemision";
+
+import { crearDatosIniciales, crearLineaVacia } from "./constants";
+import type { DatosRemision, TicketLinea, CampoTransporte, VistaScrap } from "./types";
+
+import { VistaFormulario } from "./components/VistaFormulario";
+import { VistaCatalogo } from "./components/VistaCatalogo";
+import { VistaReportes } from "./components/VistaReportes";
+import { VistaConfiguracion } from "./components/VistaConfiguracion";
+import { ModalConfirmar } from "./components/ModalConfirmar";
+import { ModalAgregarOpcion } from "./components/ModalAgregarOpcion";
+
+export function PaginaScrap() {
+  const { usuario } = useAuthStore();
+  const [vista, setVista] = useState<VistaScrap>("formulario");
+
+  const { folio, recargarFolio } = useFolio();
+  const { 
+    materiales, nuevoMaterial, setNuevoMaterial, 
+    editandoId, setEditandoId, editForm, setEditForm,
+    agregarMaterial, guardarEdicion, eliminarMaterial 
+  } = useMateriales();
+  
+  const { cajas, placas, conductores, agregarOpcion } = useCatalogos();
+  const { imprimiendo, guardarEImprimir } = useImpresionRemision();
+
+  const [datos, setDatos] = useState<DatosRemision>(() => {
+    const inicial = crearDatosIniciales();
+    inicial.remision_no = folio;
+    return inicial;
+  });
+
+  const [lineas, setLineas] = useState<TicketLinea[]>([crearLineaVacia()]);
+
+  const [modalOpcionAbierto, setModalOpcionAbierto] = useState(false);
+  const [campoOpcionActivo, setCampoOpcionActivo] = useState<CampoTransporte | null>(null);
+  
+  const [modalConfirmarAbierto, setModalConfirmarAbierto] = useState(false);
+  const [idMaterialAEliminar, setIdMaterialAEliminar] = useState<number | null>(null);
+
+  useEffect(() => {
+    setDatos(prev => ({ ...prev, remision_no: folio }));
+  }, [folio]);
+
+  const pesoNetoTotal = lineas.reduce((sum, l) => sum + (Number(l.peso_neto) || 0), 0);
+  const pesoBrutoTotal = lineas.reduce((sum, l) => sum + (Number(l.peso_bruto) || 0), 0);
+
+  function handleChangeDatos(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) {
+    const { name, value } = e.target;
+    setDatos(prev => ({ ...prev, [name]: value }));
+  }
+
+  function handleLineaChange(index: number, field: keyof TicketLinea, value: string) {
+    const nuevas = [...lineas];
+    nuevas[index] = { ...nuevas[index], [field]: value };
+    if (field === "codigo") {
+      const mat = materiales.find(m => m.codigo === value);
+      if (mat) {
+        nuevas[index].descripcion = mat.nombre_comun;
+        nuevas[index].unidad = mat.unidad;
+      }
+    }
+    setLineas(nuevas);
+  }
+
+  function agregarLinea() { setLineas([...lineas, crearLineaVacia()]); }
+  function eliminarLinea(index: number) {
+    if (lineas.length === 1) return;
+    setLineas(lineas.filter((_, i) => i !== index));
+  }
+
+  function handleAbrirModalOpcion(campo: CampoTransporte) {
+    setCampoOpcionActivo(campo);
+    setModalOpcionAbierto(true);
+  }
+
+  function handleAgregarOpcionModal(valor: string) {
+    if (campoOpcionActivo) {
+      agregarOpcion(campoOpcionActivo, valor, (val) => {
+        setDatos(prev => ({ ...prev, [campoOpcionActivo]: val }));
+      });
+    }
+    setModalOpcionAbierto(false);
+    setCampoOpcionActivo(null);
+  }
+
+  function solicitarEliminarMaterial(id: number) {
+    setIdMaterialAEliminar(id);
+    setModalConfirmarAbierto(true);
+  }
+
+  function confirmarEliminarMaterial() {
+    if (idMaterialAEliminar !== null) {
+      eliminarMaterial(idMaterialAEliminar);
+    }
+    setModalConfirmarAbierto(false);
+    setIdMaterialAEliminar(null);
+  }
+
+  function handleGuardarEImprimir() {
+    guardarEImprimir(
+      datos, lineas, pesoNetoTotal, pesoBrutoTotal, usuario?.email,
+      () => {
+        setLineas([crearLineaVacia()]);
+        setDatos(prev => ({ ...prev, observaciones: "" }));
+        recargarFolio();
+      }
+    );
+  }
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1200px] mx-auto pb-24">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Trash2 className="w-8 h-8 text-slate-400" /> Módulo Scrap
+          </h1>
+        </div>
+        <div className="flex bg-slate-200 p-1 rounded-lg overflow-x-auto">
+          <button onClick={() => setVista("formulario")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "formulario" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <FileText className="w-4 h-4 inline mr-2"/> Remisión
+          </button>
+          <button onClick={() => setVista("catalogo")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "catalogo" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <Settings2 className="w-4 h-4 inline mr-2"/> Catálogo
+          </button>
+          <button onClick={() => setVista("reportes")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "reportes" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <BarChart3 className="w-4 h-4 inline mr-2"/> Reportes
+          </button>
+          <button onClick={() => setVista("configuracion")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "configuracion" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <Mail className="w-4 h-4 inline mr-2"/> Configuración
+          </button>
+        </div>
+      </div>
+
+      {/* Vistas */}
+      {vista === "formulario" && (
+        <VistaFormulario
+          datos={datos} lineas={lineas} materiales={materiales}
+          pesoNetoTotal={pesoNetoTotal} pesoBrutoTotal={pesoBrutoTotal}
+          imprimiendo={imprimiendo} cajas={cajas} placas={placas} conductores={conductores}
+          onChangeDatos={handleChangeDatos} onLineaChange={handleLineaChange}
+          onAgregarLinea={agregarLinea} onEliminarLinea={eliminarLinea}
+          onAbrirModal={handleAbrirModalOpcion} onGuardarEImprimir={handleGuardarEImprimir}
+        />
+      )}
+
+      {vista === "catalogo" && (
+        <VistaCatalogo
+          materiales={materiales} nuevoMaterial={nuevoMaterial} setNuevoMaterial={setNuevoMaterial}
+          editandoId={editandoId} setEditandoId={setEditandoId} editForm={editForm} setEditForm={setEditForm}
+          agregarMaterial={agregarMaterial} guardarEdicion={guardarEdicion} solicitarEliminarMaterial={solicitarEliminarMaterial}
+        />
+      )}
+
+      {vista === "reportes" && <VistaReportes />}
+
+      {vista === "configuracion" && <VistaConfiguracion />}
+
+      {/* Modales Globales */}
+      <ModalAgregarOpcion
+        abierto={modalOpcionAbierto} campo={campoOpcionActivo}
+        onAgregar={handleAgregarOpcionModal} onCancelar={() => setModalOpcionAbierto(false)}
+      />
+
+      <ModalConfirmar
+        abierto={modalConfirmarAbierto} titulo="Eliminar Material"
+        mensaje="¿Estás seguro de que deseas eliminar este material del catálogo? Esta acción no se puede deshacer."
+        onConfirmar={confirmarEliminarMaterial} onCancelar={() => setModalConfirmarAbierto(false)}
+      />
+    </div>
+  );
+}
+
+```
+
+### src\features\scrap\services\remisionTemplate.ts
+```
+// src/features/scrap/services/remisionTemplate.ts
+import type { DatosRemision, TicketLinea } from "../types";
+
+export interface ImprimirRemisionParams {
+  datos: DatosRemision;
+  lineas: TicketLinea[];
+  pesoNetoTotal: number;
+  pesoBrutoTotal: number;
+}
+
+export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): string {
+  const { datos, lineas, pesoNetoTotal, pesoBrutoTotal } = params;
+  let html = htmlBase;
+
+  html = html.replace(/05\/11\/2026/g, datos.fecha);
+  html = html.replace(/03051126/g, datos.remision_no);
+  html = html.replace(/2WP009A/gi, datos.placas_caja);
+  html = html.replace(/GABRIEL ENRIQUEZ/gi, datos.conductor);
+  html = html.replace(/1,680\.00/g, pesoNetoTotal.toFixed(2));
+  html = html.replace(/8,040\.00/g, pesoBrutoTotal.toFixed(2));
+
+  const scriptInyeccion = `
+    <style>
+      .scrap-ticket-item { border-bottom: 1px solid #ccc; padding: 4px 0; font-size: 10px; }
+      .scrap-ticket-row1 { display: flex; justify-content: space-between; white-space: nowrap; overflow: hidden; }
+      .scrap-ticket-row2 { font-style: italic; color: #555; font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    </style>
+    <script>
+      window.onload = function() {
+        var ticketsHtml = '';
+        var tickets = ${JSON.stringify(lineas)};
+        tickets.forEach(function(t) {
+          var tNo = t.ticket_no.substring(0, 10);
+          var cod = t.codigo.substring(0, 15);
+          ticketsHtml += '<div class="scrap-ticket-item">' +
+                         '<div class="scrap-ticket-row1">' +
+                         '<span><b>Ticket:</b> ' + tNo + '</span>' +
+                         '<span><b>Code:</b> ' + cod + '</span>' +
+                         '<span><b>Cant:</b> ' + t.cantidad + ' ' + t.unidad + '</span>' +
+                         '<span><b>P. Neto:</b> ' + t.peso_neto + '</span>' +
+                         '<span><b>P. Bruto:</b> ' + t.peso_bruto + '</span>' +
+                         '</div>' +
+                         '<div class="scrap-ticket-row2">' +
+                         '<b>Desc:</b> ' + t.descripcion +
+                         '</div>' +
+                         '</div>';
+        });
+        var el = document.querySelector('.box-body');
+        if(el) el.innerHTML = ticketsHtml;
+      };
+    <\/script>
+  `;
+  return html.replace("</body>", scriptInyeccion + "</body>");
+}
+
+export async function imprimirRemision(params: ImprimirRemisionParams): Promise<void> {
+  const response = await fetch("/remision_template.html");
+  if (!response.ok) throw new Error("No se pudo cargar remision_template.html");
+  const html = generarHTML(params, await response.text());
+
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed"; iframe.style.width = "0"; iframe.style.height = "0"; iframe.style.border = "none";
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow?.document;
+  if (!doc) { document.body.removeChild(iframe); throw new Error("No se pudo crear el iframe"); }
+  doc.open(); doc.write(html); doc.close();
+
+  await new Promise<void>((resolve) => {
+    setTimeout(() => {
+      iframe.contentWindow?.focus(); iframe.contentWindow?.print();
+      setTimeout(() => { if (document.body.contains(iframe)) document.body.removeChild(iframe); resolve(); }, 3000);
+    }, 800);
+  });
+}
+
+/**
+ * Sube el HTML a Cloudinary, lo convierte a PDF y devuelve la URL
+ */
+export async function generarPDFCloudinary(params: ImprimirRemisionParams): Promise<string> {
+  const response = await fetch("/remision_template.html");
+  if (!response.ok) throw new Error("No se pudo cargar remision_template.html");
+  const html = generarHTML(params, await response.text());
+
+  // Creamos el archivo HTML para subirlo
+  const blob = new Blob([html], { type: "text/html" });
+  const formData = new FormData();
+  formData.append("file", blob, `remision_${params.datos.remision_no}.html`);
+  formData.append("upload_preset", "montacargas_unsigned");
+  
+  const cloudName = "n6ucwaf4";
+  
+  // 1. Subimos el HTML a Cloudinary
+  const uploadRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/raw/upload`, {
+    method: "POST",
+    body: formData
+  });
+
+  if (!uploadRes.ok) throw new Error("Error al subir HTML a Cloudinary");
+  const uploadData = await uploadRes.json();
+  
+  // 2. Pedimos la transformación a PDF
+  // Cloudinary convierte el HTML a PDF si le agregamos la extensión .pdf a la URL
+  return uploadData.secure_url.replace(/\.[^/.]+$/, ".pdf");
+}
+
+```
+
+### src\features\scrap\services\scrapReportes.ts
+```
+// src/features/scrap/services/scrapReportes.ts
+import { supabase } from "@/lib/supabase";
+
+export interface ReporteSemana {
+  semana: string;
+  peso_neto: number;
+  ingresos: number;
+}
+
+export interface ReporteCodigo {
+  codigo: string;
+  ingresos: number;
+}
+
+export interface RemisionExcel {
+  remision_no: string;
+  fecha: string;
+  caja_no: string;
+  placas_caja: string;
+  conductor: string;
+  creado_por: string;
+}
+
+export interface TicketExcel {
+  remision_no: string;
+  ticket_no: string;
+  codigo: string;
+  descripcion: string;
+  cantidad: number;
+  peso_neto: number;
+  precio_unitario: number;
+  total_ingreso: number;
+}
+
+export async function obtenerDatosReporte() {
+  const fechaLimite = new Date();
+  fechaLimite.setDate(fechaLimite.getDate() - 30);
+
+  // 1. Traer Materiales para tener los precios
+  const { data: materiales } = await supabase.from("scrap_materiales").select("codigo, precio");
+  const preciosMap: Record<string, number> = {};
+  materiales?.forEach((m) => {
+    preciosMap[m.codigo] = Number(m.precio) || 0;
+  });
+
+  // 2. Traer Tickets con Remisiones
+  const { data, error } = await supabase
+    .from("scrap_tickets")
+    .select(`
+      ticket_no,
+      codigo,
+      descripcion,
+      cantidad,
+      peso_neto,
+      peso_bruto,
+      scrap_remisiones!inner ( 
+        remision_no,
+        creado_en,
+        caja_no,
+        placas_caja,
+        conductor,
+        creado_por
+      )
+    `)
+    .gte("scrap_remisiones.creado_en", fechaLimite.toISOString())
+    .order("creado_en", { referencedTable: "scrap_remisiones", ascending: false });
+
+  if (error) throw error;
+
+  const remisionesMap: Record<string, RemisionExcel> = {};
+  const ticketsExcel: TicketExcel[] = [];
+
+  const semanasMap: Record<string, ReporteSemana> = {};
+  const codigosMap: Record<string, ReporteCodigo> = {};
+
+  data.forEach((row: any) => {
+    const remision = row.scrap_remisiones;
+    const fecha = new Date(remision.creado_en);
+    
+    // Calculo de dinero
+    const precio = preciosMap[row.codigo] || 0;
+    const pesoNeto = Number(row.peso_neto) || 0;
+    const totalIngreso = pesoNeto * precio;
+
+    // -- Llenar Remisiones --
+    if (!remisionesMap[remision.remision_no]) {
+      remisionesMap[remision.remision_no] = {
+        remision_no: remision.remision_no,
+        fecha: fecha.toLocaleDateString("es-MX") + " " + fecha.toLocaleTimeString("es-MX"),
+        caja_no: remision.caja_no || "",
+        placas_caja: remision.placas_caja || "",
+        conductor: remision.conductor || "",
+        creado_por: remision.creado_por || "",
+      };
+    }
+
+    // -- Llenar Tickets Excel --
+    ticketsExcel.push({
+      remision_no: remision.remision_no,
+      ticket_no: row.ticket_no,
+      codigo: row.codigo,
+      descripcion: row.descripcion,
+      cantidad: Number(row.cantidad) || 0,
+      peso_neto: pesoNeto,
+      precio_unitario: precio,
+      total_ingreso: totalIngreso,
+    });
+
+    // -- Agrupar Semanas --
+    const dia = String(fecha.getDate()).padStart(2, "0");
+    const mes = fecha.toLocaleString("es-MX", { month: "short" });
+    const keySemana = `${dia} ${mes}`;
+
+    if (!semanasMap[keySemana]) {
+      semanasMap[keySemana] = { semana: keySemana, peso_neto: 0, ingresos: 0 };
+    }
+    semanasMap[keySemana].peso_neto += pesoNeto;
+    semanasMap[keySemana].ingresos += totalIngreso;
+
+    // -- Agrupar Codigos (ahora por Ingreso) --
+    const cod = row.codigo || "SIN CÓDIGO";
+    if (!codigosMap[cod]) {
+      codigosMap[cod] = { codigo: cod, ingresos: 0 };
+    }
+    codigosMap[cod].ingresos += totalIngreso;
+  });
+
+  return {
+    semanas: Object.values(semanasMap).reverse(),
+    codigos: Object.values(codigosMap).sort((a, b) => b.ingresos - a.ingresos).slice(0, 5),
+    excelData: {
+      remisiones: Object.values(remisionesMap),
+      tickets: ticketsExcel,
+    }
+  };
+}
+
+```
+
+### src\features\scrap\services\scrapService.ts
+```
+// src/features/scrap/services/scrapService.ts
+import { supabase } from "@/lib/supabase";
+import type { Material, TicketLinea, ScrapCorreo } from "../types";
+
+export async function listarMateriales(): Promise<Material[]> {
+  const { data } = await supabase.from("scrap_materiales").select("*").order("nombre_comun");
+  return (data as Material[]) || [];
+}
+
+export async function crearMaterial(payload: any) {
+  return supabase.from("scrap_materiales").insert(payload);
+}
+
+export async function actualizarMaterial(payload: any) {
+  const { id, ...rest } = payload;
+  return supabase.from("scrap_materiales").update(rest).eq("id", id);
+}
+
+export async function eliminarMaterialPorId(id: number) {
+  return supabase.from("scrap_materiales").delete().eq("id", id);
+}
+
+export async function calcularFolioDelDia(fechaBase: Date): Promise<string> {
+  const dia = String(fechaBase.getDate()).padStart(2, "0");
+  const mes = String(fechaBase.getMonth() + 1).padStart(2, "0");
+  const anio = String(fechaBase.getFullYear()).slice(-2);
+  const fechaStr = `${dia}${mes}${anio}`;
+
+  const inicioDia = new Date(fechaBase.getFullYear(), fechaBase.getMonth(), fechaBase.getDate()).toISOString();
+  const { count } = await supabase.from("scrap_remisiones").select("*", { count: "exact", head: true }).gte("creado_en", inicioDia);
+  const consecutivo = String((count || 0) + 1).padStart(2, "0");
+  return `${consecutivo}${fechaStr}`;
+}
+
+export interface GuardarRemisionPayload {
+  remisionNo: string;
+  lineas: TicketLinea[];
+  pesoNetoTotal: number;
+  pesoBrutoTotal: number;
+  cajaNo: string;
+  placasCaja: string;
+  conductor: string;
+  observaciones: string;
+  creadoPor?: string;
+}
+
+export async function guardarRemisionYtickets(payload: GuardarRemisionPayload) {
+  const { remisionNo, lineas, pesoNetoTotal, pesoBrutoTotal, cajaNo, placasCaja, conductor, observaciones, creadoPor } = payload;
+
+  const { data: remision, error: dbError } = await supabase.from("scrap_remisiones").insert({
+      remision_no: remisionNo,
+      fecha: new Date().toISOString(),
+      codigo: lineas[0].codigo,
+      descripcion: lineas[0].descripcion,
+      cantidad: lineas.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0),
+      unidad: lineas[0].unidad,
+      peso_neto: pesoNetoTotal,
+      peso_bruto: pesoBrutoTotal,
+      peso_neto_total: pesoNetoTotal,
+      peso_bruto_total: pesoBrutoTotal,
+      caja_no: cajaNo,
+      placas_caja: placasCaja,
+      conductor: conductor,
+      observaciones: observaciones,
+      creado_por: creadoPor,
+    }).select().single();
+
+  if (dbError) throw dbError;
+
+  const ticketsInsert = lineas.map((l) => ({
+    remision_id: remision.id,
+    ticket_no: l.ticket_no,
+    codigo: l.codigo,
+    descripcion: l.descripcion,
+    cantidad: Number(l.cantidad) || 0,
+    unidad: l.unidad,
+    peso_neto: Number(l.peso_neto) || 0,
+    peso_bruto: Number(l.peso_bruto) || 0,
+  }));
+
+  const { error: ticketError } = await supabase.from("scrap_tickets").insert(ticketsInsert);
+  if (ticketError) throw ticketError;
+  return remision;
+}
+
+// --- NUEVAS FUNCIONES PARA CORREOS ---
+export async function listarCorreos(): Promise<ScrapCorreo[]> {
+  const { data } = await supabase.from("scrap_correos").select("*").order("correo");
+  return (data as ScrapCorreo[]) || [];
+}
+
+export async function agregarCorreo(correo: string) {
+  return supabase.from("scrap_correos").insert({ correo: correo.trim().toLowerCase() });
+}
+
+export async function eliminarCorreo(id: number) {
+  return supabase.from("scrap_correos").delete().eq("id", id);
+}
+
+```
+
+### src\features\scrap\types.ts
+```
+// src/features/scrap/types.ts
+export interface Material {
+  id: number;
+  codigo: string;
+  nombre_comun: string;
+  unidad: string;
+  precio: number;
+}
+
+export interface TicketLinea {
+  id_temp: string;
+  codigo: string;
+  descripcion: string;
+  cantidad: string;
+  unidad: string;
+  peso_neto: string;
+  peso_bruto: string;
+  ticket_no: string;
+}
+
+export interface DatosRemision {
+  fecha: string;
+  formato: string;
+  remision_no: string;
+  embarcador_nombre: string;
+  embarcador_direccion: string;
+  embarcador_clave: string;
+  consignatario_nombre: string;
+  consignatario_direccion: string;
+  linea_transporte: string;
+  caja_no: string;
+  sello_no: string;
+  placas_caja: string;
+  conductor: string;
+  visto_bueno_seguridad: string;
+  visto_bueno_carga: string;
+  observaciones: string;
+  sello_destinatario: string;
+}
+
+export interface NuevoMaterialForm {
+  codigo: string;
+  nombre_comun: string;
+  unidad: string;
+  precio: string;
+}
+
+// NUEVOS TIPOS
+export interface ScrapCorreo {
+  id: number;
+  correo: string;
+}
+
+export type VistaScrap = "formulario" | "catalogo" | "reportes" | "configuracion";
+
+export type CampoTransporte = "caja_no" | "placas_caja" | "conductor";
+
+```
+
