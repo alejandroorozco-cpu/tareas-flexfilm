@@ -24,7 +24,7 @@ export function PaginaScrap() {
   const [vista, setVista] = useState<VistaScrap>("formulario");
 
   // -- Hooks de Lógica y DB --
-  const folio = useFolio();
+  const { folio, recargarFolio } = useFolio();
   const { 
     materiales, 
     nuevoMaterial, setNuevoMaterial, 
@@ -39,7 +39,7 @@ export function PaginaScrap() {
   // -- Estados Locales del Formulario --
   const [datos, setDatos] = useState<DatosRemision>(() => {
     const inicial = crearDatosIniciales();
-    inicial.remision_no = folio; // Se actualiza en el useEffect de abajo
+    inicial.remision_no = folio;
     return inicial;
   });
 
@@ -119,9 +119,24 @@ export function PaginaScrap() {
     setIdMaterialAEliminar(null);
   }
 
-  // Handler principal
+  // Handler principal con Lógica de Limpieza
   function handleGuardarEImprimir() {
-    guardarEImprimir(datos, lineas, pesoNetoTotal, pesoBrutoTotal, usuario?.email);
+    guardarEImprimir(
+      datos, 
+      lineas, 
+      pesoNetoTotal, 
+      pesoBrutoTotal, 
+      usuario?.email,
+      () => {
+        // Callback de éxito:
+        // 1. Limpiamos los tickets a una línea vacía
+        setLineas([crearLineaVacia()]);
+        // 2. Limpiamos las observaciones (opcional, por si no quieres arrastrarlas)
+        setDatos(prev => ({ ...prev, observaciones: "" }));
+        // 3. Forzamos recálculo del folio (leerá el nuevo count de la DB)
+        recargarFolio();
+      }
+    );
   }
 
   return (
