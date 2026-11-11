@@ -1,4 +1,4 @@
-﻿import { NavLink } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import {
   CalendarDays,
   LayoutDashboard,
@@ -21,6 +21,7 @@ import {
   Shirt as IconoUnif,
   ArrowLeftRight as IconoTurno,
   Trash2,
+  Box as IconoEmpaque,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -44,6 +45,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
     { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
+    { to: "/supervisor/empaque", label: "Material de Empaque", icon: IconoEmpaque },
     { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
     { section: 'GESTIÓN' },
@@ -75,6 +77,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/consulta", label: "Consultar Historial", icon: History },
     { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
+    { to: "/supervisor/empaque", label: "Material de Empaque", icon: IconoEmpaque },
     { section: 'GESTIÓN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
     { section: 'GESTIÓN' },

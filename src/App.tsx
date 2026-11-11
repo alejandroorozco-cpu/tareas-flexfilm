@@ -1,4 +1,4 @@
-﻿import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { useAuthListener } from "@/features/auth/useAuthListener";
 import { useInicializarCatalogos } from "@/hooks/useInicializarCatalogos";
@@ -42,6 +42,7 @@ import { PaginaCotizaciones } from "@/features/compras/PaginaCotizaciones";
 import { PaginaRespuestasRfq } from "@/features/compras/PaginaRespuestasRfq";
 import { PaginaHistorialTiempoExtra } from "@/features/tiempoExtra/PaginaHistorialTiempoExtra";
 import { PaginaVerificacion } from "@/features/verificacion_stock/PaginaVerificacion";
+import { PaginaEmpaque } from "@/features/empaque/PaginaEmpaque";
 
 export default function App() {
   useAuthListener();
@@ -118,6 +119,7 @@ export default function App() {
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/stock" element={<PaginaStock />} />
+            <Route path="/supervisor/empaque" element={<PaginaEmpaque />} />
           </Route>
         </Route>
         {/* Grupo: Usuarios (SOLO Admin y Auditor) */}
@@ -158,4 +160,3 @@ export default function App() {
     </BrowserRouter>
   );
 }
-
