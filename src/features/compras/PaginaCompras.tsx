@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/authStore";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
@@ -36,10 +36,6 @@ export function PaginaCompras() {
   const [pagina, setPagina] = useState(1);
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstatus, setFiltroEstatus] = useState("todos");
-  
-  
-  
-  
   const [cargando, setCargando] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState<FiltroFecha>("todas");
   const [fechaDesde, setFechaDesde] = useState("");
@@ -165,7 +161,8 @@ export function PaginaCompras() {
           }
 
           const rfqsPorItem: Record<number, string[]> = {};
-        const asignadosPorItem: Record<number, boolean> = {};
+          const asignadosPorItem: Record<number, boolean> = {};
+          
           rfqsData.forEach(r => {
             if (!rfqsPorItem[r.pr_item_id]) rfqsPorItem[r.pr_item_id] = [];
             const nombre = (r.proveedor_id ? provMap[r.proveedor_id] : null) ||
@@ -243,6 +240,11 @@ export function PaginaCompras() {
 
   // --- LÓGICA DE FILTRADO Y ORDENAMIENTO ---
   let itemsFiltrados = items.filter(item => {
+    
+    // 🔥 NUEVO: FILTRO POR PESTAÑA (Pendientes / Asignados / Todos)
+    if (tabActiva === "pendientes" && (item as any).tieneAsignacion) return false;
+    if (tabActiva === "asignados" && !(item as any).tieneAsignacion) return false;
+
     if (busqueda.trim()) {
       const q = busqueda.toLowerCase().trim();
       const coincide =
@@ -402,8 +404,7 @@ export function PaginaCompras() {
             </div>
           </div>
         </div>
-
-              </div>
+      </div>
 
       {/* Lista */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
@@ -561,7 +562,3 @@ function formatFecha(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
-
-
-
-
