@@ -1,0 +1,108 @@
+import { supabase } from "@/lib/supabase";
+
+export interface TareaInventario {
+  id: number;
+  usuario_id: string;
+  usuario_email: string;
+  item_code: string;
+  item_descripcion: string;
+  locator_sugerido: string;
+  cantidad_erp: number;
+  estado: "PENDIENTE" | "COMPLETADO";
+  creado_por: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ItemInventarioUsuario {
+  id: number;
+  usuario_id: string;
+  usuario_email: string;
+  item_code: string;
+  item_descripcion: string;
+  locator: string;
+  cantidad_fisica: number;
+  fecha_caducidad: string | null;
+  estado: string | null;
+  comentarios: string | null;
+  tarea_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const inventarioService = {
+  async asignarTarea(data: Omit<TareaInventario, "id" | "created_at" | "updated_at">): Promise<void> {
+    const { error } = await supabase.from("tareas_inventario").insert([data]);
+    if (error) throw error;
+  },
+
+  async getTodasLasTareas(): Promise<TareaInventario[]> {
+    const { data, error } = await supabase
+      .from("tareas_inventario")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data as TareaInventario[];
+  },
+
+  async getMisTareas(usuario_id: string): Promise<TareaInventario[]> {
+    const { data, error } = await supabase
+      .from("tareas_inventario")
+      .select("*")
+      .eq("usuario_id", usuario_id)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data as TareaInventario[];
+  },
+
+  async guardarConteo(data: {
+    tarea_id: number;
+    usuario_id: string;
+    usuario_email: string;
+    item_code: string;
+    item_descripcion: string;
+    locator: string;
+    cantidad_fisica: number;
+    fecha_caducidad?: string | null;
+    estado?: string | null;
+    comentarios?: string | null;
+  }): Promise<void> {
+    const { error: errorInv } = await supabase
+      .from("inventario_usuario")
+      .upsert(
+        {
+          tarea_id: data.tarea_id,
+          usuario_id: data.usuario_id,
+          usuario_email: data.usuario_email,
+          item_code: data.item_code,
+          item_descripcion: data.item_descripcion,
+          locator: data.locator,
+          cantidad_fisica: data.cantidad_fisica,
+          fecha_caducidad: data.fecha_caducidad || null,
+          estado: data.estado || null,
+          comentarios: data.comentarios || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "usuario_id,item_code" }
+      );
+
+    if (errorInv) throw errorInv;
+
+    const { error: errorTarea } = await supabase
+      .from("tareas_inventario")
+      .update({ estado: "COMPLETADO", updated_at: new Date().toISOString() })
+      .eq("id", data.tarea_id);
+
+    if (errorTarea) throw errorTarea;
+  },
+
+  async getMiInventario(usuario_id: string): Promise<ItemInventarioUsuario[]> {
+    const { data, error } = await supabase
+      .from("inventario_usuario")
+      .select("*")
+      .eq("usuario_id", usuario_id)
+      .order("updated_at", { ascending: false });
+    if (error) throw error;
+    return data as ItemInventarioUsuario[];
+  },
+};

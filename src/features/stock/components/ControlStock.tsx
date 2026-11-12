@@ -6,10 +6,14 @@ import {
   updateInvEstadoCacheLocal, updateInvComentarioCacheLocal, preloadInventario, hasInvCache,
 } from "../utils/cacheStock";
 import type { ItemInventario, TipoLog, CambioPendiente } from "../utils/typesStock";
+import { useAuthStore } from "@/store/authStore";
+import { MiInventario } from "./MiInventario";
+import { AdminAsignar } from "./AdminAsignar";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
 export function ControlStock() {
+  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin">("global");
   const [searchTerm, setSearchTerm] = useState("");
   const [invData, setInvData] = useState<ItemInventario[]>([]);
   const [pendingUpdates, setPendingUpdates] = useState<Record<number, CambioPendiente>>({});
@@ -46,13 +50,16 @@ export function ControlStock() {
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" | "info" } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
+  const { usuario } = useAuthStore(); // @ts-ignore
+  const userRole = (usuario as any)?.rol || "usuario";
+  const currentUserEmail = usuario?.email || "usuario@flexfilm.com";
+  const currentUserId = usuario?.uid || "uid-desconocido";
+
   const showToast = (msg: string, type: "success" | "error" | "info" = "success") => {
     setToast({ msg, type });
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3800);
   };
-
-  const currentUserEmail = "usuario@flexfilm.com"; // TODO: useAuthStore
 
   const refrescarCache = async () => {
     await preloadInventario(true);
@@ -72,7 +79,6 @@ export function ControlStock() {
     return () => { alive = false; stopScanner(); };
   }, []);
 
-  // ───── BÚSQUEDA: cache-first + revalidación en segundo plano (igual que ERP) ─────
   const buscar = async (termOverride?: string) => {
     const term = (termOverride ?? searchTerm).trim();
     if (!term) { setInvData([]); return; }
@@ -114,7 +120,6 @@ export function ControlStock() {
       if (res.success && res.results) {
         setInvData(res.results);
         if (!background) showToast(res.results.length + " resultado(s)");
-        // Si no había caché, la sembramos en segundo plano para que la próxima búsqueda sea instantánea
         if (!hasInvCache()) void refrescarCache();
       } else if (!background) showToast(res.message || "Sin resultados", "error");
     } catch (e) {
@@ -136,17 +141,38 @@ export function ControlStock() {
     finally { setLoading(false); }
   };
 
-  // ───── SYNC: SOLO cruza Drive → maestro. Independiente del buscador ─────
   const syncStock = async () => {
     if (!confirm("¿Sincronizar Stock? (cruza los archivos de Drive contra el maestro)")) return;
     setSyncing(true);
     try {
-      const res = await api<{ success: boolean; message?: string }>("ejecutarSincronizacion", {});
+      const URL_STOCK = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
+      
+      const response = await fetch(URL_STOCK, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        // 🔥 Mandamos la acción "sincronizarTodo"
+        body: JSON.stringify({ action: "sincronizarTodo" }),
+      });
+
+      const text = await response.text();
+      let res;
+      try {
+        res = JSON.parse(text);
+      } catch (err) {
+        throw new Error("El servidor no devolvió JSON. Respuesta: " + text.substring(0, 100));
+      }
+      
+      if (!response.ok) throw new Error("HTTP Error " + response.status);
+
       await refrescarCache();
       if (invData.length && searchTerm.trim()) await buscar(searchTerm);
-      showToast(res.message || (res.success ? "Sync OK" : "Error"), res.success ? "success" : "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-    finally { setSyncing(false); }
+      
+      showToast(res.message || (res.success ? "Sync OK" : "Error en script"), res.success ? "success" : "error");
+    } catch (e) { 
+      showToast((e as Error).message, "error"); 
+    } finally { 
+      setSyncing(false); 
+    }
   };
 
   const sortInv = (col: number) => {
@@ -403,137 +429,167 @@ export function ControlStock() {
 
   return (
     <div className="max-w-7xl mx-auto p-4 pb-24 space-y-3">
-      <div className="flex items-center gap-3">
-        <h1 className="text-xl font-bold text-slate-800">Control de Stock</h1>
-        {cacheStatus !== "off" && (
-          <span className={"text-[10px] font-bold px-2 py-0.5 rounded-full " +
-            (cacheStatus === "ok" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
-            Inv: {cacheStatus === "ok" ? "✓ Cache" : "⟳ …"}
-          </span>
-        )}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-bold text-slate-800">Control de Stock</h1>
+          {cacheStatus !== "off" && (
+            <span className={"text-[10px] font-bold px-2 py-0.5 rounded-full " +
+              (cacheStatus === "ok" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
+              Inv: {cacheStatus === "ok" ? "✓ Cache" : "⟳ …"}
+            </span>
+          )}
+        </div>
+        
+        {/* 🔥 Pestañas */}
+        <div className="flex bg-slate-200 p-1 rounded-lg">
+          <button onClick={() => setActiveTab("global")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "global" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+            🌍 Stock Global
+          </button>
+          <button onClick={() => setActiveTab("mio")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "mio" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+            📦 Mi Inventario
+          </button>
+          {(userRole === "admin" || userRole === "auditor") && (
+            <button onClick={() => setActiveTab("admin")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "admin" ? "bg-white text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+              ⚙️ Asignar Tareas
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-        <div className="flex gap-2 col-span-2">
-          <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") buscar(); }}
-            placeholder="Código, ubicación…" className={INP + " uppercase"} />
-          <button onClick={() => buscar()} disabled={loading}
-            className="px-4 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50">🔍</button>
-        </div>
-        <button onClick={() => startScanner("search")} className="px-3 py-2 bg-slate-800 text-white rounded-lg font-bold text-sm">📷 Escanear</button>
-        <button onClick={loadReorder} disabled={loading} className="px-3 py-2 bg-amber-500 text-white rounded-lg font-bold text-sm disabled:opacity-50">⚠️ Reorden</button>
-        <button onClick={() => setFindingOpen(true)} className="px-3 py-2 bg-cyan-500 text-white rounded-lg font-bold text-sm">➕ Hallazgo</button>
-        <button onClick={syncStock} disabled={syncing} title="Cruza archivos de Drive contra el maestro"
-          className="px-3 py-2 bg-slate-900 text-white rounded-lg font-bold text-sm disabled:opacity-50">
-          {syncing ? "…" : "🔄 Sync"}
-        </button>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => fetchInvLogs("history")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">📜 Historial</button>
-        <button onClick={() => fetchInvLogs("transfers")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔀 Transferencias</button>
-        <button onClick={() => fetchInvLogs("findings")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔍 Hallazgos</button>
-        <button onClick={() => fetchInvLogs("manual")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">✍️ Hallazgos Manuales</button>
-      </div>
-
-      {reorderMode && (
-        <div className="bg-amber-100 border-2 border-amber-400 rounded-lg p-3 flex justify-between items-center">
-          <span className="font-bold text-amber-900">⚠️ VISTA: PUNTO DE REORDEN</span>
-          <button onClick={() => setReorderMode(false)} className="text-amber-700 font-bold">✕</button>
-        </div>
-      )}
-
-      {invData.length === 0 ? (
-        <div className="bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center text-slate-400 text-sm">
-          {loading ? "Cargando…" : "🔍 Usa el buscador o escanea un código"}
-        </div>
-      ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="min-w-[1180px] w-full text-xs">
-              <thead className="bg-slate-800 text-white">
-                <tr>
-                  <th onClick={() => sortInv(0)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Ubicación ⇅</th>
-                  <th onClick={() => sortInv(1)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Org ⇅</th>
-                  <th onClick={() => sortInv(2)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Código ⇅</th>
-                  <th onClick={() => sortInv(3)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Descripción ⇅</th>
-                  <th onClick={() => sortInv(4)} className="p-2 text-left cursor-pointer hover:bg-slate-700">ERP ⇅</th>
-                  <th className="p-2 text-left min-w-[90px]">Físico</th>
-                  <th className="p-2 text-left">Dif</th>
-                  <th className="p-2 text-left">Acción</th>
-                  <th className="p-2 text-left min-w-[150px]">Caducidad</th>
-                  <th className="p-2 text-left min-w-[135px]">Estado</th>
-                  <th className="p-2 text-left min-w-[170px]">Comentarios</th>
-                  <th className="p-2 text-left">Fotos</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invData.map(item => {
-                  const pending = pendingUpdates[item.rowIndex]?.quantity ?? (item.cantidadFisica ?? '');
-                  const valNum = Number(pending || 0);
-                  const diff = valNum - item.cantidadERP;
-                  return (
-                    <tr key={item.rowIndex} className="border-b border-slate-100 hover:bg-blue-50">
-                      <td className="p-2"><span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">{item.locator}</span></td>
-                      <td className="p-2 text-slate-500 text-[10px]">{item.orgCode}</td>
-                      <td className="p-2 font-bold text-blue-600">{item.code}</td>
-                      <td className="p-2 text-[11px]">{item.descripcion}</td>
-                      <td className="p-2">{item.cantidadERP}</td>
-                      <td className="p-2">
-                        <input type="number" defaultValue={String(pending ?? '')}
-                          onBlur={e => regInvChange(item.rowIndex, e.target.value)}
-                          className="w-20 border border-blue-400 rounded px-2 py-1 text-sm" />
-                      </td>
-                      <td className="p-2">
-                        {diff === 0 ? <span className="text-slate-400 text-xs">0</span>
-                          : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
-                          : <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>}
-                      </td>
-                      <td className="p-2">
-                        <button onClick={() => openTransfer(item)} title="Transferir"
-                          className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50">🔀</button>
-                      </td>
-                      <td className="p-2">
-                        <input type="date" defaultValue={item.fechaCaducidad || ''}
-                          onBlur={e => regInvExpiry(item.rowIndex, e.target.value)}
-                          className="w-36 border border-slate-300 rounded px-1 py-1 text-xs" />
-                      </td>
-                      <td className="p-2">
-                        <select defaultValue={item.estado || ''}
-                          onChange={e => regInvEstado(item.rowIndex, e.target.value)}
-                          className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white">
-                          <option value="">—</option>
-                          <option value="Excelente">Excelente</option>
-                          <option value="Bueno">Bueno</option>
-                          <option value="Malo">Malo</option>
-                        </select>
-                      </td>
-                      <td className="p-2">
-                        <input type="text" defaultValue={item.comentariosInv || ''}
-                          onBlur={e => regInvComentario(item.rowIndex, e.target.value)}
-                          placeholder="Comentarios…" className="w-40 border border-slate-300 rounded px-2 py-1 text-xs" />
-                      </td>
-                      <td className="p-2">
-                        <button onClick={() => openPhotos(item.rowIndex)} title="Agregar fotos"
-                          className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50">📷</button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {activeTab === "global" && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+            <div className="flex gap-2 col-span-2">
+              <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") buscar(); }}
+                placeholder="Código, ubicación…" className={INP + " uppercase"} />
+              <button onClick={() => buscar()} disabled={loading}
+                className="px-4 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50">🔍</button>
+            </div>
+            <button onClick={() => startScanner("search")} className="px-3 py-2 bg-slate-800 text-white rounded-lg font-bold text-sm">📷 Escanear</button>
+            <button onClick={loadReorder} disabled={loading} className="px-3 py-2 bg-amber-500 text-white rounded-lg font-bold text-sm disabled:opacity-50">⚠️ Reorden</button>
+            <button onClick={() => setFindingOpen(true)} className="px-3 py-2 bg-cyan-500 text-white rounded-lg font-bold text-sm">➕ Hallazgo</button>
+            <button onClick={syncStock} disabled={syncing} title="Cruza archivos de Drive contra el maestro"
+              className="px-3 py-2 bg-slate-900 text-white rounded-lg font-bold text-sm disabled:opacity-50">
+              {syncing ? "…" : "🔄 Sync"}
+            </button>
           </div>
-        </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => fetchInvLogs("history")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">📜 Historial</button>
+            <button onClick={() => fetchInvLogs("transfers")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔀 Transferencias</button>
+            <button onClick={() => fetchInvLogs("findings")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔍 Hallazgos</button>
+            <button onClick={() => fetchInvLogs("manual")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">✍️ Hallazgos Manuales</button>
+          </div>
+
+          {reorderMode && (
+            <div className="bg-amber-100 border-2 border-amber-400 rounded-lg p-3 flex justify-between items-center">
+              <span className="font-bold text-amber-900">⚠️ VISTA: PUNTO DE REORDEN</span>
+              <button onClick={() => setReorderMode(false)} className="text-amber-700 font-bold">✕</button>
+            </div>
+          )}
+
+          {invData.length === 0 ? (
+            <div className="bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center text-slate-400 text-sm">
+              {loading ? "Cargando…" : "🔍 Usa el buscador o escanea un código"}
+            </div>
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="min-w-[1180px] w-full text-xs">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th onClick={() => sortInv(0)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Ubicación ⇅</th>
+                      <th onClick={() => sortInv(1)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Org ⇅</th>
+                      <th onClick={() => sortInv(2)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Código ⇅</th>
+                      <th onClick={() => sortInv(3)} className="p-2 text-left cursor-pointer hover:bg-slate-700">Descripción ⇅</th>
+                      <th onClick={() => sortInv(4)} className="p-2 text-left cursor-pointer hover:bg-slate-700">ERP ⇅</th>
+                      <th className="p-2 text-left min-w-[90px]">Físico</th>
+                      <th className="p-2 text-left">Dif</th>
+                      <th className="p-2 text-left">Acción</th>
+                      <th className="p-2 text-left min-w-[150px]">Caducidad</th>
+                      <th className="p-2 text-left min-w-[135px]">Estado</th>
+                      <th className="p-2 text-left min-w-[170px]">Comentarios</th>
+                      <th className="p-2 text-left">Fotos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invData.map(item => {
+                      const pending = pendingUpdates[item.rowIndex]?.quantity ?? (item.cantidadFisica ?? '');
+                      const valNum = Number(pending || 0);
+                      const diff = valNum - item.cantidadERP;
+                      return (
+                        <tr key={item.rowIndex} className="border-b border-slate-100 hover:bg-blue-50">
+                          <td className="p-2"><span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">{item.locator}</span></td>
+                          <td className="p-2 text-slate-500 text-[10px]">{item.orgCode}</td>
+                          <td className="p-2 font-bold text-blue-600">{item.code}</td>
+                          <td className="p-2 text-[11px]">{item.descripcion}</td>
+                          <td className="p-2">{item.cantidadERP}</td>
+                          <td className="p-2">
+                            <input type="number" defaultValue={String(pending ?? '')}
+                              onBlur={e => regInvChange(item.rowIndex, e.target.value)}
+                              className="w-20 border border-blue-400 rounded px-2 py-1 text-sm" />
+                          </td>
+                          <td className="p-2">
+                            {diff === 0 ? <span className="text-slate-400 text-xs">0</span>
+                              : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
+                              : <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>}
+                          </td>
+                          <td className="p-2">
+                            <button onClick={() => openTransfer(item)} title="Transferir"
+                              className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50">🔀</button>
+                          </td>
+                          <td className="p-2">
+                            <input type="date" defaultValue={item.fechaCaducidad || ''}
+                              onBlur={e => regInvExpiry(item.rowIndex, e.target.value)}
+                              className="w-36 border border-slate-300 rounded px-1 py-1 text-xs" />
+                          </td>
+                          <td className="p-2">
+                            <select defaultValue={item.estado || ''}
+                              onChange={e => regInvEstado(item.rowIndex, e.target.value)}
+                              className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white">
+                              <option value="">—</option>
+                              <option value="Excelente">Excelente</option>
+                              <option value="Bueno">Bueno</option>
+                              <option value="Malo">Malo</option>
+                            </select>
+                          </td>
+                          <td className="p-2">
+                            <input type="text" defaultValue={item.comentariosInv || ''}
+                              onBlur={e => regInvComentario(item.rowIndex, e.target.value)}
+                              placeholder="Comentarios…" className="w-40 border border-slate-300 rounded px-2 py-1 text-xs" />
+                          </td>
+                          <td className="p-2">
+                            <button onClick={() => openPhotos(item.rowIndex)} title="Agregar fotos"
+                              className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50">📷</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {pendingCount > 0 && (
+            <button onClick={() => setChangesOpen(true)}
+              className="fixed bottom-6 right-6 bg-green-600 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:bg-green-700 z-40 flex items-center gap-2">
+              🛒 Revisar <span className="bg-red-500 rounded-full px-2 py-0.5 text-xs">{pendingCount}</span>
+            </button>
+          )}
+        </>
       )}
 
-      {pendingCount > 0 && (
-        <button onClick={() => setChangesOpen(true)}
-          className="fixed bottom-6 right-6 bg-green-600 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:bg-green-700 z-40 flex items-center gap-2">
-          🛒 Revisar <span className="bg-red-500 rounded-full px-2 py-0.5 text-xs">{pendingCount}</span>
-        </button>
+            {activeTab === "admin" && (userRole === "admin" || userRole === "auditor") && (
+        <AdminAsignar adminId={currentUserId} />
       )}
 
+      {activeTab === "mio" && (
+        <MiInventario usuarioId={currentUserId} usuarioEmail={currentUserEmail} />
+      )}
+
+      {/* MODALES (Se mantienen igual, independientes de la pestaña) */}
       {changesOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex justify-end">
           <div className="bg-white w-full max-w-md h-full overflow-y-auto p-5">
@@ -700,6 +756,7 @@ export function ControlStock() {
           </div>
         </div>
       )}
+
       {toast && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] w-[90%] max-w-[360px] pointer-events-none">
           <div className={"rounded-xl px-4 py-3 font-semibold text-sm flex items-center gap-2 shadow-lg " +
