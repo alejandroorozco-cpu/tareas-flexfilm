@@ -17,6 +17,7 @@ import {
   ArrowUpDown,
   CheckCircle2,
   AlertCircle,
+  Filter,
 } from "lucide-react";
 import type { PRItem } from "@/types/compras";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,9 @@ export function PaginaCompras() {
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
   const [filtroOrgCode, setFiltroOrgCode] = useState("todos");
+
+  // 🔥 NUEVO: Filtro para mostrar solo los que tienen stock físico
+  const [soloConStock, setSoloConStock] = useState(false);
 
   // --- ESTADOS PARA ORDENAMIENTO ---
   const [sortKey, setSortKey] = useState<SortKey>(null);
@@ -115,7 +119,7 @@ export function PaginaCompras() {
         }
       }
 
-      // --- CRUZAR CON STOCK ALMACEN (NUEVO) ---
+      // --- CRUZAR CON STOCK ALMACEN ---
       const codes = dataFiltrada.map(item => item.item_code?.trim()).filter(Boolean);
       if (codes.length > 0) {
         const { data: stockData } = await supabase
@@ -241,9 +245,20 @@ export function PaginaCompras() {
   // --- LÓGICA DE FILTRADO Y ORDENAMIENTO ---
   let itemsFiltrados = items.filter(item => {
     
-    // 🔥 NUEVO: FILTRO POR PESTAÑA (Pendientes / Asignados / Todos)
+    // Filtro por pestaña (Pendientes / Asignados / Todos)
     if (tabActiva === "pendientes" && (item as any).tieneAsignacion) return false;
-    if (tabActiva === "asignados" && !(item as any).tieneAsignacion) return false;
+    if (tabActiva === "asignados") {
+      const tieneAsignacion = (item as any).tieneAsignacion;
+      const yaTieneProveedorOficial = item.vendor_name && item.vendor_name !== "EMPTY" && item.vendor_name !== "N/A";
+      if (!tieneAsignacion || yaTieneProveedorOficial) return false;
+    }
+
+    // 🔥 NUEVO: Filtro de "Solo con Stock"
+    if (soloConStock) {
+      const stockFisico = (item as any).stock_almacen?.quantity;
+      // Si no hay stock o es 0, lo ocultamos
+      if (!stockFisico || Number(stockFisico) <= 0) return false;
+    }
 
     if (busqueda.trim()) {
       const q = busqueda.toLowerCase().trim();
@@ -380,28 +395,45 @@ export function PaginaCompras() {
               />
             </div>
           </div>
-                    {/* Pestañas en lugar del select */}
-          <div className="md:col-span-2 flex items-end">
+          
+          {/* Pestañas */}
+          <div className="md:col-span-1 flex items-end">
             <div className="flex bg-slate-100 p-1 rounded-lg w-full">
               <button
-                onClick={() => { setTabActiva("pendientes"); setPagina(1); cargar(); }}
+                onClick={() => { setTabActiva("pendientes"); setPagina(1); }}
                 className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition-colors ${tabActiva === "pendientes" ? "bg-white shadow-sm text-brand" : "text-slate-500 hover:text-slate-700"}`}
               >
                 Pendientes ({items.filter(i => !(i as any).tieneAsignacion).length})
               </button>
               <button
-                onClick={() => { setTabActiva("asignados"); setPagina(1); cargar(); }}
+                onClick={() => { setTabActiva("asignados"); setPagina(1); }}
                 className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition-colors ${tabActiva === "asignados" ? "bg-white shadow-sm text-green-600" : "text-slate-500 hover:text-slate-700"}`}
               >
-                Asignados ({items.filter(i => (i as any).tieneAsignacion).length})
+                Asignados ({items.filter(i => (i as any).tieneAsignacion && !(i.vendor_name && i.vendor_name !== "EMPTY" && i.vendor_name !== "N/A")).length})
               </button>
               <button
-                onClick={() => { setTabActiva("todos"); setPagina(1); cargar(); }}
+                onClick={() => { setTabActiva("todos"); setPagina(1); }}
                 className={`flex-1 py-1.5 text-sm font-semibold rounded-md transition-colors ${tabActiva === "todos" ? "bg-white shadow-sm text-slate-800" : "text-slate-500 hover:text-slate-700"}`}
               >
                 Todos
               </button>
             </div>
+          </div>
+
+          {/* 🔥 NUEVO BOTÓN DE FILTRO DE STOCK */}
+          <div className="md:col-span-1 flex items-end">
+            <button
+              onClick={() => { setSoloConStock(!soloConStock); setPagina(1); }}
+              className={cn(
+                "flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg border font-semibold text-sm transition-colors",
+                soloConStock 
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-700" 
+                  : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              <Filter className={cn("w-4 h-4", soloConStock ? "text-emerald-600" : "text-slate-400")} />
+              {soloConStock ? "Mostrando Solo Stock" : "Filtrar por Stock"}
+            </button>
           </div>
         </div>
       </div>
@@ -448,7 +480,6 @@ export function PaginaCompras() {
                       <div className="font-mono font-semibold text-brand">{item.pr?.req_no}</div>
                       <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5"><Hash className="w-3 h-3" />{item.item_code}</div>
                     </td>
-                    {/* DESCRIPCIÓN CORREGIDA: Sin truncate, con break-words y ancho controlado */}
                     <td className="px-4 py-3 min-w-[200px] max-w-sm whitespace-normal break-words">
                       {item.descripcion}
                     </td>
@@ -487,7 +518,7 @@ export function PaginaCompras() {
                           </span>
                           <span className="text-[10px] text-slate-500 underline">Ver foto</span>
                         </button>
-                      ) : (item as any).stock_almacen ? (
+                      ) : (item as any).stock_almacen && Number((item as any).stock_almacen.quantity) > 0 ? (
                         <div className="flex flex-col gap-0.5">
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
                             <CheckCircle2 className="w-3.5 h-3.5" /> {(item as any).stock_almacen.quantity} {item.uom}
