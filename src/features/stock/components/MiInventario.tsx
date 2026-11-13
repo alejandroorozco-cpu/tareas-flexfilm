@@ -29,6 +29,13 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const [editHistorialItem, setEditHistorialItem] = useState<ItemInventarioUsuario | null>(null);
   const [editHistorialForm, setEditHistorialForm] = useState({ cantidad: "", comentarios: "" });
 
+  // 🔥 Paginación de tareas
+  const [paginaActual, setPaginaActual] = useState(1);
+  const TAREAS_POR_PAGINA = 40;
+
+  // 🔥 Filtro por ubicación
+  const [filtroUbicacion, setFiltroUbicacion] = useState<string>("");
+
   // 🔥 Estado para hallazgo
   const [findingOpen, setFindingOpen] = useState(false);
   const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "", organization: "", location: "" });
@@ -92,7 +99,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   const guardarTarea = async (tarea: TareaInventario) => {
     const form = editing[tarea.id] || {};
-    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
+    const erpReal = tarea.cantidad_erp ?? 0;
     const stockId = stockIdMap[tarea.id];
     
     const cantidadStr = form.cantidad ?? String(erpReal);
@@ -307,12 +314,71 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     return <div className="p-10 text-center text-slate-400">Cargando inventario...</div>;
   }
 
-  const pendientes = tareas.filter((t) => t.estado === "PENDIENTE");
+  // 1. Filtrar por estado
+  const todasPendientes = tareas.filter((t) => t.estado === "PENDIENTE");
+
+  // 2. Obtener lista única de ubicaciones
+  const ubicacionesUnicas = Array.from(new Set(todasPendientes.map(t => t.locator_sugerido))).filter(Boolean).sort();
+
+  // 3. Filtrar por ubicación seleccionada (si hay)
+  const pendientes = filtroUbicacion 
+    ? todasPendientes.filter(t => t.locator_sugerido === filtroUbicacion)
+    : todasPendientes;
+
+  // 4. Paginar
+  const totalPaginas = Math.ceil(pendientes.length / TAREAS_POR_PAGINA);
+  const inicio = (paginaActual - 1) * TAREAS_POR_PAGINA;
+  const pendientesPagina = pendientes.slice(inicio, inicio + TAREAS_POR_PAGINA);
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-slate-800 mb-3">📋 Tareas Pendientes ({pendientes.length})</h2>
+        {/* 🔥 Filtro de Ubicación */}
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-3 flex items-center gap-3 flex-wrap">
+        <label className="text-xs font-bold text-blue-800">📍 Filtrar por Ubicación:</label>
+        <select
+          value={filtroUbicacion}
+          onChange={(e) => { setFiltroUbicacion(e.target.value); setPaginaActual(1); }}
+          className="border border-blue-300 rounded-lg px-3 py-1.5 text-sm bg-white font-semibold"
+        >
+          <option value="">Todas las ubicaciones ({todasPendientes.length})</option>
+          {ubicacionesUnicas.map(u => {
+            const count = todasPendientes.filter(t => t.locator_sugerido === u).length;
+            return (
+              <option key={u} value={u}>{u} ({count} tareas)</option>
+            );
+          })}
+        </select>
+        {filtroUbicacion && (
+          <button
+            onClick={() => { setFiltroUbicacion(""); setPaginaActual(1); }}
+            className="text-xs bg-red-100 text-red-700 px-3 py-1.5 rounded-lg font-bold hover:bg-red-200"
+          >
+            ✕ Limpiar filtro
+          </button>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 className="text-lg font-bold text-slate-800">📋 Tareas Pendientes ({todasPendientes.length})</h2>
+          {totalPaginas > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPaginaActual(p => Math.max(1, p - 1))}
+                disabled={paginaActual === 1}
+                className="px-3 py-1 text-xs font-bold border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
+              >← Anterior</button>
+              <span className="text-xs font-semibold text-slate-600">
+                Página {paginaActual} de {totalPaginas}
+              </span>
+              <button
+                onClick={() => setPaginaActual(p => Math.min(totalPaginas, p + 1))}
+                disabled={paginaActual === totalPaginas}
+                className="px-3 py-1 text-xs font-bold border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
+              >Siguiente →</button>
+            </div>
+          )}
+        </div>
         {pendientes.length === 0 ? (
           <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-slate-500 text-sm">
             🎉 No tienes artículos pendientes por inventariar.
@@ -338,9 +404,9 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                   </tr>
                 </thead>
                 <tbody>
-                  {pendientes.map((tarea) => {
+                  {pendientesPagina.map((tarea) => {
                     const form = editing[tarea.id] || {};
-                    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
+                    const erpReal = tarea.cantidad_erp ?? 0;
                     const cantFisica = form.cantidad ?? String(erpReal);
                     const diff = Number(cantFisica || 0) - erpReal;
                     
@@ -348,7 +414,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                       <tr key={tarea.id} className="border-b border-slate-100 hover:bg-blue-50">
                         <td className="p-2">
                           <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">
-                            {tarea.locator_sugerido || "S/U"}
+                            {tarea.locator_sugerido || tarea.locator_sugerido || "S/U"}
                           </span>
                         </td>
                         <td className="p-2 text-slate-500 text-[10px]">{tarea.organization_code || "N/A"}</td>

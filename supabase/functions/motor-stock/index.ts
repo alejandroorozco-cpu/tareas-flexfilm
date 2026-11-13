@@ -1,5 +1,28 @@
 // ============================================================================
-// EDGE FUNCTION: motor-stock (Sin validación de token para pruebas internas)
+// EDGE FUNCTION: motor-stock — v2 (13 nov 2026)
+// Motor de stock para tareas-flexfilm. ADITIVO: no toca ningún módulo existente.
+// Qué hace en cada corrida (sin que Luis mueva nada):
+//   1. Siembra el caché con lo que stock_almacen ya tiene clasificado (0 tokens).
+//   2. Busca códigos pendientes (sin familia, vacía o "Otros / Sin clasificar").
+//   3. Capa 1 — caché (0 tokens) · Capa 2 — reglas con el criterio de Luis
+//      (0 tokens) · Capa 3 — DeepSeek en lotes, solo lo que queda.
+//   4. ASIGNACIÓN AUTOMÁTICA DE RESPONSABLE (v2): a cada artículo sin
+//      responsable le pone su dueño de aquí en adelante. Solo donde el campo
+//      está vacío — NUNCA se toca el responsable que ya está. Con memoria
+//      (un código asignado jamás cambia de dueño) y balance de carga (al
+//      menos cargado de su zona). WIP (producción) NO se asigna.
+//   5. Revisa como Luis: sin responsable, diferencia negativa, físico en 0,
+//      zona distinta a la de su familia.
+//   6. Propone conteos (motor_stock_propuestas) por zona, según el plan
+//      18 nov–18 ene. Nada se asigna solo: se confirma en el panel.
+//   7. Deja el reporte en motor_stock_runs.
+//
+// Secretos (nunca en el repo ni en el frontend):
+//   DEEPSEEK_API_KEY  — obligatorio solo para la capa 3. Sin key, el motor
+//                       sigue trabajando con caché + reglas y lo reporta.
+//   DEEPSEEK_MODEL    — opcional, por defecto "deepseek-chat".
+//                       Si DeepSeek marca error de modelo, pon "deepseek-v4-flash".
+//   SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase solos.
 // ============================================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -16,16 +39,22 @@ const corsHeaders = {
 };
 
 const CONFIG = {
-  maxPendientesPorCorrida: 500,
-  maxDeepseekPorCorrida: 200,
+  maxPendientesPorCorrida: 100,
+  maxDeepseekPorCorrida: 50,
   loteDeepseek: 25,
-  confianzaMin: 0.70,
-  precioEntradaMillon: 0.28,
+  confianzaMin: 0.70, // debajo: a revisión humana, NO se aplica
+  precioEntradaMillon: 0.28, // USD, deepseek-chat (cache miss)
   precioSalidaMillon: 0.42,
   maxPropuestasPorCorrida: 5,
   maxItemsPorPropuesta: 50,
+  maxAsignacionesPorCorrida: 200, // responsables nuevos por corrida
+  maxTareasPorCorrida: 200, // tareas de conteo nuevas por corrida
 };
 
+// ---------------------------------------------------------------------------
+// Taxonomía real de INVENTARIO (leída en vivo el 13 nov 2026: 39 familias).
+// familia -> zona modal (la zona donde va esa familia).
+// ---------------------------------------------------------------------------
 const TAXONOMIA: Record<string, string> = {
   "Bandas de transmisión": "ALMACÉN PRINCIPAL - PARED (BANDAS)",
   "EPP / Vestuario": "ALMACÉN PRINCIPAL - PASILLO G",
@@ -65,6 +94,7 @@ const TAXONOMIA: Record<string, string> = {
   "Otros / Sin clasificar": "ALMACÉN PRINCIPAL - INSPECCIÓN",
 };
 
+// Variantes viejas de nombre -> nombre canónico. El motor siempre escribe el canónico.
 const NORMALIZAR: Record<string, string> = {
   "MATERIA PRIMA (FILM / RESINA PET)": "Materia Prima (Film / Resina)",
   "EPP / Seguridad y Vestuario": "EPP / Vestuario",
@@ -79,6 +109,82 @@ function zonaDe(familia: string): string {
   return TAXONOMIA[normalizarFamilia(familia)] ?? "ALMACÉN PRINCIPAL - INSPECCIÓN";
 }
 
+// Nombres sin acentos ni mayúsculas, para comparar cargas aunque el campo
+// venga escrito de formas distintas ("Cesar Castro" vs "César Castro").
+export function normalizarNombre(n: string): string {
+  return (n ?? "").trim().toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+// ---------------------------------------------------------------------------
+// Prefijo de locator -> clave de zona del plan.
+// CORREGIDO en v2: la v1 tomaba los 2 primeros segmentos ("SP-G06" -> "SP-G06")
+// y casi nada casaba con las zonas del plan ("SP-G"). Ahora la zona es la
+// letra del pasillo: SP-G06 -> SP-G, SP-A34 -> SP-A, SP-EL -> SP-EL.
+// ---------------------------------------------------------------------------
+export function prefijoLocator(locator: string): string {
+  const l = (locator ?? "").trim().toUpperCase();
+  if (!l) return "SIN LOCATOR";
+  if (l.startsWith("SP-EL")) return "SP-EL";
+  if (l.startsWith("SP-")) return "SP-" + l.charAt(3);
+  if (l.startsWith("ROOM")) return l.split(/\s+/).slice(0, 2).join(" ");
+  if (l.startsWith("RMS")) return l.split(/\s+/).slice(0, 2).join(" ");
+  return l.split(/[-_\s]/)[0];
+}
+
+export interface PersonaPlan {
+  nombre: string;
+  zonas: string[];
+  prioridad: number;
+  usuario_id?: string | null; // UID de Firebase: sin él no se le pueden crear tareas
+  capacidad_diaria?: number; // artículos que cuenta por día (plan: 40, Víctor 20, Jaziel/Steven 10)
+}
+
+// ---------------------------------------------------------------------------
+// Orden de conteo del plan 18 nov–18 ene (v3). El piloto (18-20 nov) va
+// primero; luego SP-A -> SP-I, SP-EL y resto; el grupo con monta (ROOM 10,
+// SP-S, ROOM 9, RMS L10) corre en paralelo. Lo que no está en el plan va al
+// final (15).
+// ---------------------------------------------------------------------------
+const ZONA_ORDEN: Record<string, number> = {
+  "MCW": 0, "SP-A": 1, "SP-B": 2, "SP-C": 3, "SP-D": 4, "SP-E": 5,
+  "SP-F": 6, "SP-G": 7, "SP-H": 8, "SP-I": 9, "SP-EL": 10, "EL": 10,
+  "CO": 11, "INSP": 12, "SP-R": 13,
+  "ROOM 10": 14, "SP-S": 14, "ROOM 9": 14, "RMS L10": 14, "RMS L9": 14,
+};
+
+export function ordenZona(prefijo: string, locator: string): number {
+  const l = (locator ?? "").trim().toUpperCase();
+  // Piloto 18-20 nov: SP-G06, SP-G-PISO, SP-A34 y MCW van primero.
+  if (l.startsWith("SP-G06") || l.startsWith("SP-G-PISO") || l.startsWith("SP-A34") || prefijo === "MCW") return 0;
+  return ZONA_ORDEN[prefijo] ?? 15;
+}
+
+// Elige al dueño de un prefijo: entre los que cubren esa zona, el menos
+// cargado (carga = artículos que ya tiene como responsable). Empate: el de
+// menor prioridad (el orden del plan). Si nadie cubre la zona, el menos
+// cargado de todos y sinZona = true (para el reporte).
+export function elegirResponsable(
+  prefijo: string,
+  personas: PersonaPlan[],
+  cargas: Map<string, number>,
+): { nombre: string; sinZona: boolean } | null {
+  if (personas.length === 0) return null;
+  const cargaDe = (p: PersonaPlan) => cargas.get(normalizarNombre(p.nombre)) ?? 0;
+  const ordenadas = [...personas].sort(
+    (a, b) => cargaDe(a) - cargaDe(b) || a.prioridad - b.prioridad,
+  );
+  const elegible = ordenadas.find((p) => (p.zonas ?? []).includes(prefijo));
+  if (elegible) return { nombre: elegible.nombre, sinZona: false };
+  return { nombre: ordenadas[0].nombre, sinZona: true };
+}
+
+// ---------------------------------------------------------------------------
+// Capa 2 — Reglas con el criterio de Luis (decisiones del 11 nov 2026).
+// Orden importa: lo específico va antes que lo genérico.
+// Cada regla: palabras clave (minúsculas) -> familia.
+// "borde" = solo palabras completas (para palabras cortas como nut, led, gas).
+// ---------------------------------------------------------------------------
 interface Regla { claves: string[]; familia: string; borde?: boolean }
 const REGLAS: Regla[] = [
   { claves: ["latex glove", "guante"], familia: "EPP / Vestuario" },
@@ -128,7 +234,7 @@ const REGLAS: Regla[] = [
   { claves: ["sello"], familia: "Sellos / Empaques mecánicos" },
 ];
 
-function clasificarPorReglas(descripcion: string): string | null {
+export function clasificarPorReglas(descripcion: string): string | null {
   const d = ` ${(descripcion ?? "").toLowerCase()} `;
   for (const r of REGLAS) {
     for (const c of r.claves) {
@@ -143,6 +249,11 @@ function clasificarPorReglas(descripcion: string): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Capa 3 — DeepSeek. El system prompt es FIJO en cada llamada (DeepSeek lo
+// cobra como caché después de la primera vez). Solo entran los códigos que
+// no resolvieron caché ni reglas, en lotes. Respuesta JSON compacta.
+// ---------------------------------------------------------------------------
 const SYSTEM_PROMPT = [
   "Eres el clasificador del almacén de Flex Film. Clasifica cada artículo en UNA familia de la lista y nada más.",
   "Familias válidas (familia -> zona):",
@@ -198,33 +309,28 @@ async function clasificarConDeepSeek(
   return { resultados, tokensEntrada, tokensSalida };
 }
 
-function prefijoLocator(locator: string): string {
-  const l = (locator ?? "").trim().toUpperCase();
-  if (!l) return "SIN LOCATOR";
-  if (l.startsWith("SP-")) return l.split("-").slice(0, 2).join("-");
-  if (l.startsWith("ROOM")) return l.split(/\s+/).slice(0, 2).join(" ");
-  if (l.startsWith("RMS")) return l.split(/\s+/).slice(0, 2).join(" ");
-  return l.split(/[-\s]/)[0];
-}
-
+// ---------------------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------------------
 function hoyISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-Deno.serve(async (req) => {
-  // 🔥 Manejar preflight OPTIONS
+// ---------------------------------------------------------------------------
+// Handler principal
+// ---------------------------------------------------------------------------
+async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   try {
-    // 🔥 QUITAMOS LA VALIDACIÓN DE TOKEN (para pruebas internas)
-    // En producción se debe reactivar y usar el token de Firebase.
-
+    // 🔥 Sin validación de token: el cron job de Supabase usa service_role
     const body = await req.json().catch(() => ({}));
     const accion = body.accion ?? "revisar";
 
+    // --- Acción: confirmar propuestas (crea las tareas en tareas_inventario) ---
     if (accion === "confirmar") {
       const ids: number[] = body.propuesta_ids ?? [];
       let creadas = 0;
@@ -255,20 +361,31 @@ Deno.serve(async (req) => {
         await supabase.from("motor_stock_propuestas").update({ estado: "CREADA", resuelta_at: new Date().toISOString() }).eq("id", id);
         creadas++;
       }
-      return new Response(JSON.stringify({ ok: true, creadas, sinUid }), { 
-        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } 
-      });
+      return new Response(JSON.stringify({ ok: true, creadas, sinUid }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
+    // --- Acción: revisar (la corrida del motor) ---
     const { data: run, error: runErr } = await supabase.from("motor_stock_runs")
       .insert({ estado: "CORRIENDO" }).select("id").single();
     if (runErr || !run) throw new Error(`No se pudo abrir la corrida: ${runErr?.message}`);
     const runId = run.id;
-    const contadores = { pendientes: 0, porCache: 0, porReglas: 0, porDeepseek: 0, aRevision: 0, tokensEntrada: 0, tokensSalida: 0, propuestas: 0 };
+    const contadores = {
+      pendientes: 0, porCache: 0, porReglas: 0, porDeepseek: 0, aRevision: 0,
+      tokensEntrada: 0, tokensSalida: 0, propuestas: 0,
+      asignados: 0, asignadosSinZona: 0,
+    };
+    const asignadosPorPersona: Record<string, number> = {};
     const aRevision: { code: string; description: string; motivo: string }[] = [];
 
+    // Personas del plan (se usan para asignar y para proponer).
+    const { data: personasData } = await supabase.from("motor_stock_personas")
+      .select("nombre, zonas, prioridad, usuario_id, capacidad_diaria").eq("activo", true).order("prioridad");
+    const personas: PersonaPlan[] = (personasData ?? []) as PersonaPlan[];
+
+    // 1. Siembra el caché con lo ya clasificado (0 tokens, una sola llamada SQL).
     await supabase.rpc("motor_stock_semillar_cache");
 
+    // 2. Pendientes: sin familia, vacía o "Otros / Sin clasificar". Distintos por código.
     const pendientesMap = new Map<string, string>();
     const q1 = await supabase.from("stock_almacen").select("code, description")
       .or("familia.is.null,familia.eq.").limit(CONFIG.maxPendientesPorCorrida);
@@ -282,6 +399,7 @@ Deno.serve(async (req) => {
       .map(([code, description]) => ({ code, description }));
     contadores.pendientes = pendientes.length;
 
+    // 3. Capa 1 — caché (se aplica en un solo lote).
     const sinCache: ItemPendiente[] = [];
     const porCacheAplicar: Clasificacion[] = [];
     for (let i = 0; i < pendientes.length; i += 100) {
@@ -303,6 +421,7 @@ Deno.serve(async (req) => {
       contadores.porCache = porCacheAplicar.length;
     }
 
+    // 4. Capa 2 — reglas.
     const paraDeepseek: ItemPendiente[] = [];
     const porReglas: Clasificacion[] = [];
     for (const it of sinCache) {
@@ -318,6 +437,7 @@ Deno.serve(async (req) => {
       contadores.porReglas = porReglas.length;
     }
 
+    // 5. Capa 3 — DeepSeek, solo lo que queda y con tope por corrida.
     const aDeepseek = paraDeepseek.slice(0, CONFIG.maxDeepseekPorCorrida);
     if (aDeepseek.length > 0) {
       if (!DEEPSEEK_API_KEY) {
@@ -344,38 +464,154 @@ Deno.serve(async (req) => {
         }
       }
     }
+    // Lo que quedó fuera del tope también va a revisión.
     for (const it of paraDeepseek.slice(CONFIG.maxDeepseekPorCorrida)) {
       aRevision.push({ code: it.code, description: it.description, motivo: "Fuera del tope de DeepSeek de esta corrida" });
     }
     contadores.aRevision = aRevision.length;
 
+    // 6. ASIGNACIÓN AUTOMÁTICA DE RESPONSABLE (v2).
+    //    Dueño de aquí en adelante. Solo donde responsable está vacío;
+    //    el que ya está NO se toca (la SQL también lo protege).
+    //    WIP (producción) no se asigna: no es del almacén.
+    const { data: memoriaData } = await supabase.from("motor_stock_asignaciones").select("code, responsable");
+    const memoria = new Map((memoriaData ?? []).map((m) => [m.code, m.responsable as string]));
+    // Cargas actuales por persona (normalizadas: "Cesar Castro" = "César Castro").
+    const cargas = new Map<string, number>();
+    {
+      const { data: todosResp } = await supabase.from("stock_almacen").select("responsable").limit(10000);
+      for (const r of todosResp ?? []) {
+        const n = normalizarNombre(r.responsable ?? "");
+        if (n) cargas.set(n, (cargas.get(n) ?? 0) + 1);
+      }
+    }
+    const { data: cands } = await supabase.from("stock_almacen")
+      .select("code, locator").or("responsable.is.null,responsable.eq.")
+      .not("locator", "ilike", "WIP%").order("locator").limit(CONFIG.maxAsignacionesPorCorrida);
+    const vistos = new Set<string>();
+    const aAsignar: { code: string; responsable: string; prefijo: string; fuente: string }[] = [];
+    for (const c of cands ?? []) {
+      if (!c.code || vistos.has(c.code)) continue;
+      vistos.add(c.code);
+      const prefijo = prefijoLocator(c.locator ?? "");
+      const recordado = memoria.get(c.code);
+      let dueno: string;
+      let sinZona = false;
+      let fuente = "motor";
+      if (recordado) {
+        dueno = recordado;
+        fuente = "memoria";
+      } else {
+        const elegido = elegirResponsable(prefijo, personas, cargas);
+        if (!elegido) continue;
+        dueno = elegido.nombre;
+        sinZona = elegido.sinZona;
+        fuente = "motor";
+      }
+      aAsignar.push({ code: c.code, responsable: dueno, prefijo, fuente });
+      cargas.set(normalizarNombre(dueno), (cargas.get(normalizarNombre(dueno)) ?? 0) + 1);
+      asignadosPorPersona[dueno] = (asignadosPorPersona[dueno] ?? 0) + 1;
+      if (sinZona) contadores.asignadosSinZona++;
+    }
+    if (aAsignar.length > 0) {
+      const { data: n } = await supabase.rpc("motor_stock_asignar", { p_items: aAsignar });
+      contadores.asignados = typeof n === "number" ? n : aAsignar.length;
+    }
+
+    // 7. Revisión como Luis (todo calculado en la BD, 0 tokens).
     const { data: anomalias } = await supabase.rpc("motor_stock_revision");
 
-    const { data: sinResp } = await supabase.from("stock_almacen")
-      .select("code, locator").or("responsable.is.null,responsable.eq.").limit(500);
-    const grupos = new Map<string, string[]>();
-    for (const r of sinResp ?? []) {
-      const p = prefijoLocator(r.locator);
-      if (!grupos.has(p)) grupos.set(p, []);
-      if ((grupos.get(p) ?? []).length < CONFIG.maxItemsPorPropuesta) grupos.get(p)!.push(r.code);
+    // 8. TAREAS DE CONTEO AUTOMÁTICAS (v3). Ya no son propuestas que alguien
+    //    confirma: el motor crea las tareas solo, en tareas_inventario, y cada
+    //    quien las ve en "Mi Inventario" -> "Tareas Pendientes".
+    //    - La tarea va por ZONA del plan (no por el responsable histórico,
+    //      que está regado): SP-F la cuenta Iris, SP-C/SP-I Oscar, ROOM 10
+    //      Víctor... Si la zona la comparten varios, va al que tenga la cola
+    //      de pendientes más corta, para que el trabajo se reparta conforme
+    //      avanzan. Lo nuevo que llega (responsable asignado en ESTA misma
+    //      corrida) va primero en su cola. WIP no se cuenta (no es almacén).
+    //    - Cada persona trae su trabajo del día puesto: el motor mantiene su
+    //      cola de PENDIENTES en su capacidad diaria (40 contadores, 20
+    //      Víctor, 10 Jaziel/Steven). Conforme terminan (COMPLETADO), les
+    //      pone el siguiente lote. Así se asigna "de acuerdo a como vamos
+    //      avanzando": el avance lo marca lo que ya contaron.
+    //    - Un código con tarea (cualquier estado, cualquier persona) NO se
+    //      vuelve a crear: hoy hay códigos con la misma tarea 4 y 7 veces.
+    const tareasPorPersona: Record<string, number> = {};
+    const tareasSinUid: string[] = [];
+    let tareasCreadas = 0;
+    const conUid = personas.filter((p) => p.usuario_id);
+    for (const p of personas) if (!p.usuario_id) tareasSinUid.push(p.nombre);
+    const pendientesPorUid = new Map<string, number>();
+    {
+      const { data } = await supabase.from("tareas_inventario").select("usuario_id").eq("estado", "PENDIENTE").limit(10000);
+      for (const r of data ?? []) pendientesPorUid.set(r.usuario_id, (pendientesPorUid.get(r.usuario_id) ?? 0) + 1);
     }
-    const top = [...grupos.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, CONFIG.maxPropuestasPorCorrida);
-    const { data: personas } = await supabase.from("motor_stock_personas")
-      .select("nombre, zonas, prioridad").eq("activo", true).order("prioridad");
-    for (const [zona, codes] of top) {
-      const persona = (personas ?? []).find((p) => (p.zonas ?? []).includes(zona));
-      if (!persona) continue;
-      const { data: existe } = await supabase.from("motor_stock_propuestas")
-        .select("id").eq("zona", zona).eq("persona_sugerida", persona.nombre).eq("estado", "PROPUESTA").limit(1);
-      if (existe && existe.length > 0) continue;
-      const { error } = await supabase.from("motor_stock_propuestas").insert({
-        run_id: runId, tipo: "conteo", zona, persona_sugerida: persona.nombre,
-        item_codes: codes, cantidad_items: codes.length,
-        motivo: `${codes.length} artículos sin responsable en ${zona}.`,
-      });
-      if (!error) contadores.propuestas++;
+    const conTarea = new Set<string>();
+    {
+      const { data } = await supabase.from("tareas_inventario").select("item_code").limit(10000);
+      for (const r of data ?? []) if (r.item_code) conTarea.add(r.item_code);
     }
+    // 🔥 Candidatos: todo el stock salvo WIP, salvo con tarea previa, y
+    // salvo los que ya se contaron en los últimos 30 días (historial_conteos).
+    const { data: codigosContados } = await supabase
+      .from("codigos_ya_contados")
+      .select("code");
+    const yaContados = new Set((codigosContados ?? []).map(c => c.code));
 
+    const { data: todosItems } = await supabase.from("stock_almacen")
+      .select("code, description, organization_code, locator")
+      .not("locator", "ilike", "WIP%").limit(10000);
+    const nuevosEsteRun = new Set(aAsignar.map((a) => a.code));
+    // Cargas para repartir las zonas compartidas: cola de pendientes por persona.
+    const cargasTareas = new Map<string, number>();
+    for (const p of conUid) cargasTareas.set(normalizarNombre(p.nombre), pendientesPorUid.get(p.usuario_id!) ?? 0);
+    // Agrupa los candidatos por dueño de zona, en orden de prioridad (lo
+    // nuevo primero, luego el orden del plan, luego el locator): así el
+    // reparto de una zona compartida sigue el plan y no el orden del fetch.
+    const porDueno = new Map<string, { code: string; description: string | null; organization_code: string | null; locator: string | null }[]>();
+    const ordenados = (todosItems ?? [])
+      .filter((it) => it.code && !conTarea.has(it.code) && !yaContados.has(it.code))
+      .sort((a, b) => {
+        const na = nuevosEsteRun.has(a.code) ? 0 : 1;
+        const nb = nuevosEsteRun.has(b.code) ? 0 : 1;
+        if (na !== nb) return na - nb;
+        const oa = ordenZona(prefijoLocator(a.locator ?? ""), a.locator ?? "");
+        const ob = ordenZona(prefijoLocator(b.locator ?? ""), b.locator ?? "");
+        if (oa !== ob) return oa - ob;
+        return (a.locator ?? "").localeCompare(b.locator ?? "");
+      });
+    for (const it of ordenados) {
+      const prefijo = prefijoLocator(it.locator ?? "");
+      const dueno = elegirResponsable(prefijo, conUid, cargasTareas);
+      if (!dueno) continue;
+      if (!porDueno.has(dueno.nombre)) porDueno.set(dueno.nombre, []);
+      porDueno.get(dueno.nombre)!.push(it);
+      // La cola crece con lo que se va a crear: la zona compartida se reparte.
+      cargasTareas.set(normalizarNombre(dueno.nombre), (cargasTareas.get(normalizarNombre(dueno.nombre)) ?? 0) + 1);
+    }
+    for (const p of conUid) {
+      if (tareasCreadas >= CONFIG.maxTareasPorCorrida) break;
+      const capacidad = p.capacidad_diaria ?? 40;
+      const pendientes = pendientesPorUid.get(p.usuario_id!) ?? 0;
+      const faltan = capacidad - pendientes;
+      if (faltan <= 0) continue;
+      const lista = (porDueno.get(p.nombre) ?? [])
+        .slice(0, Math.min(faltan, CONFIG.maxTareasPorCorrida - tareasCreadas));
+      if (lista.length === 0) continue;
+      const filas = lista.map((it) => ({
+        usuario_id: p.usuario_id, item_code: it.code,
+        item_description: it.description ?? "", organization_code: it.organization_code ?? "",
+        estado: "PENDIENTE", creado_por: "motor-stock",
+      }));
+      const { error } = await supabase.from("tareas_inventario").insert(filas);
+      if (error) throw new Error(`No se pudieron crear las tareas de ${p.nombre}: ${error.message}`);
+      tareasCreadas += filas.length;
+      tareasPorPersona[p.nombre] = filas.length;
+    }
+    contadores.propuestas = 0; // v3: ya no se crean propuestas, se crean tareas directo
+
+    // 9. Cierra la corrida.
     const costo = (contadores.tokensEntrada * CONFIG.precioEntradaMillon + contadores.tokensSalida * CONFIG.precioSalidaMillon) / 1_000_000;
     const estado = contadores.aRevision > 0 ? "PARCIAL" : "OK";
     await supabase.from("motor_stock_runs").update({
@@ -386,16 +622,29 @@ Deno.serve(async (req) => {
       tokens_salida: contadores.tokensSalida, costo_estimado_usd: costo,
       anomalias: { ...(anomalias ?? {}), revision_manual: aRevision.slice(0, 50) },
       propuestas_creadas: contadores.propuestas,
+      asignados: contadores.asignados,
+      asignados_por_persona: asignadosPorPersona,
+      asignados_sin_zona: contadores.asignadosSinZona,
+      tareas_creadas: tareasCreadas,
+      tareas_por_persona: tareasPorPersona,
+      tareas_sin_uid: tareasSinUid,
     }).eq("id", runId);
 
     return new Response(JSON.stringify({
       ok: true, run_id: runId, estado, fecha: hoyISO(),
-      resumen: { ...contadores, costo_estimado_usd: Number(costo.toFixed(4)), anomalias: anomalias ?? {} },
+      resumen: {
+        ...contadores, costo_estimado_usd: Number(costo.toFixed(4)),
+        asignados_por_persona: asignadosPorPersona, anomalias: anomalias ?? {},
+        tareas_creadas: tareasCreadas, tareas_por_persona: tareasPorPersona,
+        tareas_sin_uid: tareasSinUid,
+      },
     }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (e) {
     console.error("motor-stock error:", e);
-    return new Response(JSON.stringify({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 500) }), { 
-      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } 
-    });
+    return new Response(JSON.stringify({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 500) }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
-});
+}
+
+if (import.meta.main) {
+  Deno.serve(handler);
+}

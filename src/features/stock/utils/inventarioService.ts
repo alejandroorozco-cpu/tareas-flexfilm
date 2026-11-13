@@ -9,6 +9,7 @@ export interface TareaInventario {
   locator_sugerido: string;
   organization_code: string;
   cantidad_erp: number;
+  cantidad_fisica?: number;
   estado: "PENDIENTE" | "COMPLETADO";
   creado_por: string;
   created_at: string;
@@ -101,6 +102,23 @@ export const inventarioService = {
       .eq("id", data.tarea_id);
 
     if (errorTarea) throw errorTarea;
+
+    // 🔥 GUARDAR EN HISTORIAL DE CONTEOS (para no volver a asignar)
+    const { error: errorHist } = await supabase
+      .from("historial_conteos")
+      .upsert(
+        {
+          code: data.item_code,
+          locator: data.locator,
+          organization_code: data.organization_code || null,
+          usuario_id: data.usuario_id,
+          usuario_email: data.usuario_email,
+          cantidad_fisica: data.cantidad_fisica,
+          contado_at: new Date().toISOString(),
+        },
+        { onConflict: "code,locator,organization_code" }
+      );
+    if (errorHist) console.warn("No se pudo guardar en historial_conteos:", errorHist);
   },
 
   async getMiInventario(usuario_id: string): Promise<ItemInventarioUsuario[]> {
