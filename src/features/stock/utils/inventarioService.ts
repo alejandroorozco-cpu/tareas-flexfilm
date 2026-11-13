@@ -7,6 +7,7 @@ export interface TareaInventario {
   item_code: string;
   item_descripcion: string;
   locator_sugerido: string;
+  organization_code: string;
   cantidad_erp: number;
   estado: "PENDIENTE" | "COMPLETADO";
   creado_por: string;
@@ -21,6 +22,7 @@ export interface ItemInventarioUsuario {
   item_code: string;
   item_descripcion: string;
   locator: string;
+  organization_code: string | null;
   cantidad_fisica: number;
   fecha_caducidad: string | null;
   estado: string | null;
@@ -62,6 +64,7 @@ export const inventarioService = {
     item_code: string;
     item_descripcion: string;
     locator: string;
+    organization_code?: string | null;
     cantidad_fisica: number;
     fecha_caducidad?: string | null;
     estado?: string | null;
@@ -77,13 +80,14 @@ export const inventarioService = {
           item_code: data.item_code,
           item_descripcion: data.item_descripcion,
           locator: data.locator,
+          organization_code: data.organization_code || null,
           cantidad_fisica: data.cantidad_fisica,
           fecha_caducidad: data.fecha_caducidad || null,
           estado: data.estado || null,
           comentarios: data.comentarios || null,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: "usuario_id,item_code" }
+        { onConflict: "usuario_id,item_code,organization_code" }
       );
 
     if (errorInv) throw errorInv;

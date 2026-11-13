@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { api } from "../utils/apiClient";
-import {
-  buscarEnCacheInventario, updateInvCacheLocal, updateInvExpiryCacheLocal,
-  updateInvEstadoCacheLocal, updateInvComentarioCacheLocal, preloadInventario, hasInvCache,
-} from "../utils/cacheStock";
 import type { ItemInventario, TipoLog, CambioPendiente } from "../utils/typesStock";
 import { useAuthStore } from "@/store/authStore";
+import { supabase } from "@/lib/supabase";
+import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { MiInventario } from "./MiInventario";
 import { AdminAsignar } from "./AdminAsignar";
+import { TablaConFiltros } from "./TablaConFiltros";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
@@ -20,7 +19,6 @@ export function ControlStock() {
   const [sortDirs, setSortDirs] = useState<boolean[]>([true, true, true, true, true]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [cacheStatus, setCacheStatus] = useState<"ok" | "loading" | "off">("loading");
   const [reorderMode, setReorderMode] = useState(false);
 
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -48,12 +46,14 @@ export function ControlStock() {
 
   const [changesOpen, setChangesOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" | "info" } | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState(0); // 🔥 Estado global de refresh
   const toastTimer = useRef<number | undefined>(undefined);
 
-  const { usuario } = useAuthStore(); // @ts-ignore
-  const userRole = (usuario as any)?.rol || "usuario";
+  const { usuario } = useAuthStore();
   const currentUserEmail = usuario?.email || "usuario@flexfilm.com";
   const currentUserId = usuario?.uid || "uid-desconocido";
+  // @ts-ignore
+  const userRole = (usuario as any)?.rol || "usuario";
 
   const showToast = (msg: string, type: "success" | "error" | "info" = "success") => {
     setToast({ msg, type });
@@ -61,71 +61,20 @@ export function ControlStock() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3800);
   };
 
-  const refrescarCache = async () => {
-    await preloadInventario(true);
-    setCacheStatus(hasInvCache() ? "ok" : "off");
-  };
-
-  useEffect(() => {
-    let alive = true;
-    const intentar = async (n: number) => {
-      await preloadInventario(n > 1);
-      if (!alive) return;
-      if (hasInvCache()) { setCacheStatus("ok"); return; }
-      if (n < 3) window.setTimeout(() => { if (alive) void intentar(n + 1); }, 15000);
-      else setCacheStatus("off");
-    };
-    void intentar(1);
-    return () => { alive = false; stopScanner(); };
-  }, []);
-
+  // 🔥 Búsqueda directa en Supabase
   const buscar = async (termOverride?: string) => {
     const term = (termOverride ?? searchTerm).trim();
     if (!term) { setInvData([]); return; }
     setReorderMode(false);
-    const local = buscarEnCacheInventario(term);
-    if (local && local.length > 0) {
-      setInvData(mapRows(local));
-      showToast(local.length + " resultado(s) — caché local", "info");
-      searchServer(term, true);
-      return;
-    }
-    searchServer(term, false);
-  };
-
-  const mapRows = (rows: (string | number | null)[][]): ItemInventario[] => {
-    const mapped = rows.map((r, idx) => ({
-      rowIndex: (r[9] as number) || (idx + 2),
-      code: r[0]?.toString().trim() || '',
-      descripcion: r[1]?.toString().trim() || '',
-      unidad: r[2]?.toString().trim() || '',
-      cantidadERP: parseFloat((r[3] as string) || "0") || 0,
-      locator: r[4]?.toString().trim() || '',
-      orgCode: r[5]?.toString().trim() || '',
-      cantidadFisica: r[6] === '' || r[6] == null ? null : parseFloat((r[6] as string) || "0"),
-      fechaCaducidad: (r[10] as string) || '',
-      estado: (r[11] as string) || '',
-      comentariosInv: (r[12] as string) || '',
-    }));
-    mapped.sort((a, b) => a.locator.localeCompare(b.locator));
-    return mapped;
-  };
-
-  const searchServer = async (term: string, background: boolean) => {
-    if (!background) setLoading(true);
+    setLoading(true);
     try {
-      const res = await api<{ success: boolean; results?: ItemInventario[]; message?: string }>(
-        "searchInventory", { searchTerm: term, userEmail: currentUserEmail }
-      );
-      if (res.success && res.results) {
-        setInvData(res.results);
-        if (!background) showToast(res.results.length + " resultado(s)");
-        if (!hasInvCache()) void refrescarCache();
-      } else if (!background) showToast(res.message || "Sin resultados", "error");
+      const results = await stockSupabaseService.search(term);
+      setInvData(results);
+      showToast(results.length + " resultado(s)");
     } catch (e) {
-      if (!background) showToast((e as Error).message, "error");
+      showToast((e as Error).message, "error");
     } finally {
-      if (!background) setLoading(false);
+      setLoading(false);
     }
   };
 
@@ -146,33 +95,20 @@ export function ControlStock() {
     setSyncing(true);
     try {
       const URL_STOCK = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
-      
       const response = await fetch(URL_STOCK, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        // 🔥 Mandamos la acción "sincronizarTodo"
         body: JSON.stringify({ action: "sincronizarTodo" }),
       });
-
       const text = await response.text();
       let res;
-      try {
-        res = JSON.parse(text);
-      } catch (err) {
-        throw new Error("El servidor no devolvió JSON. Respuesta: " + text.substring(0, 100));
-      }
-      
+      try { res = JSON.parse(text); } catch (err) { throw new Error("El servidor no devolvió JSON. Respuesta: " + text.substring(0, 100)); }
       if (!response.ok) throw new Error("HTTP Error " + response.status);
-
-      await refrescarCache();
       if (invData.length && searchTerm.trim()) await buscar(searchTerm);
-      
       showToast(res.message || (res.success ? "Sync OK" : "Error en script"), res.success ? "success" : "error");
-    } catch (e) { 
-      showToast((e as Error).message, "error"); 
-    } finally { 
-      setSyncing(false); 
-    }
+      setRefreshTrigger(prev => prev + 1);
+    } catch (e) { showToast((e as Error).message, "error"); }
+    finally { setSyncing(false); }
   };
 
   const sortInv = (col: number) => {
@@ -208,38 +144,54 @@ export function ControlStock() {
   const saveInvChanges = async () => {
     const updates = Object.keys(pendingUpdates).map(k => ({
       rowIndex: parseInt(k), quantity: pendingUpdates[parseInt(k)].quantity,
-      expectedCode: pendingUpdates[parseInt(k)].code,
+      code: pendingUpdates[parseInt(k)].code,
+      desc: pendingUpdates[parseInt(k)].desc,
+      locator: pendingUpdates[parseInt(k)].locator,
+      erp: pendingUpdates[parseInt(k)].erp,
     }));
     setLoading(true);
     try {
-      const res = await api<{ success: boolean; message?: string }>(
-        "saveInventoryChanges", { updates, userEmail: currentUserEmail }
+      // 1. Actualizar stock_almacen
+      await Promise.all(
+        updates.map(u => stockSupabaseService.updateCantidad(u.rowIndex, u.quantity))
       );
-      if (res.success) {
-        showToast("Cambios guardados");
-        Object.keys(pendingUpdates).forEach(k => updateInvCacheLocal(parseInt(k), pendingUpdates[parseInt(k)].quantity));
-        setPendingUpdates({});
-        setChangesOpen(false);
-        await refrescarCache();
-      } else showToast(res.message || "Error", "error");
+
+      // 2. 🔥 Insertar en historial_stock por cada cambio
+      await Promise.all(
+        updates.map(u => supabase.from('historial_stock').insert([{
+          code: u.code,
+          description: u.desc,
+          uom: "",
+          quantity_erp: u.erp,
+          locator: u.locator,
+          organization_code: "",
+          cantidad_anterior: u.erp,
+          cantidad_nueva: u.quantity,
+          responsable: currentUserEmail,
+          fecha_cambio: new Date().toISOString(),
+        }]))
+      );
+
+      showToast("Cambios guardados y registrados en Historial");
+      setRefreshTrigger(prev => prev + 1);
+      setPendingUpdates({});
+      setChangesOpen(false);
+      if (searchTerm.trim()) await buscar(searchTerm);
     } catch (e) { showToast((e as Error).message, "error"); }
     finally { setLoading(false); }
   };
 
   const regInvExpiry = async (rowIndex: number, val: string) => {
     const item = invData.find(d => d.rowIndex === rowIndex);
-    const code = item ? item.code : '';
     if (item) setInvData(prev => prev.map(x => x.rowIndex === rowIndex ? { ...x, fechaCaducidad: val || '' } : x));
     try {
-      const res = await api<{ success: boolean; message?: string }>(
-        "updateExpiryDate", { rowIndex, expiryDate: val || '', expectedCode: code, userEmail: currentUserEmail }
-      );
-      if (res.success) { showToast(res.message || "Caducidad guardada"); updateInvExpiryCacheLocal(rowIndex, val || ''); }
-      else showToast(res.message || "Error", "error");
+      await stockSupabaseService.updateCaducidad(rowIndex, val || null);
+      showToast("Caducidad guardada");
+      setRefreshTrigger(prev => prev + 1);
     } catch (e) { showToast((e as Error).message, "error"); }
   };
 
-  const regInvEstado = (rowIndex: number, val: string) => {
+  const regInvEstado = async (rowIndex: number, val: string) => {
     const item = invData.find(d => d.rowIndex === rowIndex);
     if (!item) return;
     const prev = item.estado || '';
@@ -251,25 +203,26 @@ export function ControlStock() {
       setPhotosOrigen("inspeccion");
       setPhotosOpen(true);
     } else {
-      api<{ success: boolean; message?: string }>("updateInvEstado", {
-        rowIndex, estado: '', expectedCode: item.code, userEmail: currentUserEmail
-      }).then(res => {
-        if (res.success) { showToast(res.message || "Estado limpiado"); updateInvEstadoCacheLocal(rowIndex, ''); setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: '' } : x)); }
-        else { setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: prev } : x)); showToast(res.message || "Error", "error"); }
-      }).catch(e => { setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: prev } : x)); showToast((e as Error).message, "error"); });
+      try {
+        await stockSupabaseService.updateEstado(rowIndex, '');
+        showToast("Estado limpiado");
+        setRefreshTrigger(prev => prev + 1);
+        setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: '' } : x));
+      } catch (e) {
+        setInvData(p => p.map(x => x.rowIndex === rowIndex ? { ...x, estado: prev } : x));
+        showToast((e as Error).message, "error");
+      }
     }
   };
 
   const regInvComentario = async (rowIndex: number, val: string) => {
-    const item = invData.find(d => d.rowIndex === rowIndex);
-    const code = item ? item.code : '';
-    if (item) setInvData(prev => prev.map(x => x.rowIndex === rowIndex ? { ...x, comentariosInv: val || '' } : x));
+    if (invData.find(d => d.rowIndex === rowIndex)) {
+      setInvData(prev => prev.map(x => x.rowIndex === rowIndex ? { ...x, comentariosInv: val || '' } : x));
+    }
     try {
-      const res = await api<{ success: boolean; message?: string }>(
-        "updateInvComentario", { rowIndex, comentariosInv: val || '', expectedCode: code, userEmail: currentUserEmail }
-      );
-      if (res.success) { showToast(res.message || "Comentario guardado"); updateInvComentarioCacheLocal(rowIndex, val || ''); }
-      else showToast(res.message || "Error", "error");
+      await stockSupabaseService.updateComentario(rowIndex, val || '');
+      showToast("Comentario guardado");
+      setRefreshTrigger(prev => prev + 1);
     } catch (e) { showToast((e as Error).message, "error"); }
   };
 
@@ -341,8 +294,8 @@ export function ControlStock() {
       const res = await api<{ success: boolean; message?: string }>("subirFotosInventario", payload);
       if (res.success) {
         showToast(res.message || "Fotos enviadas");
+        setRefreshTrigger(prev => prev + 1);
         if (photosEstadoNuevo) {
-          updateInvEstadoCacheLocal(photosItem.rowIndex, photosEstadoNuevo);
           setInvData(p => p.map(x => x.rowIndex === photosItem!.rowIndex ? { ...x, estado: photosEstadoNuevo } : x));
         }
         setPhotosOpen(false);
@@ -360,22 +313,52 @@ export function ControlStock() {
   const submitTransfer = async () => {
     if (!transferItem) return;
     try {
-      const res = await api<{ success: boolean; message?: string }>("registerTransfer", {
-        data: { rowIndex: transferItem.rowIndex, nuevaUbicacion: transferForm.nuevaUbicacion, nuevaCantidad: transferForm.nuevaCantidad },
-        email: currentUserEmail,
+      // 1. Guardar en Supabase (tabla transferencias)
+      await stockSupabaseService.addTransferencia({
+        code: transferItem.code,
+        description: transferItem.descripcion,
+        uom: transferItem.unidad,
+        quantity: transferItem.cantidadERP,
+        locator: transferItem.locator,
+        organization_code: transferItem.orgCode,
+        ubicacion_nueva: transferForm.nuevaUbicacion,
+        cantidad: transferForm.nuevaCantidad,
+        responsable: currentUserEmail,
       });
-      showToast(res.message || "Transferencia registrada", res.success ? "success" : "error");
-      if (res.success) { setTransferOpen(false); await buscar(); }
+
+      // 2. Actualizar el stock_almacen en Supabase (nueva ubicación y cantidad)
+      const { error: stockErr } = await supabase
+        .from('stock_almacen')
+        .update({
+          cantidad: transferForm.nuevaCantidad,
+          fecha_cambio: new Date().toISOString()
+        })
+        .eq('id', transferItem.rowIndex);
+      if (stockErr) throw stockErr;
+
+      showToast("✅ Transferencia registrada");
+      setRefreshTrigger(prev => prev + 1);
+      setTransferOpen(false);
+      await buscar();
     } catch (e) { showToast((e as Error).message, "error"); }
   };
 
   const submitManualFinding = async () => {
     try {
-      const res = await api<{ success: boolean; message?: string }>("addManualFinding", {
-        data: findingForm, email: currentUserEmail,
+      // Guardar directo en Supabase (hallazgos_manuales)
+      await stockSupabaseService.addHallazgoManual({
+        codigo: findingForm.code,
+        descripcion: findingForm.description,
+        cantidad: parseFloat(findingForm.quantity) || 0,
+        ubicacion: findingForm.location,
+        organizacion: findingForm.organization,
+        responsable: currentUserEmail,
       });
-      showToast(res.message || "Hallazgo registrado", res.success ? "success" : "error");
-      if (res.success) { setFindingOpen(false); setFindingForm({ code: "", description: "", quantity: "1", organization: "", location: "" }); }
+
+      showToast("✅ Hallazgo registrado");
+      setRefreshTrigger(prev => prev + 1);
+      setFindingOpen(false);
+      setFindingForm({ code: "", description: "", quantity: "1", organization: "", location: "" });
     } catch (e) { showToast((e as Error).message, "error"); }
   };
 
@@ -384,12 +367,54 @@ export function ControlStock() {
     setLogsOpen(true);
     setLogsData({ headers: [], rows: [] });
     try {
-      const res = await api<{ success: boolean; headers?: string[]; rows?: string[][]; message?: string }>(
-        "getInventoryLogs", { type, email: currentUserEmail }
-      );
-      if (res.success) setLogsData({ headers: res.headers || [], rows: res.rows || [] });
-      else setLogsData({ headers: ["Error"], rows: [[res.message || "Error"]] });
-    } catch (e) { setLogsData({ headers: ["Error"], rows: [[(e as Error).message]] }); }
+      let data: any[] = [];
+      let headers: string[] = [];
+
+      if (type === "history") {
+        data = await stockSupabaseService.getHistorial();
+        headers = ["Código", "Descripción", "UOM", "ERP", "Locator", "Org", "Antes", "Después", "Responsable", "Fecha"];
+      } else if (type === "transfers") {
+        data = await stockSupabaseService.getTransferencias();
+        headers = ["Código", "Descripción", "UOM", "Qty", "Locator", "Org", "Nueva Ubicación", "Cantidad", "Responsable", "Fecha"];
+      } else if (type === "manual") {
+        data = await stockSupabaseService.getHallazgosManuales();
+        headers = ["Código", "Descripción", "Cantidad", "Ubicación", "Org", "Responsable", "Fecha"];
+      } else {
+        // 🔥 Hallazgos (auto) ahora lee de hallazgos_manuales
+        data = await stockSupabaseService.getHallazgosManuales();
+        headers = ["Código", "Descripción", "Cantidad", "Ubicación", "Org", "Responsable", "Fecha"];
+      }
+
+      const rows = data.map(item => {
+        if (type === "history") return [
+          item.code || "", item.description || "", item.uom || "",
+          item.quantity_erp || 0, item.locator || "", item.organization_code || "",
+          item.cantidad_anterior || 0, item.cantidad_nueva || 0,
+          item.responsable || "", new Date(item.fecha_cambio || item.created_at).toLocaleString("es-MX"),
+        ];
+        if (type === "transfers") return [
+          item.code || "", item.description || "", item.uom || "",
+          item.quantity || 0, item.locator || "", item.organization_code || "",
+          item.ubicacion_nueva || "", item.cantidad || 0,
+          item.responsable || "", new Date(item.fecha_cambio || item.created_at).toLocaleString("es-MX"),
+        ];
+        if (type === "manual") return [
+          item.codigo || "", item.descripcion || "", item.cantidad || 0,
+          item.ubicacion || "", item.organizacion || "",
+          item.responsable || "", new Date(item.fecha || item.created_at).toLocaleString("es-MX"),
+        ];
+                // 🔥 Default para hallazgos
+        return [
+          item.codigo || "", item.descripcion || "", item.cantidad || 0,
+          item.ubicacion || "", item.organizacion || "",
+          item.responsable || "", new Date(item.fecha || item.created_at).toLocaleString("es-MX"),
+        ];
+      });
+
+      setLogsData({ headers, rows });
+    } catch (e) {
+      setLogsData({ headers: ["Error"], rows: [[(e as Error).message]] });
+    }
   };
 
   const startScanner = (ctx: "search" | "manual" | "transfer") => {
@@ -425,6 +450,24 @@ export function ControlStock() {
     setScannerOpen(false);
   };
 
+    // 🔥 Bloquear el scroll del body cuando hay un modal abierto
+  useEffect(() => {
+    const anyModalOpen = logsOpen || transferOpen || findingOpen || photosOpen || changesOpen || scannerOpen;
+    if (anyModalOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => { document.body.style.overflow = ""; };
+  }, [logsOpen, transferOpen, findingOpen, photosOpen, changesOpen, scannerOpen]);
+
+  // 🔥 Cuando cualquier pestaña guarde algo, recargar Stock Global
+  useEffect(() => {
+    if (refreshTrigger > 0 && searchTerm.trim()) {
+      void buscar(searchTerm);
+    }
+  }, [refreshTrigger]);
+
   const pendingCount = Object.keys(pendingUpdates).length;
 
   return (
@@ -432,15 +475,8 @@ export function ControlStock() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-bold text-slate-800">Control de Stock</h1>
-          {cacheStatus !== "off" && (
-            <span className={"text-[10px] font-bold px-2 py-0.5 rounded-full " +
-              (cacheStatus === "ok" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
-              Inv: {cacheStatus === "ok" ? "✓ Cache" : "⟳ …"}
-            </span>
-          )}
         </div>
         
-        {/* 🔥 Pestañas */}
         <div className="flex bg-slate-200 p-1 rounded-lg">
           <button onClick={() => setActiveTab("global")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "global" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
             🌍 Stock Global
@@ -581,15 +617,15 @@ export function ControlStock() {
         </>
       )}
 
-            {activeTab === "admin" && (userRole === "admin" || userRole === "auditor") && (
-        <AdminAsignar adminId={currentUserId} />
-      )}
-
       {activeTab === "mio" && (
-        <MiInventario usuarioId={currentUserId} usuarioEmail={currentUserEmail} />
+        <MiInventario usuarioId={currentUserId} usuarioEmail={currentUserEmail} refreshTrigger={refreshTrigger} onDataChanged={() => setRefreshTrigger(prev => prev + 1)} />
       )}
 
-      {/* MODALES (Se mantienen igual, independientes de la pestaña) */}
+      {activeTab === "admin" && (userRole === "admin" || userRole === "auditor") && (
+        <AdminAsignar adminId={currentUserId} refreshTrigger={refreshTrigger} onDataChanged={() => setRefreshTrigger(prev => prev + 1)} />
+      )}
+
+      {/* MODALES */}
       {changesOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex justify-end">
           <div className="bg-white w-full max-w-md h-full overflow-y-auto p-5">
@@ -623,25 +659,16 @@ export function ControlStock() {
 
       {logsOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
+          <div className="bg-white rounded-2xl w-full max-w-6xl max-h-[90vh] overflow-hidden flex flex-col">
             <div className="bg-slate-800 text-white px-5 py-3 flex justify-between items-center">
               <h3 className="font-bold">📜 {logsType.toUpperCase()}</h3>
               <button onClick={() => setLogsOpen(false)} className="text-white">✕</button>
             </div>
-            <div className="flex-1 overflow-auto p-4">
-              {logsData.rows.length === 0 ? <p className="text-slate-400 text-center py-8">Sin registros</p> : (
-                <table className="w-full text-xs">
-                  <thead className="bg-slate-800 text-white">
-                    <tr>{logsData.headers.map((h, i) => <th key={i} className="p-2 text-left">{h}</th>)}</tr>
-                  </thead>
-                  <tbody>
-                    {logsData.rows.map((row, i) => (
-                      <tr key={i} className="border-b hover:bg-slate-50">
-                        {row.map((cell, j) => <td key={j} className="p-2">{cell}</td>)}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="flex-1 overflow-hidden flex flex-col">
+              {logsData.rows.length === 0 ? (
+                <p className="text-slate-400 text-center py-8">Sin registros</p>
+              ) : (
+                <TablaConFiltros headers={logsData.headers} rows={logsData.rows} />
               )}
             </div>
           </div>

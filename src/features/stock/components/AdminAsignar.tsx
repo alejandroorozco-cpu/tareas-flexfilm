@@ -12,7 +12,7 @@ interface UsuarioFirebase {
   email: string;
 }
 
-export function AdminAsignar({ adminId }: { adminId: string }) {
+export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { adminId: string; refreshTrigger?: number; onDataChanged?: () => void }) {
   const [usuarios, setUsuarios] = useState<UsuarioFirebase[]>([]);
   const [usuarioSeleccionado, setUsuarioSeleccionado] = useState<string>("");
   
@@ -21,7 +21,6 @@ export function AdminAsignar({ adminId }: { adminId: string }) {
   const [buscando, setBuscando] = useState(false);
   const [asignando, setAsignando] = useState(false);
 
-  // Cargar usuarios de Firebase
   useEffect(() => {
     const fetchUsuarios = async () => {
       try {
@@ -41,14 +40,13 @@ export function AdminAsignar({ adminId }: { adminId: string }) {
       }
     };
     fetchUsuarios();
-  }, []);
+  }, [refreshTrigger]);
 
   const buscarItems = () => {
     if (!searchTerm.trim()) return;
     setBuscando(true);
     const local = buscarEnCacheInventario(searchTerm);
     if (local && local.length > 0) {
-      // Mapeo rápido para mostrar en la lista
       const mapped = local.map((r, idx) => ({
         rowIndex: (r[9] as number) || (idx + 2),
         code: r[0]?.toString().trim() || '',
@@ -86,11 +84,13 @@ export function AdminAsignar({ adminId }: { adminId: string }) {
         item_code: item.code,
         item_descripcion: item.descripcion,
         locator_sugerido: item.locator,
+        organization_code: item.orgCode,
         cantidad_erp: item.cantidadERP,
         estado: "PENDIENTE",
         creado_por: adminId
       });
       toast.success(`Tarea asignada a ${userEmail}`);
+      onDataChanged?.();
     } catch (error) {
       console.error(error);
       toast.error("Error al asignar la tarea");
@@ -140,9 +140,9 @@ export function AdminAsignar({ adminId }: { adminId: string }) {
         {resultados.length > 0 && (
           <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
             {resultados.map((item) => (
-              <div key={item.rowIndex} className="flex justify-between items-center bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div key={`${item.rowIndex}-${item.orgCode}`} className="flex justify-between items-center bg-slate-50 border border-slate-200 rounded-lg p-3">
                 <div>
-                  <div className="font-bold text-blue-600">{item.code}</div>
+                  <div className="font-bold text-blue-600">{item.code} <span className="text-xs font-normal text-slate-500">({item.orgCode})</span></div>
                   <div className="text-xs text-slate-600 line-clamp-1">{item.descripcion}</div>
                   <div className="text-[10px] text-slate-400 mt-1">📍 {item.locator || "Sin ubicación"} · ERP: {item.cantidadERP}</div>
                 </div>

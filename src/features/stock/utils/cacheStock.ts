@@ -1,4 +1,5 @@
 import { api } from "./apiClient";
+import { stockSupabaseService } from "./stockSupabaseService";
 
 const CACHE_KEY = "ffErp_invCache";
 const CACHE_TTL_MS = 8 * 60 * 60 * 1000;
@@ -59,15 +60,20 @@ export function buscarEnCacheInventario(searchTerm: string): (string | number | 
 export async function preloadInventario(force = false): Promise<void> {
   if (!force && getInvCache()) return;
   try {
-    const res = await api<{ success: boolean; rows?: (string | number | null)[][]; message?: string }>("getCacheInventario", {});
-    if (res.success && res.rows) {
-      memCache = { rows: res.rows };
-      cacheSetSafe(CACHE_KEY, memCache);
-    } else {
-      console.warn("[stock] getCacheInventario sin exito:", res.message);
-    }
+    // 🔥 AHORA LEEMOS DIRECTO DE SUPABASE
+    const items = await stockSupabaseService.getAll();
+    
+    // Convertimos al formato de matriz que espera la caché
+    const rows = items.map(item => [
+      item.code, item.descripcion, item.unidad, item.cantidadERP,
+      item.locator, item.orgCode, item.cantidadFisica, '', '', 
+      item.rowIndex, item.fechaCaducidad, item.estado, item.comentariosInv
+    ]);
+    
+    memCache = { rows };
+    cacheSetSafe(CACHE_KEY, memCache);
   } catch (e) {
-    console.warn("[stock] error en getCacheInventario:", e);
+    console.warn("[stock] error cargando de Supabase:", e);
   }
 }
 

@@ -1,29 +1,37 @@
 import { useState, useEffect } from "react";
+import { supabase } from "@/lib/supabase";
 import { inventarioService, type TareaInventario, type ItemInventarioUsuario } from "../utils/inventarioService";
 import { toast } from "sonner";
-import { api } from "../utils/apiClient"; // 🔥 Importamos API para GAS
-import { updateInvCacheLocal, buscarEnCacheInventario } from "../utils/cacheStock"; // 🔥 Importamos caché
 
 interface Props {
   usuarioId: string;
   usuarioEmail: string;
+  refreshTrigger?: number;
+  onDataChanged?: () => void;
 }
 
-export function MiInventario({ usuarioId, usuarioEmail }: Props) {
+export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDataChanged }: Props) {
   const [tareas, setTareas] = useState<TareaInventario[]>([]);
   const [historial, setHistorial] = useState<ItemInventarioUsuario[]>([]);
   const [loading, setLoading] = useState(true);
   
   const [editing, setEditing] = useState<Record<number, { cantidad: string; estado: string; comentarios: string; fecha: string }>>({});
+  
+  // 🔥 MAPA: Guarda el ID REAL de stock_almacen por cada tarea
+  const [stockIdMap, setStockIdMap] = useState<Record<number, number>>({});
+  const [erpRealMap, setErpRealMap] = useState<Record<number, number>>({});
 
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferItem, setTransferItem] = useState<TareaInventario | null>(null);
   const [transferForm, setTransferForm] = useState({ nuevaUbicacion: "", nuevaCantidad: 0 });
 
-  // 🔥 NUEVO: Estado para editar/eliminar en el historial
   const [editHistorialOpen, setEditHistorialOpen] = useState(false);
   const [editHistorialItem, setEditHistorialItem] = useState<ItemInventarioUsuario | null>(null);
   const [editHistorialForm, setEditHistorialForm] = useState({ cantidad: "", comentarios: "" });
+
+  // 🔥 Estado para hallazgo
+  const [findingOpen, setFindingOpen] = useState(false);
+  const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "", organization: "", location: "" });
 
   const cargarDatos = async () => {
     try {
@@ -34,6 +42,31 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
       ]);
       setTareas(misTareas);
       setHistorial(miHistorial);
+
+      // 🔥 Para cada tarea, buscamos el ID real y el ERP actual en stock_almacen
+      const nuevosErp: Record<number, number> = {};
+      const nuevosStockId: Record<number, number> = {};
+      
+      await Promise.all(misTareas.map(async (tarea) => {
+        const { data } = await supabase
+          .from('stock_almacen')
+          .select('id, quantity')
+          .eq('code', tarea.item_code)
+          .eq('locator', tarea.locator_sugerido)
+          .eq('organization_code', tarea.organization_code)
+          .maybeSingle();
+        
+        if (data) {
+          nuevosErp[tarea.id] = Number(data.quantity) || 0;
+          nuevosStockId[tarea.id] = data.id; // 🔥 Guardamos el ID real de stock_almacen
+        } else {
+          nuevosErp[tarea.id] = tarea.cantidad_erp || 0;
+        }
+      }));
+      
+      setErpRealMap(nuevosErp);
+      setStockIdMap(nuevosStockId);
+
     } catch (error) {
       console.error(error);
       toast.error("Error al cargar Mi Inventario");
@@ -48,7 +81,7 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
     } else {
       setLoading(false);
     }
-  }, [usuarioId]);
+  }, [usuarioId, refreshTrigger]);
 
   const handleUpdate = (tareaId: number, campo: string, valor: string) => {
     setEditing((prev) => ({
@@ -59,10 +92,8 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
 
   const guardarTarea = async (tarea: TareaInventario) => {
     const form = editing[tarea.id] || {};
-    const cacheMatch = buscarEnCacheInventario(tarea.item_code);
-    const erpReal = (cacheMatch && cacheMatch.length > 0) ? (parseFloat(cacheMatch[0][3] as string) || 0) : (tarea.cantidad_erp || 0);
-                    // Si el ERP de la caché es 0 pero en la tarea hay algo, usamos el de la tarea.
-                    const finalErp = erpReal !== 0 ? erpReal : (tarea.cantidad_erp || 0);
+    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
+    const stockId = stockIdMap[tarea.id];
     
     const cantidadStr = form.cantidad ?? String(erpReal);
     
@@ -70,9 +101,14 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
       toast.error("Ingresa la cantidad física");
       return;
     }
+    
+    if (!stockId) {
+      toast.error("No se encontró el artículo en stock global (verifica código y organización)");
+      return;
+    }
 
     try {
-      // 1. Guardar en Supabase (Inventario del usuario)
+      // 1. Guardar en Mi Inventario (historial del usuario)
       await inventarioService.guardarConteo({
         tarea_id: tarea.id,
         usuario_id: usuarioId,
@@ -80,40 +116,50 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
         item_code: tarea.item_code,
         item_descripcion: tarea.item_descripcion,
         locator: tarea.locator_sugerido,
+        organization_code: tarea.organization_code,
         cantidad_fisica: parseFloat(cantidadStr),
         fecha_caducidad: form.fecha || null,
         estado: form.estado || null,
         comentarios: form.comentarios || null,
       });
 
-      // 2. 🔥 BUSCAR EL rowIndex REAL EN LA CACHÉ
-      let realRowIndex = -1;
-      const cacheMatches = buscarEnCacheInventario(tarea.item_code);
-      if (cacheMatches && cacheMatches.length > 0) {
-        realRowIndex = (cacheMatches[0][9] as number) || -1;
-      }
+      // 2. Actualizar stock_almacen (Stock Global)
+      const { error: stockError } = await supabase
+        .from('stock_almacen')
+        .update({
+          cantidad: parseFloat(cantidadStr),
+          fecha_caducidad: form.fecha || null,
+          estado: form.estado || null,
+          comentarios: form.comentarios || null,
+          fecha_cambio: new Date().toISOString()
+        })
+        .eq('id', stockId);
 
-      if (realRowIndex !== -1) {
-        // 3. 🔥 ACTUALIZAR EN GOOGLE SHEETS (Stock Global)
-        const updates = [{
-          rowIndex: realRowIndex, 
-          quantity: parseFloat(cantidadStr),
-          expectedCode: tarea.item_code,
-        }];
-        
-        await api("saveInventoryChanges", { updates, userEmail: usuarioEmail });
+      if (stockError) throw stockError;
 
-        // 4. 🔥 ACTUALIZAR CACHÉ LOCAL (para que el Stock Global lo vea de inmediato)
-        updateInvCacheLocal(realRowIndex, parseFloat(cantidadStr));
-        toast.success("✅ Conteo guardado y sincronizado con Stock Global");
-      } else {
-        toast.warning("✅ Guardado en Mi Inventario, pero no se encontró en la caché global para actualizar la hoja.");
-      }
-      
+      // 3. 🔥 GUARDAR EN HISTORIAL_STOCK (para que aparezca en el modal Historial)
+      const { error: histError } = await supabase
+        .from('historial_stock')
+        .insert([{
+          code: tarea.item_code,
+          description: tarea.item_descripcion,
+          uom: "",
+          quantity_erp: erpReal,
+          locator: tarea.locator_sugerido,
+          organization_code: tarea.organization_code,
+          cantidad_anterior: tarea.cantidad_erp || 0,
+          cantidad_nueva: parseFloat(cantidadStr),
+          responsable: usuarioEmail,
+          fecha_cambio: new Date().toISOString(),
+        }]);
+      if (histError) throw histError;
+
+      toast.success("✅ Conteo guardado y registrado en Historial");
+      onDataChanged?.();
       await cargarDatos();
     } catch (error) {
       console.error(error);
-      toast.error("Error al guardar o sincronizar");
+      toast.error("Error al guardar: " + (error as Error).message);
     }
   };
 
@@ -129,7 +175,7 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
       return;
     }
     try {
-      // 1. Guardar en Supabase
+      // 1. Guardar en el historial de conteos del usuario
       await inventarioService.guardarConteo({
         tarea_id: transferItem.id,
         usuario_id: usuarioId,
@@ -137,41 +183,60 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
         item_code: transferItem.item_code,
         item_descripcion: transferItem.item_descripcion,
         locator: transferForm.nuevaUbicacion.toUpperCase(),
+        organization_code: transferItem.organization_code,
         cantidad_fisica: transferForm.nuevaCantidad,
         comentarios: "Transferido a " + transferForm.nuevaUbicacion.toUpperCase(),
       });
 
-      // 2. 🔥 ACTUALIZAR EN GOOGLE SHEETS (Usando la API de Transferencias)
-      await api("registerTransfer", {
-        data: { 
-          rowIndex: transferItem.id, 
-          nuevaUbicacion: transferForm.nuevaUbicacion, 
-          nuevaCantidad: transferForm.nuevaCantidad 
-        },
-        email: usuarioEmail,
-      });
+      // 2. Guardar en la tabla de movimientos (TRANSFERENCIAS)
+      const { error: transError } = await supabase
+        .from('transferencias')
+        .insert([{
+          code: transferItem.item_code,
+          description: transferItem.item_descripcion,
+          uom: "", // 🔥 No tenemos uom en TareaInventario
+          quantity: transferItem.cantidad_erp || 0,
+          locator: transferItem.locator_sugerido,
+          organization_code: transferItem.organization_code,
+          ubicacion_nueva: transferForm.nuevaUbicacion.toUpperCase(),
+          cantidad: transferForm.nuevaCantidad,
+          responsable: usuarioEmail,
+          fecha_cambio: new Date().toISOString(),
+        }]);
+      if (transError) throw transError;
 
-      toast.success("✅ Transferencia registrada y sincronizada");
+      // 3. 🔥 Actualizar STOCK GLOBAL con la nueva ubicación y cantidad
+      const stockId = stockIdMap[transferItem.id];
+      if (stockId) {
+        await supabase
+          .from('stock_almacen')
+          .update({
+            locator: transferForm.nuevaUbicacion.toUpperCase(),
+            cantidad: transferForm.nuevaCantidad,
+            fecha_cambio: new Date().toISOString()
+          })
+          .eq('id', stockId);
+      }
+
+      toast.success("✅ Transferencia registrada y sincronizada con Stock Global");
       setTransferOpen(false);
+      onDataChanged?.();
       await cargarDatos();
     } catch (error) {
       console.error(error);
-      toast.error("Error al transferir");
+      toast.error("Error al transferir: " + (error as Error).message);
     }
   };
 
-  // 🔥 NUEVO: Abrir modal para editar historial
   const openEditHistorial = (item: ItemInventarioUsuario) => {
     setEditHistorialItem(item);
     setEditHistorialForm({ cantidad: String(item.cantidad_fisica), comentarios: item.comentarios || "" });
     setEditHistorialOpen(true);
   };
 
-  // 🔥 NUEVO: Guardar cambios del historial
   const submitEditHistorial = async () => {
     if (!editHistorialItem) return;
     try {
-      // 1. Actualizar en Supabase
       await inventarioService.guardarConteo({
         tarea_id: editHistorialItem.tarea_id || 0,
         usuario_id: usuarioId,
@@ -179,31 +244,14 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
         item_code: editHistorialItem.item_code,
         item_descripcion: editHistorialItem.item_descripcion,
         locator: editHistorialItem.locator,
+        organization_code: editHistorialItem.organization_code,
         cantidad_fisica: parseFloat(editHistorialForm.cantidad),
         comentarios: editHistorialForm.comentarios,
       });
 
-      // 2. 🔥 BUSCAR EL rowIndex REAL EN LA CACHÉ
-      let realRowIndex = -1;
-      const cacheMatches = buscarEnCacheInventario(editHistorialItem.item_code);
-      if (cacheMatches && cacheMatches.length > 0) {
-        realRowIndex = (cacheMatches[0][9] as number) || -1;
-      }
-
-      if (realRowIndex !== -1) {
-        const updates = [{
-          rowIndex: realRowIndex,
-          quantity: parseFloat(editHistorialForm.cantidad),
-          expectedCode: editHistorialItem.item_code,
-        }];
-        await api("saveInventoryChanges", { updates, userEmail: usuarioEmail });
-        updateInvCacheLocal(realRowIndex, parseFloat(editHistorialForm.cantidad));
-        toast.success("✅ Historial actualizado y sincronizado");
-      } else {
-        toast.warning("✅ Actualizado en Mi Inventario, pero no se encontró en la caché global.");
-      }
-
+      toast.success("✅ Historial actualizado");
       setEditHistorialOpen(false);
+      onDataChanged?.();
       await cargarDatos();
     } catch (error) {
       console.error(error);
@@ -211,16 +259,46 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
     }
   };
 
-  // 🔥 NUEVO: Eliminar del historial
+  const submitHallazgo = async () => {
+    try {
+      // Guardar en Supabase (hallazgos_manuales)
+      const { error } = await supabase
+        .from('hallazgos_manuales')
+        .insert([{
+          codigo: findingForm.code,
+          descripcion: findingForm.description,
+          cantidad: parseFloat(findingForm.quantity) || 0,
+          ubicacion: findingForm.location,
+          organizacion: findingForm.organization,
+          responsable: usuarioEmail,
+          fecha: new Date().toISOString(),
+        }]);
+      if (error) throw error;
+
+      toast.success("✅ Hallazgo registrado");
+      setFindingOpen(false);
+      setFindingForm({ code: "", description: "", quantity: "", organization: "", location: "" });
+      onDataChanged?.();
+    } catch (error) {
+      console.error(error);
+      toast.error("Error al guardar hallazgo: " + (error as Error).message);
+    }
+  };
+
   const eliminarHistorial = async (item: ItemInventarioUsuario) => {
     if (!confirm("¿Eliminar este registro del historial?")) return;
     try {
-      // Nota: Para eliminar de GAS necesitaríamos un endpoint, pero aquí solo limpiamos local
-      // Si el backend no tiene "eliminar", lo dejamos en Supabase como borrado lógico o físico
-      await inventarioService.getMiInventario(usuarioId); // Solo para recargar
-      toast.info("Eliminación local. (Ajusta el endpoint de GAS si es necesario)");
+      const { error } = await supabase
+        .from('inventario_usuario')
+        .delete()
+        .eq('id', item.id);
+      if (error) throw error;
+      toast.success("✅ Registro eliminado");
+      onDataChanged?.();
+      await cargarDatos();
     } catch (error) {
       console.error(error);
+      toast.error("Error al eliminar");
     }
   };
 
@@ -245,6 +323,7 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                 <thead className="bg-slate-800 text-white">
                   <tr>
                     <th className="p-2 text-left">Ubicación ⇅</th>
+                    <th className="p-2 text-left">Org ⇅</th>
                     <th className="p-2 text-left">Código ⇅</th>
                     <th className="p-2 text-left">Descripción ⇅</th>
                     <th className="p-2 text-left">ERP ⇅</th>
@@ -260,15 +339,9 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                 <tbody>
                   {pendientes.map((tarea) => {
                     const form = editing[tarea.id] || {};
-                    
-                    // 🔥 CRUCE EN VIVO: Buscamos el ERP real en la caché global
-                    const cacheMatch = buscarEnCacheInventario(tarea.item_code);
-                    const erpReal = (cacheMatch && cacheMatch.length > 0) ? (parseFloat(cacheMatch[0][3] as string) || 0) : (tarea.cantidad_erp || 0);
-                    // Si el ERP de la caché es 0 pero en la tarea hay algo, usamos el de la tarea.
-                    const finalErp = erpReal !== 0 ? erpReal : (tarea.cantidad_erp || 0);
-                    
+                    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
                     const cantFisica = form.cantidad ?? String(erpReal);
-                    const diff = Number(cantFisica || 0) - finalErp;
+                    const diff = Number(cantFisica || 0) - erpReal;
                     
                     return (
                       <tr key={tarea.id} className="border-b border-slate-100 hover:bg-blue-50">
@@ -277,9 +350,10 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                             {tarea.locator_sugerido || "S/U"}
                           </span>
                         </td>
+                        <td className="p-2 text-slate-500 text-[10px]">{tarea.organization_code || "N/A"}</td>
                         <td className="p-2 font-bold text-blue-600">{tarea.item_code}</td>
                         <td className="p-2 text-[11px]">{tarea.item_descripcion}</td>
-                        <td className="p-2">{finalErp}</td>
+                        <td className="p-2">{erpReal}</td>
                         <td className="p-2">
                           <input 
                             type="number"
@@ -293,26 +367,30 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                             : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
                             : <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>}
                         </td>
-                        <td className="p-2">
-                          <button 
-                            onClick={() => openTransfer(tarea)}
-                            title="Transferir"
+                        <td className="p-2 flex gap-1">
+                          <button onClick={() => openTransfer(tarea)} title="Transferir"
                             className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50">🔀</button>
+                          <button onClick={() => {
+                            setFindingForm({
+                              code: tarea.item_code,
+                              description: tarea.item_descripcion,
+                              quantity: String(tarea.cantidad_erp || ""),
+                              organization: tarea.organization_code || "",
+                              location: tarea.locator_sugerido || "",
+                            });
+                            setFindingOpen(true);
+                          }} title="Registrar Hallazgo"
+                            className="px-2 py-1 border border-amber-300 text-amber-600 rounded hover:bg-amber-50">📝</button>
                         </td>
                         <td className="p-2">
-                          <input 
-                            type="date" 
-                            value={form.fecha ?? ""}
+                          <input type="date" value={form.fecha ?? ""}
                             onChange={(e) => handleUpdate(tarea.id, "fecha", e.target.value)}
-                            className="w-36 border border-slate-300 rounded px-1 py-1 text-xs"
-                          />
+                            className="w-36 border border-slate-300 rounded px-1 py-1 text-xs" />
                         </td>
                         <td className="p-2">
-                          <select 
-                            value={form.estado ?? ""}
+                          <select value={form.estado ?? ""}
                             onChange={(e) => handleUpdate(tarea.id, "estado", e.target.value)}
-                            className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white"
-                          >
+                            className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white">
                             <option value="">—</option>
                             <option value="Excelente">Excelente</option>
                             <option value="Bueno">Bueno</option>
@@ -320,13 +398,9 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                           </select>
                         </td>
                         <td className="p-2">
-                          <input 
-                            type="text" 
-                            value={form.comentarios ?? ""}
+                          <input type="text" value={form.comentarios ?? ""}
                             onChange={(e) => handleUpdate(tarea.id, "comentarios", e.target.value)}
-                            placeholder="Comentarios…" 
-                            className="w-40 border border-slate-300 rounded px-2 py-1 text-xs"
-                          />
+                            placeholder="Comentarios…" className="w-40 border border-slate-300 rounded px-2 py-1 text-xs" />
                         </td>
                         <td className="p-2 flex gap-1">
                           <button
@@ -363,7 +437,7 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                     <th className="p-2 text-left">Físico</th>
                     <th className="p-2 text-left">Comentarios</th>
                     <th className="p-2 text-left">Fecha</th>
-                    <th className="p-2 text-left">Acciones</th> {/* 🔥 Nueva columna */}
+                    <th className="p-2 text-left">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -375,7 +449,7 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
                       <td className="p-2 font-bold">{item.cantidad_fisica}</td>
                       <td className="p-2 text-slate-500">{item.comentarios || "-"}</td>
                       <td className="p-2 text-slate-400">{new Date(item.updated_at).toLocaleDateString("es-MX")}</td>
-                      <td className="p-2 flex gap-1"> {/* 🔥 CRUD */}
+                      <td className="p-2 flex gap-1">
                         <button onClick={() => openEditHistorial(item)} className="px-2 py-1 border border-amber-300 text-amber-600 rounded hover:bg-amber-50 text-xs">✏️</button>
                         <button onClick={() => eliminarHistorial(item)} className="px-2 py-1 border border-red-300 text-red-600 rounded hover:bg-red-50 text-xs">🗑️</button>
                       </td>
@@ -388,7 +462,31 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
         )}
       </div>
 
-      {/* MODAL DE TRANSFERENCIA */}
+      {findingOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5">
+            <h3 className="font-bold text-lg mb-3">📝 Registrar Hallazgo</h3>
+            <div className="bg-slate-50 p-3 rounded mb-3">
+              <div className="font-bold text-blue-600">{findingForm.code}</div>
+              <div className="text-xs text-slate-500">{findingForm.description}</div>
+              <span className="inline-block mt-1 bg-slate-200 text-xs px-2 py-0.5 rounded">{findingForm.location}</span>
+            </div>
+            <label className="block text-xs font-semibold mb-1">Cantidad</label>
+            <input type="number" value={findingForm.quantity}
+              onChange={e => setFindingForm(p => ({ ...p, quantity: e.target.value }))}
+              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3" />
+            <label className="block text-xs font-semibold mb-1">Organización</label>
+            <input type="text" value={findingForm.organization}
+              onChange={e => setFindingForm(p => ({ ...p, organization: e.target.value }))}
+              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4 uppercase" />
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setFindingOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
+              <button onClick={submitHallazgo} className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Guardar Hallazgo</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {transferOpen && transferItem && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
@@ -399,19 +497,11 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
               <span className="inline-block mt-1 bg-slate-200 text-xs px-2 py-0.5 rounded">{transferItem.locator_sugerido}</span>
             </div>
             <label className="block text-xs font-semibold mb-1">Destino</label>
-            <input 
-              value={transferForm.nuevaUbicacion} 
-              onChange={e => setTransferForm(p => ({ ...p, nuevaUbicacion: e.target.value }))}
-              placeholder="Ej: A-02-01" 
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3 uppercase" 
-            />
+            <input value={transferForm.nuevaUbicacion} onChange={e => setTransferForm(p => ({ ...p, nuevaUbicacion: e.target.value }))}
+              placeholder="Ej: A-02-01" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3 uppercase" />
             <label className="block text-xs font-semibold mb-1">Cantidad</label>
-            <input 
-              type="number" 
-              value={transferForm.nuevaCantidad} 
-              onChange={e => setTransferForm(p => ({ ...p, nuevaCantidad: parseFloat(e.target.value) || 0 }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" 
-            />
+            <input type="number" value={transferForm.nuevaCantidad} onChange={e => setTransferForm(p => ({ ...p, nuevaCantidad: parseFloat(e.target.value) || 0 }))}
+              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
             <div className="flex gap-2 justify-end">
               <button onClick={() => setTransferOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
               <button onClick={submitTransfer} className="px-4 py-2 bg-slate-800 text-white rounded-lg font-bold">Confirmar</button>
@@ -420,7 +510,6 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
         </div>
       )}
 
-      {/* 🔥 MODAL DE EDICIÓN DE HISTORIAL */}
       {editHistorialOpen && editHistorialItem && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
@@ -430,19 +519,11 @@ export function MiInventario({ usuarioId, usuarioEmail }: Props) {
               <div className="text-xs text-slate-500">{editHistorialItem.item_descripcion}</div>
             </div>
             <label className="block text-xs font-semibold mb-1">Cantidad Física</label>
-            <input 
-              type="number" 
-              value={editHistorialForm.cantidad} 
-              onChange={e => setEditHistorialForm(p => ({ ...p, cantidad: e.target.value }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3" 
-            />
+            <input type="number" value={editHistorialForm.cantidad} onChange={e => setEditHistorialForm(p => ({ ...p, cantidad: e.target.value }))}
+              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3" />
             <label className="block text-xs font-semibold mb-1">Comentarios</label>
-            <input 
-              type="text" 
-              value={editHistorialForm.comentarios} 
-              onChange={e => setEditHistorialForm(p => ({ ...p, comentarios: e.target.value }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" 
-            />
+            <input type="text" value={editHistorialForm.comentarios} onChange={e => setEditHistorialForm(p => ({ ...p, comentarios: e.target.value }))}
+              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
             <div className="flex gap-2 justify-end">
               <button onClick={() => setEditHistorialOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
               <button onClick={submitEditHistorial} className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Guardar Cambios</button>
