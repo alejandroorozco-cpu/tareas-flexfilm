@@ -99,7 +99,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   const guardarTarea = async (tarea: TareaInventario) => {
     const form = editing[tarea.id] || {};
-    const erpReal = tarea.cantidad_erp ?? 0;
+    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
     const stockId = stockIdMap[tarea.id];
     
     const cantidadStr = form.cantidad ?? String(erpReal);
@@ -155,7 +155,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
           quantity_erp: erpReal,
           locator: tarea.locator_sugerido,
           organization_code: tarea.organization_code,
-          cantidad_anterior: tarea.cantidad_erp || 0,
+          cantidad_anterior: erpReal,
           cantidad_nueva: parseFloat(cantidadStr),
           responsable: usuarioEmail,
           fecha_cambio: new Date().toISOString(),
@@ -173,7 +173,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   const openTransfer = (tarea: TareaInventario) => {
     setTransferItem(tarea);
-    setTransferForm({ nuevaUbicacion: "", nuevaCantidad: tarea.cantidad_erp || 0 });
+    setTransferForm({ nuevaUbicacion: "", nuevaCantidad: erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0 });
     setTransferOpen(true);
   };
 
@@ -183,6 +183,8 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
       return;
     }
     try {
+      const erpOrigen = erpRealMap[transferItem.id] ?? transferItem.cantidad_erp ?? 0;
+
       // 1. Guardar en el historial de conteos del usuario
       await inventarioService.guardarConteo({
         tarea_id: transferItem.id,
@@ -193,6 +195,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         locator: transferForm.nuevaUbicacion.toUpperCase(),
         organization_code: transferItem.organization_code,
         cantidad_fisica: transferForm.nuevaCantidad,
+        cantidad_erp_snapshot: erpOrigen,
         comentarios: "Transferido a " + transferForm.nuevaUbicacion.toUpperCase(),
       });
 
@@ -203,7 +206,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
           code: transferItem.item_code,
           description: transferItem.item_descripcion,
           uom: "", // 🔥 No tenemos uom en TareaInventario
-          quantity: transferItem.cantidad_erp || 0,
+          quantity: erpOrigen,
           locator: transferItem.locator_sugerido,
           organization_code: transferItem.organization_code,
           ubicacion_nueva: transferForm.nuevaUbicacion.toUpperCase(),
@@ -254,6 +257,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         locator: editHistorialItem.locator,
         organization_code: editHistorialItem.organization_code,
         cantidad_fisica: parseFloat(editHistorialForm.cantidad),
+        cantidad_erp_snapshot: editHistorialItem.cantidad_erp_snapshot ?? null,
         comentarios: editHistorialForm.comentarios,
       });
 
@@ -406,7 +410,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                 <tbody>
                   {pendientesPagina.map((tarea) => {
                     const form = editing[tarea.id] || {};
-                    const erpReal = tarea.cantidad_erp ?? 0;
+                    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
                     const cantFisica = form.cantidad ?? String(erpReal);
                     const diff = Number(cantFisica || 0) - erpReal;
                     

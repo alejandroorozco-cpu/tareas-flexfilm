@@ -85,7 +85,7 @@ export const inventarioService = {
           locator: data.locator,
           organization_code: data.organization_code || null,
           cantidad_fisica: data.cantidad_fisica,
-          cantidad_erp_snapshot: data.cantidad_erp_snapshot || null,
+          cantidad_erp_snapshot: data.cantidad_erp_snapshot ?? null,
           fecha_caducidad: data.fecha_caducidad || null,
           estado: data.estado || null,
           comentarios: data.comentarios || null,
@@ -114,6 +114,8 @@ export const inventarioService = {
           usuario_id: data.usuario_id,
           usuario_email: data.usuario_email,
           cantidad_fisica: data.cantidad_fisica,
+          cantidad_erp: data.cantidad_erp_snapshot ?? null,
+          diferencia: data.cantidad_fisica - (data.cantidad_erp_snapshot ?? 0),
           contado_at: new Date().toISOString(),
         },
         { onConflict: "code,locator,organization_code" }
