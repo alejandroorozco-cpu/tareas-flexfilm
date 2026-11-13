@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { inventarioService } from "../utils/inventarioService";
-import { buscarEnCacheInventario } from "../utils/cacheStock";
+import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { toast } from "sonner";
 import type { ItemInventario } from "../utils/typesStock";
 
@@ -42,30 +42,22 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
     fetchUsuarios();
   }, [refreshTrigger]);
 
-  const buscarItems = () => {
+  const buscarItems = async () => {
     if (!searchTerm.trim()) return;
     setBuscando(true);
-    const local = buscarEnCacheInventario(searchTerm);
-    if (local && local.length > 0) {
-      const mapped = local.map((r, idx) => ({
-        rowIndex: (r[9] as number) || (idx + 2),
-        code: r[0]?.toString().trim() || '',
-        descripcion: r[1]?.toString().trim() || '',
-        unidad: r[2]?.toString().trim() || '',
-        cantidadERP: parseFloat((r[3] as string) || "0") || 0,
-        locator: r[4]?.toString().trim() || '',
-        orgCode: r[5]?.toString().trim() || '',
-        cantidadFisica: null,
-        fechaCaducidad: '',
-        estado: '',
-        comentariosInv: '',
-      }));
-      setResultados(mapped);
-    } else {
-      setResultados([]);
-      toast.error("No se encontraron artículos");
+    try {
+      // 🔥 Buscar directo en Supabase (sin caché)
+      const results = await stockSupabaseService.search(searchTerm);
+      setResultados(results);
+      if (results.length === 0) {
+        toast.error("No se encontraron artículos");
+      }
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al buscar artículos");
+    } finally {
+      setBuscando(false);
     }
-    setBuscando(false);
   };
 
   const asignarTarea = async (item: ItemInventario) => {
