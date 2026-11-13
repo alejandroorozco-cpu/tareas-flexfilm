@@ -8,11 +8,12 @@ import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { MiInventario } from "./MiInventario";
 import { AdminAsignar } from "./AdminAsignar";
 import { TablaConFiltros } from "./TablaConFiltros";
+import { ReporteDiario } from "./ReporteDiario";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
 export function ControlStock() {
-  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin">("global");
+  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin" | "reporte">("global");
   const [searchTerm, setSearchTerm] = useState("");
   const [invData, setInvData] = useState<ItemInventario[]>([]);
   const [pendingUpdates, setPendingUpdates] = useState<Record<number, CambioPendiente>>({});
@@ -484,6 +485,9 @@ export function ControlStock() {
           <button onClick={() => setActiveTab("mio")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "mio" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
             📦 Mi Inventario
           </button>
+          <button onClick={() => setActiveTab("reporte")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "reporte" ? "bg-white text-purple-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+            📊 Reporte
+          </button>
           {(userRole === "admin" || userRole === "auditor") && (
             <button onClick={() => setActiveTab("admin")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "admin" ? "bg-white text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
               ⚙️ Asignar Tareas
@@ -615,6 +619,10 @@ export function ControlStock() {
             </button>
           )}
         </>
+      )}
+
+      {activeTab === "reporte" && (
+        <ReporteDiario />
       )}
 
       {activeTab === "mio" && (

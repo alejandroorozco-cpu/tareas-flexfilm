@@ -24,6 +24,7 @@ export interface ItemInventarioUsuario {
   locator: string;
   organization_code: string | null;
   cantidad_fisica: number;
+  cantidad_erp_snapshot: number | null;
   fecha_caducidad: string | null;
   estado: string | null;
   comentarios: string | null;
@@ -66,6 +67,7 @@ export const inventarioService = {
     locator: string;
     organization_code?: string | null;
     cantidad_fisica: number;
+    cantidad_erp_snapshot?: number | null;
     fecha_caducidad?: string | null;
     estado?: string | null;
     comentarios?: string | null;
@@ -82,6 +84,7 @@ export const inventarioService = {
           locator: data.locator,
           organization_code: data.organization_code || null,
           cantidad_fisica: data.cantidad_fisica,
+          cantidad_erp_snapshot: data.cantidad_erp_snapshot || null,
           fecha_caducidad: data.fecha_caducidad || null,
           estado: data.estado || null,
           comentarios: data.comentarios || null,

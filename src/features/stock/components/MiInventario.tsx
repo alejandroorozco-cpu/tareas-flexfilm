@@ -118,6 +118,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         locator: tarea.locator_sugerido,
         organization_code: tarea.organization_code,
         cantidad_fisica: parseFloat(cantidadStr),
+        cantidad_erp_snapshot: erpReal,
         fecha_caducidad: form.fecha || null,
         estado: form.estado || null,
         comentarios: form.comentarios || null,
