@@ -1,7 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { inventarioService, type TareaInventario, type ItemInventarioUsuario } from "../utils/inventarioService";
 import { toast } from "sonner";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+import { api } from "../utils/apiClient";
+import { stockSupabaseService } from "../utils/stockSupabaseService";
 
 interface Props {
   usuarioId: string;
@@ -14,545 +17,442 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const [tareas, setTareas] = useState<TareaInventario[]>([]);
   const [historial, setHistorial] = useState<ItemInventarioUsuario[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingIds, setSavingIds] = useState<Set<number>>(new Set());
   
-  const [editing, setEditing] = useState<Record<number, { cantidad: string; estado: string; comentarios: string; fecha: string }>>({});
-  
-  // 🔥 MAPA: Guarda el ID REAL de stock_almacen por cada tarea
   const [stockIdMap, setStockIdMap] = useState<Record<number, number>>({});
   const [erpRealMap, setErpRealMap] = useState<Record<number, number>>({});
+  // Mapa para descripciones reales (fix)
+  const [descMap, setDescMap] = useState<Record<number, string>>({});
+  
+  const [editing, setEditing] = useState<Record<number, any>>({});
 
+  // Paginación
+  const [pagina, setPagina] = useState(0);
+  const LIMITE = 50; 
+  const [hasMore, setHasMore] = useState(true);
+
+  // Filtros y Herramientas
+  const [filtroUbicacion, setFiltroUbicacion] = useState<string>("");
+  const [busqueda, setBusqueda] = useState("");
+  
+  // Estados de Modales y Scanner
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanContext, setScanContext] = useState<"search" | "hallazgo">("search");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const readerRef = useRef<BrowserMultiFormatReader | null>(null);
+
+  const [findingOpen, setFindingOpen] = useState(false);
+  const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "1", organization: "", location: "" });
+  
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferItem, setTransferItem] = useState<TareaInventario | null>(null);
   const [transferForm, setTransferForm] = useState({ nuevaUbicacion: "", nuevaCantidad: 0 });
 
-  const [editHistorialOpen, setEditHistorialOpen] = useState(false);
-  const [editHistorialItem, setEditHistorialItem] = useState<ItemInventarioUsuario | null>(null);
-  const [editHistorialForm, setEditHistorialForm] = useState({ cantidad: "", comentarios: "" });
+  // Modal Editar Historial
+  const [editHistOpen, setEditHistOpen] = useState(false);
+  const [editHistItem, setEditHistItem] = useState<ItemInventarioUsuario | null>(null);
+  const [editHistForm, setEditHistForm] = useState({ cantidad: "", comentarios: "" });
 
-  // 🔥 Paginación de tareas
-  const [paginaActual, setPaginaActual] = useState(1);
-  const TAREAS_POR_PAGINA = 40;
+  useEffect(() => {
+    if (usuarioId && usuarioId !== "uid-desconocido") cargarInicial();
+  }, [usuarioId, refreshTrigger]);
 
-  // 🔥 Filtro por ubicación
-  const [filtroUbicacion, setFiltroUbicacion] = useState<string>("");
-
-  // 🔥 Estado para hallazgo
-  const [findingOpen, setFindingOpen] = useState(false);
-  const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "", organization: "", location: "" });
-
-  const cargarDatos = async () => {
+  const cargarInicial = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const [misTareas, miHistorial] = await Promise.all([
-        inventarioService.getMisTareas(usuarioId),
-        inventarioService.getMiInventario(usuarioId),
-      ]);
-      setTareas(misTareas);
-      setHistorial(miHistorial);
+      // Carga rápida: primeras 50 tareas
+      const { data: tareasData } = await supabase
+        .from('tareas_inventario')
+        .select('*')
+        .eq('usuario_id', usuarioId)
+        .eq('estado', 'PENDIENTE')
+        .order('locator_sugerido', { ascending: true }) // Orden por ubicación (Plan)
+        .range(0, LIMITE - 1);
 
-      // 🔥 Para cada tarea, buscamos el ID real y el ERP actual en stock_almacen
-      const nuevosErp: Record<number, number> = {};
-      const nuevosStockId: Record<number, number> = {};
-      
-      await Promise.all(misTareas.map(async (tarea) => {
-        const { data } = await supabase
-          .from('stock_almacen')
-          .select('id, quantity')
-          .eq('code', tarea.item_code)
-          .eq('locator', tarea.locator_sugerido)
-          .eq('organization_code', tarea.organization_code)
-          .maybeSingle();
-        
-        if (data) {
-          nuevosErp[tarea.id] = Number(data.quantity) || 0;
-          nuevosStockId[tarea.id] = data.id; // 🔥 Guardamos el ID real de stock_almacen
-        } else {
-          nuevosErp[tarea.id] = tarea.cantidad_erp || 0;
-        }
-      }));
-      
-      setErpRealMap(nuevosErp);
-      setStockIdMap(nuevosStockId);
+      const { data: histData } = await supabase
+        .from('inventario_usuario')
+        .select('*')
+        .eq('usuario_id', usuarioId)
+        .order('updated_at', { ascending: false })
+        .limit(20);
 
+      setTareas(tareasData || []);
+      setHistorial(histData || []);
+      setHasMore((tareasData?.length || 0) === LIMITE);
+      setPagina(1);
+
+      if (tareasData) cargarDatosReales(tareasData);
     } catch (error) {
       console.error(error);
-      toast.error("Error al cargar Mi Inventario");
+      toast.error("Error al cargar");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    if (usuarioId && usuarioId !== "uid-desconocido") {
-      cargarDatos();
-    } else {
-      setLoading(false);
-    }
-  }, [usuarioId, refreshTrigger]);
+  // Carga ERP + Descripciones Reales (Fix Descripción)
+  const cargarDatosReales = async (lista: TareaInventario[]) => {
+    const nuevosErp: Record<number, number> = {};
+    const nuevosStockId: Record<number, number> = {};
+    const nuevasDesc: Record<number, string> = {};
 
-  const handleUpdate = (tareaId: number, campo: string, valor: string) => {
-    setEditing((prev) => ({
-      ...prev,
-      [tareaId]: { ...prev[tareaId], [campo]: valor },
-    }));
+    for (let i = 0; i < lista.length; i++) {
+      const t = lista[i];
+      // Buscamos en stock_almacen para tener la descripción real y el ID
+      const { data } = await supabase.from('stock_almacen').select('id, quantity, description').eq('code', t.item_code).eq('locator', t.locator_sugerido).eq('organization_code', t.organization_code).maybeSingle();
+      
+      if (data) { 
+        nuevosErp[t.id] = Number(data.quantity) || 0; 
+        nuevosStockId[t.id] = data.id; 
+        nuevasDesc[t.id] = data.description || t.item_descripcion; // Prioridad a la real
+      } else { 
+        nuevosErp[t.id] = t.cantidad_erp || 0; 
+        nuevasDesc[t.id] = t.item_descripcion;
+      }
+    }
+    setErpRealMap(prev => ({ ...prev, ...nuevosErp }));
+    setStockIdMap(prev => ({ ...prev, ...nuevosStockId }));
+    setDescMap(prev => ({ ...prev, ...nuevasDesc }));
   };
 
+  const cargarMas = async () => {
+    if (!hasMore || loading) return;
+    setLoading(true);
+    const from = pagina * LIMITE;
+    const { data } = await supabase.from('tareas_inventario').select('*').eq('usuario_id', usuarioId).eq('estado', 'PENDIENTE').order('locator_sugerido', { ascending: true }).range(from, from + LIMITE - 1);
+    if (data) {
+      setTareas(prev => [...prev, ...data]);
+      setHasMore(data.length === LIMITE);
+      setPagina(prev => prev + 1);
+      cargarDatosReales(data);
+    }
+    setLoading(false);
+  };
+
+  // --- SCANNER LOGIC ---
+  const startScanner = (ctx: "search" | "hallazgo") => {
+    setScanContext(ctx);
+    setScannerOpen(true);
+  };
+
+  useEffect(() => {
+    if (scannerOpen && videoRef.current) {
+      const reader = new BrowserMultiFormatReader();
+      readerRef.current = reader;
+      reader.decodeFromVideoDevice(undefined, videoRef.current, (result, err) => {
+        if (result) {
+          stopScanner();
+          const text = result.getText();
+          if (scanContext === "search") setBusqueda(text);
+          else if (scanContext === "hallazgo") setFindingForm(prev => ({ ...prev, code: text }));
+        }
+      });
+    }
+    return () => { 
+      if (readerRef.current) {
+        try { (readerRef.current as unknown as { reset?: () => void }).reset?.(); } catch {}
+        readerRef.current = null;
+      }
+    };
+  }, [scannerOpen, scanContext]);
+
+  const stopScanner = () => setScannerOpen(false);
+
+  // --- HALLAZGO LOGIC ---
+  const submitHallazgo = async () => {
+    try {
+      await stockSupabaseService.addHallazgoManual({
+        codigo: findingForm.code, descripcion: findingForm.description,
+        cantidad: parseFloat(findingForm.quantity) || 0, ubicacion: findingForm.location,
+        organizacion: findingForm.organization, responsable: usuarioEmail,
+      });
+      toast.success("✅ Hallazgo registrado");
+      setFindingOpen(false);
+      setFindingForm({ code: "", description: "", quantity: "1", organization: "", location: "" });
+      onDataChanged?.();
+    } catch (e) { toast.error("Error al guardar hallazgo"); }
+  };
+
+  // --- REORDEN LOGIC ---
+  const cargarReorden = async () => {
+    setLoading(true);
+    try {
+      const res = await api<{ success: boolean; results?: any[] }>("getReorderItems", { userEmail: usuarioEmail });
+      if (res.success && res.results) {
+        const fakeTareas: TareaInventario[] = res.results.map((r: any, idx: number) => ({
+            id: -idx, usuario_id: usuarioId, usuario_email: usuarioEmail,
+            item_code: r.code, item_descripcion: r.descripcion, locator_sugerido: r.locator,
+            organization_code: r.orgCode, cantidad_erp: r.cantidadERP, estado: "PENDIENTE",
+            creado_por: "reorden", created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+        }));
+        setTareas(fakeTareas);
+        setHasMore(false);
+        toast.info("Modo Reorden activado");
+      }
+    } catch (e) { toast.error("Error al cargar reorden"); }
+    finally { setLoading(false); }
+  };
+
+  // --- GUARDADO NINJA ---
   const guardarTarea = async (tarea: TareaInventario) => {
+    if (tarea.id < 0) return toast.error("No se puede guardar en modo Reorden");
+    
     const form = editing[tarea.id] || {};
     const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
     const stockId = stockIdMap[tarea.id];
-    
     const cantidadStr = form.cantidad ?? String(erpReal);
+    const descReal = descMap[tarea.id] || tarea.item_descripcion;
+
+    if (cantidadStr === "") return toast.error("Ingresa cantidad");
     
-    if (cantidadStr === "") {
-      toast.error("Ingresa la cantidad física");
-      return;
-    }
-    
-    if (!stockId) {
-      toast.error("No se encontró el artículo en stock global (verifica código y organización)");
-      return;
-    }
+    const nuevoHistorial: any = {
+        id: Date.now(), usuario_id: usuarioId, usuario_email: usuarioEmail,
+        item_code: tarea.item_code, item_descripcion: descReal,
+        locator: tarea.locator_sugerido, organization_code: tarea.organization_code,
+        cantidad_fisica: parseFloat(cantidadStr), cantidad_erp_snapshot: erpReal,
+        fecha_caducidad: form.fecha || null, estado: form.estado || null,
+        comentarios: form.comentarios || null, tarea_id: tarea.id,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+    };
+
+    setTareas(prev => prev.filter(t => t.id !== tarea.id));
+    setHistorial(prev => [nuevoHistorial, ...prev]);
+    setSavingIds(prev => new Set(prev).add(tarea.id));
 
     try {
-      // 1. Guardar en Mi Inventario (historial del usuario)
-      await inventarioService.guardarConteo({
-        tarea_id: tarea.id,
-        usuario_id: usuarioId,
-        usuario_email: usuarioEmail,
-        item_code: tarea.item_code,
-        item_descripcion: tarea.item_descripcion,
-        locator: tarea.locator_sugerido,
-        organization_code: tarea.organization_code,
-        cantidad_fisica: parseFloat(cantidadStr),
-        cantidad_erp_snapshot: erpReal,
-        fecha_caducidad: form.fecha || null,
-        estado: form.estado || null,
-        comentarios: form.comentarios || null,
-      });
+        await inventarioService.guardarConteo({
+            tarea_id: tarea.id, usuario_id: usuarioId, usuario_email: usuarioEmail,
+            item_code: tarea.item_code, item_descripcion: descReal,
+            locator: tarea.locator_sugerido, organization_code: tarea.organization_code,
+            cantidad_fisica: parseFloat(cantidadStr), cantidad_erp_snapshot: erpReal,
+            fecha_caducidad: form.fecha || null, estado: form.estado || null, comentarios: form.comentarios || null,
+        });
 
-      // 2. Actualizar stock_almacen (Stock Global)
-      const { error: stockError } = await supabase
-        .from('stock_almacen')
-        .update({
-          cantidad: parseFloat(cantidadStr),
-          fecha_caducidad: form.fecha || null,
-          estado: form.estado || null,
-          comentarios: form.comentarios || null,
-          fecha_cambio: new Date().toISOString()
-        })
-        .eq('id', stockId);
-
-      if (stockError) throw stockError;
-
-      // 3. 🔥 GUARDAR EN HISTORIAL_STOCK (para que aparezca en el modal Historial)
-      const { error: histError } = await supabase
-        .from('historial_stock')
-        .insert([{
-          code: tarea.item_code,
-          description: tarea.item_descripcion,
-          uom: "",
-          quantity_erp: erpReal,
-          locator: tarea.locator_sugerido,
-          organization_code: tarea.organization_code,
-          cantidad_anterior: erpReal,
-          cantidad_nueva: parseFloat(cantidadStr),
-          responsable: usuarioEmail,
-          fecha_cambio: new Date().toISOString(),
+        if (stockId) await supabase.from('stock_almacen').update({ cantidad: parseFloat(cantidadStr), fecha_cambio: new Date().toISOString() }).eq('id', stockId);
+        
+        await supabase.from('historial_stock').insert([{
+            code: tarea.item_code, description: descReal, locator: tarea.locator_sugerido,
+            organization_code: tarea.organization_code, cantidad_anterior: erpReal,
+            cantidad_nueva: parseFloat(cantidadStr), responsable: usuarioEmail, fecha_cambio: new Date().toISOString()
         }]);
-      if (histError) throw histError;
 
-      toast.success("✅ Conteo guardado y registrado en Historial");
-      onDataChanged?.();
-      await cargarDatos();
+        toast.success(`✅ ${tarea.item_code} guardado`);
+        onDataChanged?.();
     } catch (error) {
-      console.error(error);
-      toast.error("Error al guardar: " + (error as Error).message);
+        console.error(error);
+        toast.error("Error en segundo plano");
+    } finally {
+        setSavingIds(prev => { const n = new Set(prev); n.delete(tarea.id); return n; });
     }
   };
 
-  const openTransfer = (tarea: TareaInventario) => {
-    setTransferItem(tarea);
-    setTransferForm({ nuevaUbicacion: "", nuevaCantidad: erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0 });
+  // --- TRANSFERENCIA ---
+  const openTransfer = (t: TareaInventario) => {
+    setTransferItem(t);
+    setTransferForm({ nuevaUbicacion: "", nuevaCantidad: erpRealMap[t.id] ?? t.cantidad_erp ?? 0 });
     setTransferOpen(true);
   };
 
   const submitTransfer = async () => {
-    if (!transferItem || !transferForm.nuevaUbicacion.trim()) {
-      toast.error("Ingresa la ubicación destino");
-      return;
-    }
+    if (!transferItem) return;
     try {
-      const erpOrigen = erpRealMap[transferItem.id] ?? transferItem.cantidad_erp ?? 0;
+        const erpOrigen = erpRealMap[transferItem.id] ?? transferItem.cantidad_erp ?? 0;
+        const descReal = descMap[transferItem.id] || transferItem.item_descripcion;
+        
+        await inventarioService.guardarConteo({
+            tarea_id: transferItem.id, usuario_id: usuarioId, usuario_email: usuarioEmail,
+            item_code: transferItem.item_code, item_descripcion: descReal,
+            locator: transferForm.nuevaUbicacion.toUpperCase(), organization_code: transferItem.organization_code,
+            cantidad_fisica: transferForm.nuevaCantidad, cantidad_erp_snapshot: erpOrigen,
+            comentarios: "Transferido a " + transferForm.nuevaUbicacion.toUpperCase(),
+        });
 
-      // 1. Guardar en el historial de conteos del usuario
-      await inventarioService.guardarConteo({
-        tarea_id: transferItem.id,
-        usuario_id: usuarioId,
-        usuario_email: usuarioEmail,
-        item_code: transferItem.item_code,
-        item_descripcion: transferItem.item_descripcion,
-        locator: transferForm.nuevaUbicacion.toUpperCase(),
-        organization_code: transferItem.organization_code,
-        cantidad_fisica: transferForm.nuevaCantidad,
-        cantidad_erp_snapshot: erpOrigen,
-        comentarios: "Transferido a " + transferForm.nuevaUbicacion.toUpperCase(),
-      });
-
-      // 2. Guardar en la tabla de movimientos (TRANSFERENCIAS)
-      const { error: transError } = await supabase
-        .from('transferencias')
-        .insert([{
-          code: transferItem.item_code,
-          description: transferItem.item_descripcion,
-          uom: "", // 🔥 No tenemos uom en TareaInventario
-          quantity: erpOrigen,
-          locator: transferItem.locator_sugerido,
-          organization_code: transferItem.organization_code,
-          ubicacion_nueva: transferForm.nuevaUbicacion.toUpperCase(),
-          cantidad: transferForm.nuevaCantidad,
-          responsable: usuarioEmail,
-          fecha_cambio: new Date().toISOString(),
+        await supabase.from('transferencias').insert([{
+            code: transferItem.item_code, description: descReal, uom: "",
+            quantity: erpOrigen, locator: transferItem.locator_sugerido, organization_code: transferItem.organization_code,
+            ubicacion_nueva: transferForm.nuevaUbicacion.toUpperCase(), cantidad: transferForm.nuevaCantidad,
+            responsable: usuarioEmail, fecha_cambio: new Date().toISOString(),
         }]);
-      if (transError) throw transError;
 
-      // 3. 🔥 Actualizar STOCK GLOBAL con la nueva ubicación y cantidad
-      const stockId = stockIdMap[transferItem.id];
-      if (stockId) {
-        await supabase
-          .from('stock_almacen')
-          .update({
-            locator: transferForm.nuevaUbicacion.toUpperCase(),
-            cantidad: transferForm.nuevaCantidad,
-            fecha_cambio: new Date().toISOString()
-          })
-          .eq('id', stockId);
-      }
+        const stockId = stockIdMap[transferItem.id];
+        if (stockId) await supabase.from('stock_almacen').update({ locator: transferForm.nuevaUbicacion.toUpperCase(), cantidad: transferForm.nuevaCantidad, fecha_cambio: new Date().toISOString() }).eq('id', stockId);
 
-      toast.success("✅ Transferencia registrada y sincronizada con Stock Global");
-      setTransferOpen(false);
-      onDataChanged?.();
-      await cargarDatos();
-    } catch (error) {
-      console.error(error);
-      toast.error("Error al transferir: " + (error as Error).message);
-    }
+        toast.success("✅ Transferencia registrada");
+        setTransferOpen(false);
+        setTareas(prev => prev.filter(t => t.id !== transferItem.id));
+        onDataChanged?.();
+    } catch (e) { toast.error("Error al transferir"); }
   };
 
-  const openEditHistorial = (item: ItemInventarioUsuario) => {
-    setEditHistorialItem(item);
-    setEditHistorialForm({ cantidad: String(item.cantidad_fisica), comentarios: item.comentarios || "" });
-    setEditHistorialOpen(true);
+  // --- CRUD HISTORIAL ---
+  const openEditHist = (item: ItemInventarioUsuario) => {
+    setEditHistItem(item);
+    setEditHistForm({ cantidad: String(item.cantidad_fisica), comentarios: item.comentarios || "" });
+    setEditHistOpen(true);
   };
 
-  const submitEditHistorial = async () => {
-    if (!editHistorialItem) return;
+  const saveEditHist = async () => {
+    if (!editHistItem) return;
     try {
-      await inventarioService.guardarConteo({
-        tarea_id: editHistorialItem.tarea_id || 0,
-        usuario_id: usuarioId,
-        usuario_email: usuarioEmail,
-        item_code: editHistorialItem.item_code,
-        item_descripcion: editHistorialItem.item_descripcion,
-        locator: editHistorialItem.locator,
-        organization_code: editHistorialItem.organization_code,
-        cantidad_fisica: parseFloat(editHistorialForm.cantidad),
-        cantidad_erp_snapshot: editHistorialItem.cantidad_erp_snapshot ?? null,
-        comentarios: editHistorialForm.comentarios,
-      });
-
-      toast.success("✅ Historial actualizado");
-      setEditHistorialOpen(false);
-      onDataChanged?.();
-      await cargarDatos();
-    } catch (error) {
-      console.error(error);
-      toast.error("Error al actualizar");
-    }
+        await inventarioService.guardarConteo({
+            tarea_id: editHistItem.tarea_id || 0, usuario_id: usuarioId, usuario_email: usuarioEmail,
+            item_code: editHistItem.item_code, item_descripcion: editHistItem.item_descripcion,
+            locator: editHistItem.locator, organization_code: editHistItem.organization_code,
+            cantidad_fisica: parseFloat(editHistForm.cantidad), cantidad_erp_snapshot: editHistItem.cantidad_erp_snapshot,
+            comentarios: editHistForm.comentarios,
+        });
+        // Actualizar visualmente
+        setHistorial(prev => prev.map(h => h.id === editHistItem.id ? { ...h, cantidad_fisica: parseFloat(editHistForm.cantidad), comentarios: editHistForm.comentarios, updated_at: new Date().toISOString() } : h));
+        toast.success("✅ Historial actualizado");
+        setEditHistOpen(false);
+        onDataChanged?.();
+    } catch (e) { toast.error("Error al actualizar"); }
   };
 
-  const submitHallazgo = async () => {
+  const deleteHist = async (item: ItemInventarioUsuario) => {
+    if (!confirm("¿Eliminar este registro?")) return;
     try {
-      // Guardar en Supabase (hallazgos_manuales)
-      const { error } = await supabase
-        .from('hallazgos_manuales')
-        .insert([{
-          codigo: findingForm.code,
-          descripcion: findingForm.description,
-          cantidad: parseFloat(findingForm.quantity) || 0,
-          ubicacion: findingForm.location,
-          organizacion: findingForm.organization,
-          responsable: usuarioEmail,
-          fecha: new Date().toISOString(),
-        }]);
-      if (error) throw error;
-
-      toast.success("✅ Hallazgo registrado");
-      setFindingOpen(false);
-      setFindingForm({ code: "", description: "", quantity: "", organization: "", location: "" });
-      onDataChanged?.();
-    } catch (error) {
-      console.error(error);
-      toast.error("Error al guardar hallazgo: " + (error as Error).message);
-    }
+        await supabase.from('inventario_usuario').delete().eq('id', item.id);
+        setHistorial(prev => prev.filter(h => h.id !== item.id));
+        toast.success("Registro eliminado");
+        onDataChanged?.();
+    } catch (e) { toast.error("Error al eliminar"); }
   };
 
-  const eliminarHistorial = async (item: ItemInventarioUsuario) => {
-    if (!confirm("¿Eliminar este registro del historial?")) return;
-    try {
-      const { error } = await supabase
-        .from('inventario_usuario')
-        .delete()
-        .eq('id', item.id);
-      if (error) throw error;
-      toast.success("✅ Registro eliminado");
-      onDataChanged?.();
-      await cargarDatos();
-    } catch (error) {
-      console.error(error);
-      toast.error("Error al eliminar");
-    }
-  };
+  // Filtrado
+  const tareasFiltradas = tareas.filter(t => {
+    const matchUbicacion = filtroUbicacion ? t.locator_sugerido === filtroUbicacion : true;
+    const matchBusqueda = busqueda ? (t.item_code.toLowerCase().includes(busqueda.toLowerCase()) || (descMap[t.id] || t.item_descripcion).toLowerCase().includes(busqueda.toLowerCase())) : true;
+    return matchUbicacion && matchBusqueda;
+  });
 
-  if (loading) {
-    return <div className="p-10 text-center text-slate-400">Cargando inventario...</div>;
-  }
+  const ubicaciones = Array.from(new Set(tareas.map(t => t.locator_sugerido))).sort();
 
-  // 1. Filtrar por estado
-  const todasPendientes = tareas.filter((t) => t.estado === "PENDIENTE");
-
-  // 2. Obtener lista única de ubicaciones
-  const ubicacionesUnicas = Array.from(new Set(todasPendientes.map(t => t.locator_sugerido))).filter(Boolean).sort();
-
-  // 3. Filtrar por ubicación seleccionada (si hay)
-  const pendientes = filtroUbicacion 
-    ? todasPendientes.filter(t => t.locator_sugerido === filtroUbicacion)
-    : todasPendientes;
-
-  // 4. Paginar
-  const totalPaginas = Math.ceil(pendientes.length / TAREAS_POR_PAGINA);
-  const inicio = (paginaActual - 1) * TAREAS_POR_PAGINA;
-  const pendientesPagina = pendientes.slice(inicio, inicio + TAREAS_POR_PAGINA);
+  if (loading && tareas.length === 0) return <div className="p-10 text-center">Cargando...</div>;
 
   return (
-    <div className="space-y-6">
-      <div>
-        {/* 🔥 Filtro de Ubicación */}
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-3 flex items-center gap-3 flex-wrap">
-        <label className="text-xs font-bold text-blue-800">📍 Filtrar por Ubicación:</label>
-        <select
-          value={filtroUbicacion}
-          onChange={(e) => { setFiltroUbicacion(e.target.value); setPaginaActual(1); }}
-          className="border border-blue-300 rounded-lg px-3 py-1.5 text-sm bg-white font-semibold"
-        >
-          <option value="">Todas las ubicaciones ({todasPendientes.length})</option>
-          {ubicacionesUnicas.map(u => {
-            const count = todasPendientes.filter(t => t.locator_sugerido === u).length;
-            return (
-              <option key={u} value={u}>{u} ({count} tareas)</option>
-            );
-          })}
-        </select>
-        {filtroUbicacion && (
-          <button
-            onClick={() => { setFiltroUbicacion(""); setPaginaActual(1); }}
-            className="text-xs bg-red-100 text-red-700 px-3 py-1.5 rounded-lg font-bold hover:bg-red-200"
-          >
-            ✕ Limpiar filtro
-          </button>
-        )}
-      </div>
-
-      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h2 className="text-lg font-bold text-slate-800">📋 Tareas Pendientes ({todasPendientes.length})</h2>
-          {totalPaginas > 1 && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPaginaActual(p => Math.max(1, p - 1))}
-                disabled={paginaActual === 1}
-                className="px-3 py-1 text-xs font-bold border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
-              >← Anterior</button>
-              <span className="text-xs font-semibold text-slate-600">
-                Página {paginaActual} de {totalPaginas}
-              </span>
-              <button
-                onClick={() => setPaginaActual(p => Math.min(totalPaginas, p + 1))}
-                disabled={paginaActual === totalPaginas}
-                className="px-3 py-1 text-xs font-bold border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
-              >Siguiente →</button>
-            </div>
-          )}
+    <div className="space-y-4">
+      {/* BARRA DE HERRAMIENTAS */}
+      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-2 items-center justify-between">
+        <div className="flex gap-2 flex-1 min-w-[200px]">
+            <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar código o descripción..." className="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-blue-500" />
+            <button onClick={() => startScanner("search")} className="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-sm font-bold">📷</button>
         </div>
-        {pendientes.length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-slate-500 text-sm">
-            🎉 No tienes artículos pendientes por inventariar.
-          </div>
-        ) : (
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="min-w-[1100px] w-full text-xs">
-                <thead className="bg-slate-800 text-white">
-                  <tr>
-                    <th className="p-2 text-left">Ubicación ⇅</th>
-                    <th className="p-2 text-left">Org ⇅</th>
-                    <th className="p-2 text-left">Código ⇅</th>
-                    <th className="p-2 text-left">Descripción ⇅</th>
-                    <th className="p-2 text-left">ERP ⇅</th>
-                    <th className="p-2 text-left min-w-[90px]">Físico</th>
-                    <th className="p-2 text-left">Dif</th>
-                    <th className="p-2 text-left">Acción</th>
-                    <th className="p-2 text-left min-w-[150px]">Caducidad</th>
-                    <th className="p-2 text-left min-w-[135px]">Estado</th>
-                    <th className="p-2 text-left min-w-[170px]">Comentarios</th>
-                    <th className="p-2 text-left">Fotos</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pendientesPagina.map((tarea) => {
-                    const form = editing[tarea.id] || {};
-                    const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
-                    const cantFisica = form.cantidad ?? String(erpReal);
-                    const diff = Number(cantFisica || 0) - erpReal;
-                    
-                    return (
-                      <tr key={tarea.id} className="border-b border-slate-100 hover:bg-blue-50">
-                        <td className="p-2">
-                          <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">
-                            {tarea.locator_sugerido || tarea.locator_sugerido || "S/U"}
-                          </span>
-                        </td>
-                        <td className="p-2 text-slate-500 text-[10px]">{tarea.organization_code || "N/A"}</td>
-                        <td className="p-2 font-bold text-blue-600">{tarea.item_code}</td>
-                        <td className="p-2 text-[11px]">{tarea.item_descripcion}</td>
-                        <td className="p-2">{erpReal}</td>
-                        <td className="p-2">
-                          <input 
-                            type="number"
-                            value={cantFisica}
-                            onChange={(e) => handleUpdate(tarea.id, "cantidad", e.target.value)}
-                            className="w-20 border border-blue-400 rounded px-2 py-1 text-sm"
-                          />
-                        </td>
-                        <td className="p-2">
-                          {diff === 0 ? <span className="text-slate-400 text-xs">0</span>
-                            : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
-                            : <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>}
-                        </td>
-                        <td className="p-2 flex gap-1">
-                          <button onClick={() => openTransfer(tarea)} title="Transferir"
-                            className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50">🔀</button>
-                          <button onClick={() => {
-                            setFindingForm({
-                              code: tarea.item_code,
-                              description: tarea.item_descripcion,
-                              quantity: String(tarea.cantidad_erp || ""),
-                              organization: tarea.organization_code || "",
-                              location: tarea.locator_sugerido || "",
-                            });
-                            setFindingOpen(true);
-                          }} title="Registrar Hallazgo"
-                            className="px-2 py-1 border border-amber-300 text-amber-600 rounded hover:bg-amber-50">📝</button>
-                        </td>
-                        <td className="p-2">
-                          <input type="date" value={form.fecha ?? ""}
-                            onChange={(e) => handleUpdate(tarea.id, "fecha", e.target.value)}
-                            className="w-36 border border-slate-300 rounded px-1 py-1 text-xs" />
-                        </td>
-                        <td className="p-2">
-                          <select value={form.estado ?? ""}
-                            onChange={(e) => handleUpdate(tarea.id, "estado", e.target.value)}
-                            className="w-28 border border-slate-300 rounded px-1 py-1 text-xs bg-white">
-                            <option value="">—</option>
-                            <option value="Excelente">Excelente</option>
-                            <option value="Bueno">Bueno</option>
-                            <option value="Malo">Malo</option>
-                          </select>
-                        </td>
-                        <td className="p-2">
-                          <input type="text" value={form.comentarios ?? ""}
-                            onChange={(e) => handleUpdate(tarea.id, "comentarios", e.target.value)}
-                            placeholder="Comentarios…" className="w-40 border border-slate-300 rounded px-2 py-1 text-xs" />
-                        </td>
-                        <td className="p-2 flex gap-1">
-                          <button
-                            onClick={() => toast.info("Abre el módulo de fotos para " + tarea.item_code)}
-                            title="Agregar fotos"
-                            className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50">📷</button>
-                          <button onClick={() => guardarTarea(tarea)} className="px-3 py-1 bg-green-600 text-white font-bold rounded hover:bg-green-700 text-xs">💾</button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        <div className="flex gap-2 overflow-x-auto">
+             <select value={filtroUbicacion} onChange={e => setFiltroUbicacion(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white font-semibold">
+                <option value="">Todas ({tareas.length})</option>
+                {ubicaciones.map(u => <option key={u} value={u}>{u}</option>)}
+            </select>
+            <button onClick={cargarReorden} className="px-3 py-1.5 bg-amber-500 text-white rounded-lg text-sm font-bold whitespace-nowrap">⚠️ Reorden</button>
+            <button onClick={() => setFindingOpen(true)} className="px-3 py-1.5 bg-cyan-500 text-white rounded-lg text-sm font-bold whitespace-nowrap">➕ Hallazgo</button>
+            <button onClick={() => window.location.reload()} className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-sm font-bold whitespace-nowrap">🔄 Sync</button>
+        </div>
       </div>
 
-      <div>
-        <h2 className="text-lg font-bold text-slate-800 mb-3">✅ Historial de Conteos</h2>
-        {historial.length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-slate-400 text-sm">
-            Aún no has guardado ningún conteo.
-          </div>
-        ) : (
-          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-800 text-white">
-                  <tr>
-                    <th className="p-2 text-left">Código</th>
-                    <th className="p-2 text-left">Descripción</th>
-                    <th className="p-2 text-left">Ubicación</th>
-                    <th className="p-2 text-left">Físico</th>
-                    <th className="p-2 text-left">Comentarios</th>
-                    <th className="p-2 text-left">Fecha</th>
-                    <th className="p-2 text-left">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {historial.map((item) => (
-                    <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="p-2 font-bold text-blue-600">{item.item_code}</td>
-                      <td className="p-2">{item.item_descripcion}</td>
-                      <td className="p-2">{item.locator}</td>
-                      <td className="p-2 font-bold">{item.cantidad_fisica}</td>
-                      <td className="p-2 text-slate-500">{item.comentarios || "-"}</td>
-                      <td className="p-2 text-slate-400">{new Date(item.updated_at).toLocaleDateString("es-MX")}</td>
-                      <td className="p-2 flex gap-1">
-                        <button onClick={() => openEditHistorial(item)} className="px-2 py-1 border border-amber-300 text-amber-600 rounded hover:bg-amber-50 text-xs">✏️</button>
-                        <button onClick={() => eliminarHistorial(item)} className="px-2 py-1 border border-red-300 text-red-600 rounded hover:bg-red-50 text-xs">🗑️</button>
-                      </td>
+      {/* TABLA */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+            <table className="min-w-[1200px] w-full text-xs text-left">
+                <thead className="bg-slate-800 text-white uppercase">
+                    <tr>
+                        <th className="p-2">Ubicación</th><th className="p-2">Org</th><th className="p-2">Código</th>
+                        <th className="p-2">Descripción</th><th className="p-2 w-20">ERP</th><th className="p-2 w-24">Físico</th>
+                        <th className="p-2 w-16">Dif</th><th className="p-2 w-24">Acción</th><th className="p-2 min-w-[120px]">Caducidad</th>
+                        <th className="p-2 min-w-[100px]">Estado</th><th className="p-2 min-w-[150px]">Comentarios</th><th className="p-2">Fotos</th>
                     </tr>
-                  ))}
+                </thead>
+                <tbody>
+                    {tareasFiltradas.map(t => {
+                        const erp = erpRealMap[t.id] ?? t.cantidad_erp ?? 0;
+                        const fisico = editing[t.id]?.cantidad ?? erp;
+                        const diff = Number(fisico) - erp;
+                        const isSaving = savingIds.has(t.id);
+                        const desc = descMap[t.id] || t.item_descripcion; // Usar descripción real
+                        return (
+                            <tr key={t.id} className="border-b border-slate-100 hover:bg-blue-50 transition-colors">
+                                <td className="p-2 font-bold text-slate-700">{t.locator_sugerido}</td>
+                                <td className="p-2 text-slate-500">{t.organization_code}</td>
+                                <td className="p-2 font-mono text-blue-600">{t.item_code}</td>
+                                <td className="p-2 text-slate-600 max-w-[200px] truncate" title={desc}>{desc}</td>
+                                <td className="p-2 text-slate-500">{erp}</td>
+                                <td className="p-2"><input type="number" defaultValue={erp} onBlur={e => setEditing({...editing, [t.id]: {...editing[t.id], cantidad: e.target.value}})} className="w-full border border-blue-300 rounded px-1 py-0.5 text-sm font-bold text-blue-700" /></td>
+                                <td className={`p-2 font-bold text-center ${diff === 0 ? 'text-slate-400' : diff > 0 ? 'text-green-600' : 'text-red-600'}`}>{diff > 0 ? `+${diff}` : diff}</td>
+                                <td className="p-2 flex gap-1">
+                                    <button onClick={() => openTransfer(t)} className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50 text-xs">🔀</button>
+                                    <button onClick={() => guardarTarea(t)} disabled={isSaving} className={`px-2 py-1 rounded text-white font-bold text-xs ${isSaving ? 'bg-slate-400' : 'bg-green-600 hover:bg-green-700'}`}>{isSaving ? '...' : '💾'}</button>
+                                </td>
+                                <td className="p-2"><input type="date" defaultValue={editing[t.id]?.fecha || ""} onBlur={e => setEditing({...editing, [t.id]: {...editing[t.id], fecha: e.target.value}})} className="w-full border border-slate-300 rounded px-1 py-0.5 text-xs" /></td>
+                                <td className="p-2">
+                                    <select defaultValue={editing[t.id]?.estado || ""} onChange={e => setEditing({...editing, [t.id]: {...editing[t.id], estado: e.target.value}})} className="w-full border border-slate-300 rounded px-1 py-0.5 text-xs bg-white">
+                                        <option value="">—</option><option value="Excelente">Excelente</option><option value="Bueno">Bueno</option><option value="Malo">Malo</option>
+                                    </select>
+                                </td>
+                                <td className="p-2"><input type="text" defaultValue={editing[t.id]?.comentarios || ""} onBlur={e => setEditing({...editing, [t.id]: {...editing[t.id], comentarios: e.target.value}})} placeholder="Comentarios..." className="w-full border border-slate-300 rounded px-1 py-0.5 text-xs" /></td>
+                                <td className="p-2"><button className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50 text-xs">📷</button></td>
+                            </tr>
+                        )
+                    })}
                 </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+            </table>
+            {hasMore && (
+                <div className="p-4 text-center bg-slate-50 border-t">
+                    <button onClick={cargarMas} disabled={loading} className="px-6 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">
+                        {loading ? 'Cargando...' : 'Cargar más tareas'}
+                    </button>
+                </div>
+            )}
+        </div>
       </div>
 
+      {/* HISTORIAL CON CRUD */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <h3 className="font-bold text-slate-700 mb-2 text-sm">✅ Historial Reciente (Sesión)</h3>
+        <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100 text-slate-600 uppercase">
+                    <tr>
+                        <th className="p-2">Código</th><th className="p-2">Descripción</th><th className="p-2">Ubicación</th>
+                        <th className="p-2">Físico</th><th className="p-2">Comentarios</th><th className="p-2">Fecha</th><th className="p-2">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {historial.slice(0, 10).map(h => (
+                        <tr key={h.id} className="border-b border-slate-50 hover:bg-slate-50">
+                            <td className="p-2 font-bold text-blue-600">{h.item_code}</td>
+                            <td className="p-2 text-slate-600 truncate max-w-[150px]" title={h.item_descripcion}>{h.item_descripcion}</td>
+                            <td className="p-2 text-slate-500">{h.locator}</td>
+                            <td className="p-2 font-bold">{h.cantidad_fisica}</td>
+                            <td className="p-2 text-slate-500 truncate max-w-[100px]">{h.comentarios || "-"}</td>
+                            <td className="p-2 text-slate-400">{new Date(h.updated_at).toLocaleDateString()}</td>
+                            <td className="p-2 flex gap-1">
+                                <button onClick={() => openEditHist(h)} className="text-amber-600 hover:text-amber-800">✏️</button>
+                                <button onClick={() => deleteHist(h)} className="text-red-600 hover:text-red-800">🗑️</button>
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+      </div>
+
+      {/* MODALES (Hallazgo, Transferencia, Editar Hist, Scanner) */}
       {findingOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
-            <h3 className="font-bold text-lg mb-3">📝 Registrar Hallazgo</h3>
-            <div className="bg-slate-50 p-3 rounded mb-3">
-              <div className="font-bold text-blue-600">{findingForm.code}</div>
-              <div className="text-xs text-slate-500">{findingForm.description}</div>
-              <span className="inline-block mt-1 bg-slate-200 text-xs px-2 py-0.5 rounded">{findingForm.location}</span>
+            <h3 className="font-bold text-lg mb-3">➕ Registrar Hallazgo</h3>
+            <div className="flex gap-2 mb-2">
+              <input value={findingForm.code} onChange={e => setFindingForm(p => ({ ...p, code: e.target.value }))} placeholder="Código" className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none uppercase" />
+              <button onClick={() => startScanner("hallazgo")} className="px-3 border border-slate-300 rounded">📷</button>
             </div>
-            <label className="block text-xs font-semibold mb-1">Cantidad</label>
-            <input type="number" value={findingForm.quantity}
-              onChange={e => setFindingForm(p => ({ ...p, quantity: e.target.value }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3" />
-            <label className="block text-xs font-semibold mb-1">Organización</label>
-            <input type="text" value={findingForm.organization}
-              onChange={e => setFindingForm(p => ({ ...p, organization: e.target.value }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4 uppercase" />
+            <input value={findingForm.description} onChange={e => setFindingForm(p => ({ ...p, description: e.target.value }))} placeholder="Descripción" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-2" />
+            <div className="grid grid-cols-2 gap-2 mb-2">
+              <input type="number" value={findingForm.quantity} onChange={e => setFindingForm(p => ({ ...p, quantity: e.target.value }))} placeholder="Cant" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none" />
+              <input value={findingForm.organization} onChange={e => setFindingForm(p => ({ ...p, organization: e.target.value }))} placeholder="Org" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none" />
+            </div>
+            <input value={findingForm.location} onChange={e => setFindingForm(p => ({ ...p, location: e.target.value }))} placeholder="Ubicación" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
             <div className="flex gap-2 justify-end">
               <button onClick={() => setFindingOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
-              <button onClick={submitHallazgo} className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Guardar Hallazgo</button>
+              <button onClick={submitHallazgo} className="px-4 py-2 bg-cyan-500 text-white rounded-lg font-bold">Guardar</button>
             </div>
           </div>
         </div>
@@ -564,15 +464,12 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             <h3 className="font-bold text-lg mb-3">🔀 Transferir Material</h3>
             <div className="bg-slate-50 p-3 rounded mb-3">
               <div className="font-bold text-blue-600">{transferItem.item_code}</div>
-              <div className="text-xs text-slate-500">{transferItem.item_descripcion}</div>
-              <span className="inline-block mt-1 bg-slate-200 text-xs px-2 py-0.5 rounded">{transferItem.locator_sugerido}</span>
+              <div className="text-xs text-slate-500">{descMap[transferItem.id] || transferItem.item_descripcion}</div>
             </div>
             <label className="block text-xs font-semibold mb-1">Destino</label>
-            <input value={transferForm.nuevaUbicacion} onChange={e => setTransferForm(p => ({ ...p, nuevaUbicacion: e.target.value }))}
-              placeholder="Ej: A-02-01" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3 uppercase" />
+            <input value={transferForm.nuevaUbicacion} onChange={e => setTransferForm(p => ({ ...p, nuevaUbicacion: e.target.value }))} placeholder="Ej: A-02-01" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3 uppercase" />
             <label className="block text-xs font-semibold mb-1">Cantidad</label>
-            <input type="number" value={transferForm.nuevaCantidad} onChange={e => setTransferForm(p => ({ ...p, nuevaCantidad: parseFloat(e.target.value) || 0 }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
+            <input type="number" value={transferForm.nuevaCantidad} onChange={e => setTransferForm(p => ({ ...p, nuevaCantidad: parseFloat(e.target.value) || 0 }))} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
             <div className="flex gap-2 justify-end">
               <button onClick={() => setTransferOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
               <button onClick={submitTransfer} className="px-4 py-2 bg-slate-800 text-white rounded-lg font-bold">Confirmar</button>
@@ -581,24 +478,31 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         </div>
       )}
 
-      {editHistorialOpen && editHistorialItem && (
+      {editHistOpen && editHistItem && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
             <h3 className="font-bold text-lg mb-3">✏️ Editar Conteo</h3>
             <div className="bg-slate-50 p-3 rounded mb-3">
-              <div className="font-bold text-blue-600">{editHistorialItem.item_code}</div>
-              <div className="text-xs text-slate-500">{editHistorialItem.item_descripcion}</div>
+              <div className="font-bold text-blue-600">{editHistItem.item_code}</div>
+              <div className="text-xs text-slate-500">{editHistItem.item_descripcion}</div>
             </div>
             <label className="block text-xs font-semibold mb-1">Cantidad Física</label>
-            <input type="number" value={editHistorialForm.cantidad} onChange={e => setEditHistorialForm(p => ({ ...p, cantidad: e.target.value }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3" />
+            <input type="number" value={editHistForm.cantidad} onChange={e => setEditHistForm(p => ({ ...p, cantidad: e.target.value }))} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3" />
             <label className="block text-xs font-semibold mb-1">Comentarios</label>
-            <input type="text" value={editHistorialForm.comentarios} onChange={e => setEditHistorialForm(p => ({ ...p, comentarios: e.target.value }))}
-              className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
+            <input type="text" value={editHistForm.comentarios} onChange={e => setEditHistForm(p => ({ ...p, comentarios: e.target.value }))} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-4" />
             <div className="flex gap-2 justify-end">
-              <button onClick={() => setEditHistorialOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
-              <button onClick={submitEditHistorial} className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Guardar Cambios</button>
+              <button onClick={() => setEditHistOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
+              <button onClick={saveEditHist} className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Guardar Cambios</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {scannerOpen && (
+        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center">
+          <div className="relative w-full max-w-lg">
+            <video ref={videoRef} muted autoPlay playsInline className="w-full rounded-xl" />
+            <button onClick={stopScanner} className="absolute top-4 right-4 bg-white/90 text-slate-800 rounded-full w-10 h-10 font-bold">✕</button>
           </div>
         </div>
       )}
