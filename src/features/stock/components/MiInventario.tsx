@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { inventarioService, type TareaInventario, type ItemInventarioUsuario } from "../utils/inventarioService";
 import { toast } from "sonner";
-import { BrowserMultiFormatReader } from "@zxing/browser";
+import { Html5Qrcode } from "html5-qrcode";
 import { api } from "../utils/apiClient";
 import { stockSupabaseService } from "../utils/stockSupabaseService";
 
@@ -40,8 +40,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   // Estados de Modales y Scanner
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanContext, setScanContext] = useState<"search" | "hallazgo">("search");
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const readerRef = useRef<BrowserMultiFormatReader | null>(null);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
 
   const [findingOpen, setFindingOpen] = useState(false);
   const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "1", organization: "", location: "" });
@@ -239,7 +238,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     };
   }, [scannerOpen, scanContext]);
 
-  const stopScanner = () => setScannerOpen(false);
+  const stopScanner = () => setScannerOpen(false); // Ya no se usa directamente
 
   // --- HALLAZGO LOGIC ---
   const buscarDescripcionCatalogo = async (codigo: string) => {
@@ -733,10 +732,10 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
       )}
 
       {scannerOpen && (
-        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center">
-          <div className="relative w-full max-w-lg">
-            <video ref={videoRef} muted autoPlay playsInline className="w-full rounded-xl" />
-            <button onClick={stopScanner} className="absolute top-4 right-4 bg-white/90 text-slate-800 rounded-full w-10 h-10 font-bold">✕</button>
+        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center p-4">
+          <div className="relative w-full max-w-lg bg-white rounded-xl overflow-hidden">
+            <div id="reader" className="w-full"></div>
+            <button onClick={() => setScannerOpen(false)} className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 font-bold flex items-center justify-center z-10">✕</button>
           </div>
         </div>
       )}
