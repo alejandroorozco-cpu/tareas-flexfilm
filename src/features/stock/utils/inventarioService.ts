@@ -122,6 +122,40 @@ export const inventarioService = {
       );
     if (errorHist) console.warn("No se pudo guardar en historial_conteos:", errorHist);
 
+    // 🔥 LÓGICA DE CUARENTENA CENTRALIZADA
+    const cantidadFisicaNum = Number(data.cantidad_fisica);
+    const erpSnapshot = Number(data.cantidad_erp_snapshot ?? 0);
+    const faltante = erpSnapshot - cantidadFisicaNum;
+
+    if (faltante > 0) {
+      // Verificamos si ya existe un registro en cuarentena para este código y locación
+      const { data: existente } = await supabase
+        .from('cuarentena_stock')
+        .select('id, cantidad_fisica')
+        .match({ code: data.item_code, locator_origen: data.locator, organization_code: data.organization_code || "", estado: 'CUARENTENA' })
+        .limit(1);
+
+      if (existente && existente.length > 0) {
+        // Si ya existe, sumamos el faltante
+        const nuevaCant = existente[0].cantidad_fisica + faltante;
+        await supabase.from('cuarentena_stock')
+          .update({ cantidad_fisica: nuevaCant })
+          .eq('id', existente[0].id);
+      } else {
+        // Si no existe, creamos el registro
+        await supabase.from('cuarentena_stock').insert([{
+          code: data.item_code,
+          description: data.item_descripcion,
+          locator_origen: data.locator,
+          organization_code: data.organization_code || "",
+          cantidad_fisica: faltante,
+          usuario_id: data.usuario_id,
+          usuario_email: data.usuario_email,
+          estado: 'CUARENTENA'
+        }]);
+      }
+    }
+
     // 🔥 Motor v4 (solo algoritmo, sin IA): si al terminar esta tarea la
     // persona quedó por debajo de su piso, el motor le repone ubicaciones
     // completas en automático. Sin await: no bloquea el guardado. Si ya

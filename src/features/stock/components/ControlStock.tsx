@@ -482,9 +482,26 @@ export function ControlStock() {
 
   const submitManualFinding = async () => {
     try {
-      // Guardar directo en Supabase (hallazgos_manuales)
+      const codeUpper = findingForm.code.trim().toUpperCase();
+
+      // 🔥 1. Verificar si está en cuarentena antes de guardar
+      const { data: enCuarentena } = await supabase
+        .from('cuarentena_stock')
+        .select('locator_origen')
+        .eq('code', codeUpper)
+        .eq('estado', 'CUARENTENA')
+        .limit(1);
+
+      if (enCuarentena && enCuarentena.length > 0) {
+        showToast(`⛔ Este artículo está en cuarentena en ${enCuarentena[0].locator_origen}. Ve a la pestaña "Cuarentena" para recuperarlo.`, "error");
+        setFindingOpen(false);
+        setFindingForm({ code: "", description: "", quantity: "1", organization: "", location: "" });
+        return;
+      }
+
+      // 2. Si no está en cuarentena, guardar hallazgo
       await stockSupabaseService.addHallazgoManual({
-        codigo: findingForm.code,
+        codigo: codeUpper,
         descripcion: findingForm.description,
         cantidad: parseFloat(findingForm.quantity) || 0,
         ubicacion: findingForm.location,

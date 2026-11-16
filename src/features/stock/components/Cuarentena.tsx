@@ -70,7 +70,8 @@ export function Cuarentena() {
         .select('id, cantidad')
         .match({ 
           code: itemRecuperar.code, 
-          organization_code: itemRecuperar.organization_code 
+          organization_code: itemRecuperar.organization_code,
+          locator: itemRecuperar.locator_origen // 🔥 FIX: Filtramos también por locator
         })
         .limit(1);
 
