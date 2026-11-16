@@ -25,6 +25,8 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const [descMap, setDescMap] = useState<Record<number, string>>({});
   
   const [editing, setEditing] = useState<Record<number, any>>({});
+  const [pendingUpdates, setPendingUpdates] = useState<Record<number, any>>({});
+  const [changesOpen, setChangesOpen] = useState(false);
 
   // Paginación
   const [pagina, setPagina] = useState(0);
@@ -92,27 +94,104 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   // Carga ERP + Descripciones Reales (Fix Descripción)
   const cargarDatosReales = async (lista: TareaInventario[]) => {
+    if (lista.length === 0) return;
+
     const nuevosErp: Record<number, number> = {};
     const nuevosStockId: Record<number, number> = {};
     const nuevasDesc: Record<number, string> = {};
 
-    for (let i = 0; i < lista.length; i++) {
-      const t = lista[i];
-      // Buscamos en stock_almacen para tener la descripción real y el ID
-      const { data } = await supabase.from('stock_almacen').select('id, quantity, description').eq('code', t.item_code).eq('locator', t.locator_sugerido).eq('organization_code', t.organization_code).maybeSingle();
+    try {
+      // 1. Extraemos los códigos únicos
+      const codigosUnicos = Array.from(new Set(lista.map(t => t.item_code).filter(Boolean)));
       
-      if (data) { 
-        nuevosErp[t.id] = Number(data.quantity) || 0; 
-        nuevosStockId[t.id] = data.id; 
-        nuevasDesc[t.id] = data.description || t.item_descripcion; // Prioridad a la real
-      } else { 
-        nuevosErp[t.id] = t.cantidad_erp || 0; 
-        nuevasDesc[t.id] = t.item_descripcion;
+      if (codigosUnicos.length === 0) return;
+
+      // 2. Una sola consulta a Supabase (en lugar de N consultas)
+      const { data, error } = await supabase
+        .from('stock_almacen')
+        .select('id, quantity, description, cantidad, code, locator, organization_code')
+        .in('code', codigosUnicos);
+
+      if (error) throw error;
+
+      // 3. Mapeamos los resultados en memoria y detectamos fantasmas
+      const tareasFantasma: number[] = [];
+      const nuevoEditing: Record<number, any> = {};
+
+      lista.forEach(t => {
+        // 3a. Buscamos la coincidencia exacta por código, locator y organización
+        const matchExacto = data?.find(d => 
+          d.code === t.item_code && 
+          d.locator === t.locator_sugerido && 
+          d.organization_code === t.organization_code
+        );
+
+        // 3b. Si no existe NINGUNA coincidencia de ese código en el stock global, es una tarea fantasma
+        const existeCodigoEnStock = data?.some(d => d.code === t.item_code);
+        
+        if (!existeCodigoEnStock) {
+          tareasFantasma.push(t.id);
+          return; // Saltamos esta tarea
+        }
+
+        // 3c. Rescatamos descripción de cualquier almacén si la exacta está vacía
+        let descReal = matchExacto?.description;
+        if (!descReal && data) {
+          const matchGlobal = data.find(d => d.code === t.item_code && d.description);
+          if (matchGlobal) descReal = matchGlobal.description;
+        }
+
+        // 3d. SIEMPRE usamos el ERP y el Físico del Stock Global (ignoramos la tarea)
+        if (matchExacto) {
+          nuevosErp[t.id] = Number(matchExacto.quantity) || 0;
+          nuevosStockId[t.id] = matchExacto.id;
+          nuevasDesc[t.id] = descReal || t.item_descripcion;
+          
+          // Pre-cargamos el input físico con el valor real del Global
+          nuevoEditing[t.id] = { cantidad: String(matchExacto.cantidad ?? matchExacto.quantity ?? 0) };
+        } else {
+          // Si no hay match exacto, usamos el global por código
+          const matchGlobal = data?.find(d => d.code === t.item_code);
+          if (matchGlobal) {
+            nuevosErp[t.id] = Number(matchGlobal.quantity) || 0;
+            nuevosStockId[t.id] = matchGlobal.id;
+            nuevasDesc[t.id] = descReal || t.item_descripcion;
+            nuevoEditing[t.id] = { cantidad: String(matchGlobal.cantidad ?? matchGlobal.quantity ?? 0) };
+          } else {
+            nuevosErp[t.id] = t.cantidad_erp || 0;
+            nuevasDesc[t.id] = descReal || t.item_descripcion;
+          }
+        }
+      });
+
+      // Actualizamos el estado de los inputs con los valores del Global
+      if (Object.keys(nuevoEditing).length > 0) {
+        setEditing(prev => ({ ...prev, ...nuevoEditing }));
       }
+
+      // 4. Limpiamos de la base de datos las tareas que ya no existen en el stock
+      if (tareasFantasma.length > 0) {
+        console.log(`Limpiando ${tareasFantasma.length} tareas fantasma...`);
+        await supabase.from('tareas_inventario').delete().in('id', tareasFantasma);
+        
+        // Las quitamos del estado local para que desaparezcan de la pantalla inmediatamente
+        setTareas(prev => prev.filter(t => !tareasFantasma.includes(t.id)));
+      }
+
+      setErpRealMap(prev => ({ ...prev, ...nuevosErp }));
+      setStockIdMap(prev => ({ ...prev, ...nuevosStockId }));
+      setDescMap(prev => ({ ...prev, ...nuevasDesc }));
+
+    } catch (e) {
+      console.error("Error cargando datos reales:", e);
+      // Fallback a los datos de la tarea si falla la consulta
+      lista.forEach(t => {
+        nuevosErp[t.id] = t.cantidad_erp || 0;
+        nuevasDesc[t.id] = t.item_descripcion;
+      });
+      setErpRealMap(prev => ({ ...prev, ...nuevosErp }));
+      setDescMap(prev => ({ ...prev, ...nuevasDesc }));
     }
-    setErpRealMap(prev => ({ ...prev, ...nuevosErp }));
-    setStockIdMap(prev => ({ ...prev, ...nuevosStockId }));
-    setDescMap(prev => ({ ...prev, ...nuevasDesc }));
   };
 
   const cargarMas = async () => {
@@ -143,7 +222,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         if (result) {
           stopScanner();
           const text = result.getText();
-          if (scanContext === "search") setBusqueda(text);
+          if (scanContext === "search") { setBusqueda(text); }
           else if (scanContext === "hallazgo") setFindingForm(prev => ({ ...prev, code: text }));
         }
       });
@@ -193,7 +272,71 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     finally { setLoading(false); }
   };
 
-  // --- GUARDADO NINJA ---
+  // --- GUARDADO EN BOLSA ---
+  const regInvChange = (tareaId: number, val: string) => {
+    const newQty = val === '' ? '' : parseFloat(val);
+    const tarea = tareas.find(t => t.id === tareaId);
+    if (!tarea) return;
+
+    setPendingUpdates(prev => {
+      const copy = { ...prev };
+      if (newQty === '') delete copy[tareaId];
+      else {
+        copy[tareaId] = { 
+          tarea, 
+          cantidad_fisica: newQty,
+          form: editing[tareaId] || {} 
+        };
+      }
+      return copy;
+    });
+  };
+
+  const saveInvChanges = async () => {
+    if (Object.keys(pendingUpdates).length === 0) return;
+    setLoading(true);
+    
+    try {
+      const promesas = Object.values(pendingUpdates).map(async (update: any) => {
+        const { tarea, cantidad_fisica, form } = update;
+        const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
+        const stockId = stockIdMap[tarea.id];
+        const descReal = descMap[tarea.id] || tarea.item_descripcion;
+
+        await inventarioService.guardarConteo({
+            tarea_id: tarea.id, usuario_id: usuarioId, usuario_email: usuarioEmail,
+            item_code: tarea.item_code, item_descripcion: descReal,
+            locator: tarea.locator_sugerido, organization_code: tarea.organization_code,
+            cantidad_fisica, cantidad_erp_snapshot: erpReal,
+            fecha_caducidad: form.fecha || null, estado: form.estado || null, comentarios: form.comentarios || null,
+        });
+
+        if (stockId) await supabase.from('stock_almacen').update({ cantidad: cantidad_fisica, fecha_cambio: new Date().toISOString() }).eq('id', stockId);
+        
+        await supabase.from('historial_stock').insert([{
+            code: tarea.item_code, description: descReal, locator: tarea.locator_sugerido,
+            organization_code: tarea.organization_code, cantidad_anterior: erpReal,
+            cantidad_nueva: cantidad_fisica, responsable: usuarioEmail, fecha_cambio: new Date().toISOString()
+        }]);
+      });
+
+      await Promise.all(promesas);
+      toast.success(`✅ ${promesas.length} tareas guardadas correctamente`);
+      
+      // Limpiar bolsa y tareas
+      setTareas(prev => prev.filter(t => !pendingUpdates[t.id]));
+      setPendingUpdates({});
+      setChangesOpen(false);
+      onDataChanged?.();
+    } catch (error) {
+      console.error(error);
+      toast.error("Error al guardar algunas tareas");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // --- GUARDADO INDIVIDUAL (Para botón rápido) ---
   const guardarTarea = async (tarea: TareaInventario) => {
     if (tarea.id < 0) return toast.error("No se puede guardar en modo Reorden");
     
@@ -364,8 +507,8 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                 <tbody>
                     {tareasFiltradas.map(t => {
                         const erp = erpRealMap[t.id] ?? t.cantidad_erp ?? 0;
-                        const fisico = editing[t.id]?.cantidad ?? erp;
-                        const diff = Number(fisico) - erp;
+                        const fisico = editing[t.id]?.cantidad !== undefined ? Number(editing[t.id].cantidad) : erp;
+                        const diff = fisico - erp;
                         const isSaving = savingIds.has(t.id);
                         const desc = descMap[t.id] || t.item_descripcion; // Usar descripción real
                         return (
@@ -375,11 +518,23 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                                 <td className="p-2 font-mono text-blue-600">{t.item_code}</td>
                                 <td className="p-2 text-slate-600 max-w-[200px] truncate" title={desc}>{desc}</td>
                                 <td className="p-2 text-slate-500">{erp}</td>
-                                <td className="p-2"><input type="number" defaultValue={erp} onBlur={e => setEditing({...editing, [t.id]: {...editing[t.id], cantidad: e.target.value}})} className="w-full border border-blue-300 rounded px-1 py-0.5 text-sm font-bold text-blue-700" /></td>
+                                <td className="p-2">
+                                  <input 
+                                    type="number" 
+                                    value={editing[t.id]?.cantidad ?? String(erp)} 
+                                    onChange={e => {
+                                      setEditing({...editing, [t.id]: {...editing[t.id], cantidad: e.target.value}});
+                                      regInvChange(t.id, e.target.value);
+                                    }} 
+                                    className="w-full border border-blue-300 rounded px-1 py-0.5 text-sm font-bold text-blue-700" 
+                                  />
+                                </td>
                                 <td className={`p-2 font-bold text-center ${diff === 0 ? 'text-slate-400' : diff > 0 ? 'text-green-600' : 'text-red-600'}`}>{diff > 0 ? `+${diff}` : diff}</td>
                                 <td className="p-2 flex gap-1">
                                     <button onClick={() => openTransfer(t)} className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-50 text-xs">🔀</button>
-                                    <button onClick={() => guardarTarea(t)} disabled={isSaving} className={`px-2 py-1 rounded text-white font-bold text-xs ${isSaving ? 'bg-slate-400' : 'bg-green-600 hover:bg-green-700'}`}>{isSaving ? '...' : '💾'}</button>
+                                    <button onClick={() => guardarTarea(t)} disabled={isSaving} className={`px-2 py-1 rounded text-white font-bold text-xs ${isSaving ? 'bg-slate-400' : 'bg-green-600 hover:bg-green-700'}`}>
+                                      {pendingUpdates[t.id] ? '⏳' : (isSaving ? '...' : '💾')}
+                                    </button>
                                 </td>
                                 <td className="p-2"><input type="date" defaultValue={editing[t.id]?.fecha || ""} onBlur={e => setEditing({...editing, [t.id]: {...editing[t.id], fecha: e.target.value}})} className="w-full border border-slate-300 rounded px-1 py-0.5 text-xs" /></td>
                                 <td className="p-2">
@@ -493,6 +648,44 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             <div className="flex gap-2 justify-end">
               <button onClick={() => setEditHistOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
               <button onClick={saveEditHist} className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Guardar Cambios</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {Object.keys(pendingUpdates).length > 0 && (
+        <button onClick={() => setChangesOpen(true)}
+          className="fixed bottom-6 right-6 bg-green-600 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:bg-green-700 z-40 flex items-center gap-2">
+          🛒 Revisar <span className="bg-red-500 rounded-full px-2 py-0.5 text-xs">{Object.keys(pendingUpdates).length}</span>
+        </button>
+      )}
+
+      {changesOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex justify-end">
+          <div className="bg-white w-full max-w-md h-full overflow-y-auto p-5">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="font-bold text-lg">📋 Cambios Pendientes</h2>
+              <button onClick={() => setChangesOpen(false)} className="text-slate-500">✕</button>
+            </div>
+            <div className="space-y-2">
+              {Object.entries(pendingUpdates).map(([id, u]: [string, any]) => (
+                <div key={id} className="bg-slate-50 border-l-4 border-blue-500 rounded p-3">
+                  <div className="flex justify-between">
+                    <strong className="text-blue-600">{u.tarea.item_code}</strong>
+                    <span className="text-xs bg-slate-200 px-2 py-0.5 rounded">{u.tarea.locator_sugerido}</span>
+                  </div>
+                  <div className="flex justify-between mt-1 text-sm">
+                    <span className="text-slate-500">ERP: {erpRealMap[u.tarea.id] ?? u.tarea.cantidad_erp}</span>
+                    <span className="font-bold text-blue-600">→ {u.cantidad_fisica}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 grid gap-2">
+              <button onClick={saveInvChanges} disabled={loading}
+                className="bg-green-600 text-white font-bold py-3 rounded-lg disabled:opacity-50">✅ CONFIRMAR Y GUARDAR</button>
+              <button onClick={() => { if (confirm("¿Descartar todos los cambios?")) { setPendingUpdates({}); setChangesOpen(false); } }}
+                className="border border-red-300 text-red-600 font-semibold py-2 rounded-lg">🗑️ Descartar Todo</button>
             </div>
           </div>
         </div>

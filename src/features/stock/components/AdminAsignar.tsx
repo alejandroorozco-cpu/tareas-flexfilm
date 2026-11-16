@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 import { inventarioService } from "../utils/inventarioService";
 import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { toast } from "sonner";
@@ -20,6 +21,7 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
   const [resultados, setResultados] = useState<ItemInventario[]>([]);
   const [buscando, setBuscando] = useState(false);
   const [asignando, setAsignando] = useState(false);
+  const [cargandoPlan, setCargandoPlan] = useState(false);
 
   useEffect(() => {
     const fetchUsuarios = async () => {
@@ -91,8 +93,55 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
     }
   };
 
+  // Afinar tareas (motor v4, solo algoritmo, sin IA): reparte ubicaciones
+  // COMPLETAS a todos hasta su mínimo del día. Si alguien terminó, le pasa
+  // ubicaciones pendientes de quien va más cargado. Idempotente: si todos
+  // ya están en su piso, no crea nada.
+  const ejecutarPlanAutomatico = async () => {
+    if (!confirm("¿Afinar tareas? El motor reparte ubicaciones completas a todos hasta su mínimo del día.")) return;
+    setCargandoPlan(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("motor-stock", {
+        body: { accion: "afinar" },
+      });
+      if (error) throw error;
+      if (data && data.ok === false) throw new Error(data.error ?? "sin detalle");
+      const r = data?.resumen;
+      const robos = (r?.rebalanceros ?? []) as { de: string; a: string; locator: string; items: number }[];
+      toast.success(
+        r
+          ? `✅ Afinado: ${r.tareas_creadas ?? 0} tareas nuevas en ${r.ubicaciones_asignadas ?? 0} ubicaciones.` +
+            (robos.length > 0 ? ` Reparto: ${robos.map((x) => `${x.locator} de ${x.de} a ${x.a}`).join("; ")}.` : "") +
+            ((r.tareas_sin_uid?.length ?? 0) > 0 ? ` Sin UID: ${(r.tareas_sin_uid as string[]).join(", ")}.` : "")
+          : "Afinado.",
+      );
+      onDataChanged?.();
+    } catch (e: any) {
+      console.error(e);
+      toast.error("Error al afinar tareas: " + e.message);
+    } finally {
+      setCargandoPlan(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <div className="bg-emerald-50 border-2 border-emerald-500 rounded-xl p-4 mb-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-emerald-800">🚀 Motor de Asignación Automático</h2>
+            <p className="text-sm text-emerald-600">Asigna a cada persona sus artículos del día según su meta del plan.</p>
+          </div>
+          <button
+            onClick={ejecutarPlanAutomatico}
+            disabled={cargandoPlan}
+            className="px-6 py-3 bg-emerald-600 text-white font-bold rounded-xl shadow-lg hover:bg-emerald-700 transition disabled:opacity-50 flex items-center gap-2"
+          >
+            {cargandoPlan ? "Afinando…" : "✦ Afinar tareas"}
+          </button>
+        </div>
+      </div>
+
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
         <h2 className="text-lg font-bold text-blue-800 mb-2">📤 Asignar Tareas de Inventario</h2>
         <p className="text-sm text-blue-600 mb-4">Selecciona a un usuario, busca el artículo y envíalo a su lista de pendientes.</p>

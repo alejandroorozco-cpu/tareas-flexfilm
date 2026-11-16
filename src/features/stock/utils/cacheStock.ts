@@ -60,11 +60,21 @@ export function buscarEnCacheInventario(searchTerm: string): (string | number | 
 export async function preloadInventario(force = false): Promise<void> {
   if (!force && getInvCache()) return;
   try {
-    // 🔥 AHORA LEEMOS DIRECTO DE SUPABASE
-    const items = await stockSupabaseService.getAll();
+    // 🔥 AHORA LEEMOS DIRECTO DE SUPABASE CON PAGINACIÓN (evita límite de 1000)
+    const PAGE_SIZE = 1000;
+    let allItems: Awaited<ReturnType<typeof stockSupabaseService.getAll>> = [];
+    let from = 0;
+    let hasMore = true;
+
+    while (hasMore) {
+      const items = await stockSupabaseService.getRange(from, PAGE_SIZE);
+      allItems = [...allItems, ...items];
+      hasMore = items.length === PAGE_SIZE;
+      from += PAGE_SIZE;
+    }
     
     // Convertimos al formato de matriz que espera la caché
-    const rows = items.map(item => [
+    const rows = allItems.map(item => [
       item.code, item.descripcion, item.unidad, item.cantidadERP,
       item.locator, item.orgCode, item.cantidadFisica, '', '', 
       item.rowIndex, item.fechaCaducidad, item.estado, item.comentariosInv

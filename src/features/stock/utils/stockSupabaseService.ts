@@ -2,6 +2,31 @@ import { supabase } from "@/lib/supabase";
 import type { ItemInventario } from "./typesStock";
 
 export const stockSupabaseService = {
+  // Leer un rango de inventario (paginado) para no superar el límite de 1000
+  async getRange(from: number, limit: number): Promise<ItemInventario[]> {
+    const { data, error } = await supabase
+      .from('stock_almacen')
+      .select('*')
+      .order('locator', { ascending: true })
+      .range(from, from + limit - 1);
+
+    if (error) throw error;
+
+    return (data || []).map((r) => ({
+      rowIndex: r.id,
+      code: r.code || '',
+      descripcion: r.description || '',
+      unidad: r.uom || '',
+      cantidadERP: Number(r.quantity) || 0,
+      locator: r.locator || '',
+      orgCode: r.organization_code || '',
+      cantidadFisica: r.cantidad === null ? null : Number(r.cantidad),
+      fechaCaducidad: r.fecha_caducidad || '',
+      estado: r.estado || '',
+      comentariosInv: r.comentarios || '',
+    }));
+  },
+
   // Leer todo el inventario para la caché inicial
   async getAll(): Promise<ItemInventario[]> {
     const { data, error } = await supabase
@@ -36,15 +61,20 @@ export const stockSupabaseService = {
     // Si no hay términos, regresamos vacío
     if (terms.length === 0) return [];
 
-    // Construimos el filtro OR: code ILIKE %term% OR locator ILIKE %term% OR description ILIKE %term%
-    // Para hacerlo simple, buscaremos coincidencia parcial en los 3 campos usando el primer término más largo
-    const mainTerm = terms.reduce((a, b) => a.length > b.length ? a : b);
-    
-    const { data, error } = await supabase
-      .from('stock_almacen')
-      .select('*')
-      .or(`code.ilike.%${mainTerm}%,locator.ilike.%${mainTerm}%,description.ilike.%${mainTerm}%`)
-      .order('locator', { ascending: true });
+    // Escapar caracteres especiales de ILIKE (% y _) para evitar falsos positivos
+    const escaparIlike = (s: string) =>
+      s.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+
+    // Un .or() por cada término → Supabase los combina con AND entre bloques
+    let query = supabase.from('stock_almacen').select('*');
+    for (const t of terms) {
+      const safe = escaparIlike(t);
+      query = query.or(
+        `code.ilike.%${safe}%,locator.ilike.%${safe}%,description.ilike.%${safe}%`
+      );
+    }
+
+    const { data, error } = await query.order('locator', { ascending: true });
 
     if (error) throw error;
 

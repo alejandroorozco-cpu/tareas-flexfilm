@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { api } from "../utils/apiClient";
 import type { ItemInventario, TipoLog, CambioPendiente } from "../utils/typesStock";
 import { useAuthStore } from "@/store/authStore";
 import { supabase } from "@/lib/supabase";
+import * as XLSX from "xlsx";
 import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { MiInventario } from "./MiInventario";
 import { AdminAsignar } from "./AdminAsignar";
@@ -15,6 +16,7 @@ const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outli
 export function ControlStock() {
   const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin" | "reporte">("global");
   const [searchTerm, setSearchTerm] = useState("");
+  const [filtroOrg, setFiltroOrg] = useState<string>("todos");
   const [invData, setInvData] = useState<ItemInventario[]>([]);
   const [pendingUpdates, setPendingUpdates] = useState<Record<number, CambioPendiente>>({});
   const [sortDirs, setSortDirs] = useState<boolean[]>([true, true, true, true, true]);
@@ -469,6 +471,187 @@ export function ControlStock() {
     }
   }, [refreshTrigger]);
 
+  const invDataCorregida = useMemo(() => {
+    // Primero, creamos un diccionario con la mejor descripción y mejor ERP por cada código
+    const mejoresDatos: Record<string, { descripcion: string, erp: number }> = {};
+    
+    invData.forEach(item => {
+      if (!mejoresDatos[item.code]) {
+        mejoresDatos[item.code] = { descripcion: "", erp: 0 };
+      }
+      // Guardamos la descripción más larga que encontremos
+      if (item.descripcion && item.descripcion.length > mejoresDatos[item.code].descripcion.length) {
+        mejoresDatos[item.code].descripcion = item.descripcion;
+      }
+      // Guardamos el ERP más alto (o el que no sea 0)
+      if (item.cantidadERP > mejoresDatos[item.code].erp) {
+        mejoresDatos[item.code].erp = item.cantidadERP;
+      }
+    });
+
+    // Ahora recorremos la data original y rellenamos los huecos
+    return invData.map(item => {
+      return {
+        ...item,
+        descripcion: item.descripcion || mejoresDatos[item.code].descripcion || "",
+        cantidadERP: item.cantidadERP !== 0 ? item.cantidadERP : mejoresDatos[item.code].erp
+      };
+    });
+  }, [invData]);
+
+  const orgCodesUnicos = useMemo(() => {
+    const codes = invDataCorregida.map(i => i.orgCode).filter(Boolean);
+    return Array.from(new Set(codes)).sort();
+  }, [invData]);
+
+  const itemsFiltrados = useMemo(() => {
+    if (filtroOrg === "todos") return invDataCorregida;
+    return invDataCorregida.filter(i => i.orgCode === filtroOrg);
+  }, [invDataCorregida, filtroOrg]);
+
+    const generarExcel = (datos: ItemInventario[], nombreArchivo: string) => {
+    if (datos.length === 0) {
+      showToast("No hay datos para exportar", "error");
+      return;
+    }
+
+    const datosExportar = datos.map(item => ({
+      "Ubicación": item.locator,
+      "Almacén (Org)": item.orgCode,
+      "Código": item.code,
+      "Descripción": item.descripcion,
+      "Cant. ERP": item.cantidadERP,
+      "Cant. Física": item.cantidadFisica ?? "",
+      "Diferencia": (item.cantidadFisica ?? 0) - item.cantidadERP,
+      "Caducidad": item.fechaCaducidad || "",
+      "Estado": item.estado || "",
+      "Comentarios": item.comentariosInv || ""
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(datosExportar);
+    ws["!cols"] = [
+      { wch: 15 }, { wch: 12 }, { wch: 15 }, { wch: 40 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
+      { wch: 15 }, { wch: 30 }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Stock");
+    
+    const fecha = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `${nombreArchivo}_${fecha}.xlsx`);
+    showToast("Excel descargado correctamente", "success");
+  };
+  const exportarPantalla = () => generarExcel(itemsFiltrados, "Stock_Filtrado");
+  
+  const exportarTodo = async () => {
+    setLoading(true);
+    showToast("Descargando TODO el sistema (Stock, Historial, Hallazgos, Transferencias)...", "info");
+    try {
+      // 1. Traer Stock Global (Paginado)
+      const PAGE_SIZE = 1000;
+      let allStock: ItemInventario[] = [];
+      let from = 0;
+      let hasMore = true;
+      while (hasMore) {
+        const items = await stockSupabaseService.getRange(from, PAGE_SIZE);
+        allStock = [...allStock, ...items];
+        hasMore = items.length === PAGE_SIZE;
+        from += PAGE_SIZE;
+      }
+      
+      // 2. Traer Historial
+      const historialData = await stockSupabaseService.getHistorial();
+      
+      // 3. Traer Transferencias
+      const transferenciasData = await stockSupabaseService.getTransferencias();
+      
+      // 4. Traer Hallazgos Manuales
+      const hallazgosData = await stockSupabaseService.getHallazgosManuales();
+
+      if (allStock.length === 0) {
+        showToast("El inventario está vacío.", "error");
+        return;
+      }
+
+      // Crear el libro de Excel
+      const wb = XLSX.utils.book_new();
+
+      // Hoja 1: Stock
+      const wsStock = XLSX.utils.json_to_sheet(allStock.map(item => ({
+        "Ubicación": item.locator,
+        "Almacén (Org)": item.orgCode,
+        "Código": item.code,
+        "Descripción": item.descripcion,
+        "Cant. ERP": item.cantidadERP,
+        "Cant. Física": item.cantidadFisica ?? "",
+        "Diferencia": (item.cantidadFisica ?? 0) - item.cantidadERP,
+        "Caducidad": item.fechaCaducidad || "",
+        "Estado": item.estado || "",
+        "Comentarios": item.comentariosInv || ""
+      })));
+      XLSX.utils.book_append_sheet(wb, wsStock, "Stock");
+
+      // Hoja 2: Historial
+      if (historialData.length > 0) {
+        const wsHistorial = XLSX.utils.json_to_sheet(historialData.map(h => ({
+          "Código": h.code,
+          "Descripción": h.description,
+          "UOM": h.uom,
+          "ERP": h.quantity_erp,
+          "Locator": h.locator,
+          "Org": h.organization_code,
+          "Antes": h.cantidad_anterior,
+          "Después": h.cantidad_nueva,
+          "Responsable": h.responsable,
+          "Fecha": new Date(h.fecha_cambio || h.created_at).toLocaleString("es-MX")
+        })));
+        XLSX.utils.book_append_sheet(wb, wsHistorial, "Historial");
+      }
+
+      // Hoja 3: Hallazgos
+      if (hallazgosData.length > 0) {
+        const wsHallazgos = XLSX.utils.json_to_sheet(hallazgosData.map(h => ({
+          "Código": h.codigo,
+          "Descripción": h.descripcion,
+          "Cantidad": h.cantidad,
+          "Ubicación": h.ubicacion,
+          "Organización": h.organizacion,
+          "Responsable": h.responsable,
+          "Fecha": new Date(h.fecha || h.created_at).toLocaleString("es-MX")
+        })));
+        XLSX.utils.book_append_sheet(wb, wsHallazgos, "Hallazgos");
+      }
+
+      // Hoja 4: Transferencias
+      if (transferenciasData.length > 0) {
+        const wsTransferencias = XLSX.utils.json_to_sheet(transferenciasData.map(t => ({
+          "Código": t.code,
+          "Descripción": t.description,
+          "UOM": t.uom,
+          "Qty": t.quantity,
+          "Locator Origen": t.locator,
+          "Org": t.organization_code,
+          "Nueva Ubicación": t.ubicacion_nueva,
+          "Cantidad": t.cantidad,
+          "Responsable": t.responsable,
+          "Fecha": new Date(t.fecha_cambio || t.created_at).toLocaleString("es-MX")
+        })));
+        XLSX.utils.book_append_sheet(wb, wsTransferencias, "Transferencias");
+      }
+
+      const fecha = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `Reporte_Completo_${fecha}.xlsx`);
+      
+      showToast("Excel completo descargado correctamente", "success");
+    } catch (e) {
+      showToast("Error al descargar: " + (e as Error).message, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  
   const pendingCount = Object.keys(pendingUpdates).length;
 
   return (
@@ -498,20 +681,44 @@ export function ControlStock() {
 
       {activeTab === "global" && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-            <div className="flex gap-2 col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-2">
+            {/* Fila 1: Buscador (ocupa 2) + Selector (ocupa 1) + Escanear (ocupa 1) */}
+            <div className="flex gap-2 sm:col-span-2">
               <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
                 onKeyDown={e => { if (e.key === "Enter") buscar(); }}
                 placeholder="Código, ubicación…" className={INP + " uppercase"} />
               <button onClick={() => buscar()} disabled={loading}
                 className="px-4 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50">🔍</button>
             </div>
+            
+            <select 
+              value={filtroOrg} 
+              onChange={(e) => setFiltroOrg(e.target.value)}
+              className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white outline-none focus:border-blue-500 font-bold text-slate-700"
+            >
+              <option value="todos">🏢 Todos los almacenes</option>
+              {orgCodesUnicos.map(code => (
+                <option key={code} value={code}>{code}</option>
+              ))}
+            </select>
             <button onClick={() => startScanner("search")} className="px-3 py-2 bg-slate-800 text-white rounded-lg font-bold text-sm">📷 Escanear</button>
+
+            {/* Fila 2: Acciones principales */}
             <button onClick={loadReorder} disabled={loading} className="px-3 py-2 bg-amber-500 text-white rounded-lg font-bold text-sm disabled:opacity-50">⚠️ Reorden</button>
             <button onClick={() => setFindingOpen(true)} className="px-3 py-2 bg-cyan-500 text-white rounded-lg font-bold text-sm">➕ Hallazgo</button>
+            <div className="flex rounded-lg overflow-hidden">
+              <button onClick={exportarPantalla} title="Exportar solo lo que está en pantalla (con filtros)" className="flex-1 px-2 py-2 bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition border-r border-emerald-500">
+                📥 Excel Pantalla
+              </button>
+              <button onClick={exportarTodo} disabled={loading} title="Exportar todo el inventario real (sin filtros)" className="flex-1 px-2 py-2 bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                🌍 Excel Global
+              </button>
+            </div>
+            
+            {/* Fila 3: Sync (ocupa todo el ancho en móvil, 4 columnas en PC) */}
             <button onClick={syncStock} disabled={syncing} title="Cruza archivos de Drive contra el maestro"
-              className="px-3 py-2 bg-slate-900 text-white rounded-lg font-bold text-sm disabled:opacity-50">
-              {syncing ? "…" : "🔄 Sync"}
+              className="px-3 py-2 bg-slate-900 text-white rounded-lg font-bold text-sm disabled:opacity-50 sm:col-span-2 lg:col-span-4">
+              {syncing ? "Sincronizando…" : "🔄 Sincronizar todo"}
             </button>
           </div>
 
@@ -528,8 +735,7 @@ export function ControlStock() {
               <button onClick={() => setReorderMode(false)} className="text-amber-700 font-bold">✕</button>
             </div>
           )}
-
-          {invData.length === 0 ? (
+          {itemsFiltrados.length === 0 ? (
             <div className="bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center text-slate-400 text-sm">
               {loading ? "Cargando…" : "🔍 Usa el buscador o escanea un código"}
             </div>
@@ -554,7 +760,7 @@ export function ControlStock() {
                     </tr>
                   </thead>
                   <tbody>
-                    {invData.map(item => {
+                    {itemsFiltrados.map(item => {
                       const pending = pendingUpdates[item.rowIndex]?.quantity ?? (item.cantidadFisica ?? '');
                       const valNum = Number(pending || 0);
                       const diff = valNum - item.cantidadERP;
@@ -788,6 +994,19 @@ export function ControlStock() {
             <div className="absolute top-1/2 left-[10%] right-[10%] h-0.5 bg-red-500 shadow-[0_0_4px_red] pointer-events-none" />
             <button onClick={stopScanner}
               className="absolute top-4 right-4 bg-white/90 text-slate-800 rounded-full w-10 h-10 font-bold">✕</button>
+          </div>
+        </div>
+      )}
+
+      {/* OVERLAY DE CARGA GLOBAL */}
+      {loading && (
+        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center">
+          <div className="bg-white rounded-2xl p-8 flex flex-col items-center gap-4 shadow-2xl max-w-sm text-center">
+            <div className="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+            <div>
+              <h3 className="text-lg font-bold text-slate-800">Generando Excel...</h3>
+              <p className="text-sm text-slate-500 mt-1">Por favor espera, estamos descargando todo el stock, historial y hallazgos.</p>
+            </div>
           </div>
         </div>
       )}

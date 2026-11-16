@@ -1,74 +1,83 @@
-// ============================================================================
-// ARCHIVO: src/features/stock/components/MotorStock.tsx
-// Panel del motor de stock. ADITIVO: archivo nuevo, no toca ningún componente.
-// Cableado (2 líneas en PaginaStock.tsx):
-//   import { MotorStock } from "./components/MotorStock";
-//   ...y dentro del render, donde quieras: <MotorStock />
-// El panel corre la Edge Function "motor-stock" con la sesión del usuario.
-// La key de DeepSeek vive como secreto en Supabase, nunca en este archivo.
-// ============================================================================
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 
-interface RunMotor {
-  id: number;
-  iniciado_at: string;
-  estado: string;
+// Poner en false si el afinado debe ser SOLO con el botón manual.
+const AUTO_AFINAR = true;
+
+interface PersonaEstado {
+  nombre: string;
+  piso: number;
   pendientes: number;
-  por_cache: number;
-  por_reglas: number;
-  por_deepseek: number;
-  a_revision: number;
-  tokens_entrada: number;
-  tokens_salida: number;
-  costo_estimado_usd: number;
-  anomalias: Record<string, unknown>;
-  propuestas_creadas: number;
-  asignados?: number;
-  asignados_por_persona?: Record<string, number>;
-  asignados_sin_zona?: number;
-  tareas_creadas?: number;
-  tareas_por_persona?: Record<string, number>;
-  tareas_sin_uid?: string[];
-  error?: string | null;
+  contados_hoy: number;
+  contados_total: number;
+  tiene_uid: boolean;
 }
 
-interface Propuesta {
-  id: number;
-  zona: string;
-  persona_sugerida: string;
-  cantidad_items: number;
-  motivo: string | null;
-  estado: string;
-  created_at: string;
+interface EstadoMotor {
+  fecha: string;
+  por_persona: PersonaEstado[];
+  pool_items: number;
+  pool_ubicaciones: number;
+  ubicaciones_totales: number;
+  items_totales: number;
+  ritmo_items_dia: number;
+  proyeccion_cierre: string | null;
+  meta_interna: string;
+  fin_plan: string;
+  en_meta_interna: boolean;
+  en_plan: boolean;
+  sin_uid: string[];
+  sin_email: string[];
+  plan_sin_persona: string[];
+  ubicaciones_partidas: string[];
+  sin_locator: number;
+  ultima_corrida: {
+    id: number;
+    iniciado_at: string;
+    accion: string;
+    estado: string;
+    tareas_creadas: number;
+    ubicaciones_asignadas: number;
+    rebalanceros: { de: string; a: string; locator: string; items: number }[];
+  } | null;
 }
 
 function hoyISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function fechaCorta(iso: string | null): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
 export function MotorStock() {
-  const [run, setRun] = useState<RunMotor | null>(null);
-  const [propuestas, setPropuestas] = useState<Propuesta[]>([]);
+  const [estado, setEstado] = useState<EstadoMotor | null>(null);
   const [cargando, setCargando] = useState(false);
   const [mensaje, setMensaje] = useState("");
   const autoHecho = useRef(false);
 
-  async function cargarDatos() {
-    const { data: runs } = await supabase.from("motor_stock_runs")
-      .select("*").order("id", { ascending: false }).limit(1);
-    if (runs && runs.length > 0) setRun(runs[0] as RunMotor);
-    const { data: props } = await supabase.from("motor_stock_propuestas")
-      .select("id, zona, persona_sugerida, cantidad_items, motivo, estado, created_at")
-      .eq("estado", "PROPUESTA").order("created_at", { ascending: false });
-    setPropuestas((props ?? []) as Propuesta[]);
+  async function cargarEstado() {
+    const { data, error } = await supabase.functions.invoke("motor-stock", {
+      body: { accion: "revisar" },
+    });
+    if (error) {
+      setMensaje(`Error al revisar: ${error.message}`);
+      return;
+    }
+    if (data && data.ok === false) {
+      setMensaje(`Error: ${data.error ?? "sin detalle"}`);
+      return;
+    }
+    if (data?.estado) setEstado(data.estado as EstadoMotor);
   }
 
-  async function ejecutar() {
+  async function afinar() {
     setCargando(true);
     setMensaje("");
     const { data, error } = await supabase.functions.invoke("motor-stock", {
-      body: { accion: "revisar" },
+      body: { accion: "afinar" },
     });
     setCargando(false);
     if (error) {
@@ -80,146 +89,165 @@ export function MotorStock() {
       return;
     }
     const r = data?.resumen;
+    const robos = (r?.rebalanceros ?? []) as { de: string; a: string; locator: string; items: number }[];
     setMensaje(
       r
-        ? `Listo: ${r.pendientes} pendientes — caché ${r.por_cache}, reglas ${r.por_reglas}, DeepSeek ${r.por_deepseek}, a revisión ${r.a_revision}. Costo estimado: $${r.costo_estimado_usd ?? 0} USD.`
-        : "Corrida terminada.",
+        ? `Afinado: ${r.tareas_creadas ?? 0} tareas nuevas en ${r.ubicaciones_asignadas ?? 0} ubicaciones.` +
+          (robos.length > 0
+            ? ` Reparto: ${robos.map((x) => `${x.locator} de ${x.de} a ${x.a}`).join("; ")}.`
+            : "") +
+          ((r.tareas_sin_uid?.length ?? 0) > 0 ? ` Sin UID (no se les pudo crear): ${(r.tareas_sin_uid as string[]).join(", ")}.` : "")
+        : "Afinado.",
     );
-    cargarDatos();
+    cargarEstado();
   }
 
-  async function confirmarPropuesta(id: number) {
-    setCargando(true);
-    const { data, error } = await supabase.functions.invoke("motor-stock", {
-      body: { accion: "confirmar", propuesta_ids: [id] },
-    });
-    setCargando(false);
-    if (error) {
-      setMensaje(`Error: ${error.message}`);
-      return;
-    }
-    if (data?.sinUid && data.sinUid.length > 0) {
-      setMensaje(`A ${data.sinUid.join(", ")} le falta el UID en motor_stock_personas: agrégalo y vuelve a intentar.`);
-    } else {
-      setMensaje(`Tareas creadas para la propuesta #${id}.`);
-    }
-    cargarDatos();
-  }
-
-  // Auto-corrida: 1 vez al día, cuando alguien abre Stock después de las 6:00.
-  // Así Luis no mueve nada: el motor corre solo en la mañana.
   useEffect(() => {
-    cargarDatos();
-    if (autoHecho.current) return;
+    cargarEstado();
+    if (!AUTO_AFINAR || autoHecho.current) return;
     autoHecho.current = true;
     const ahora = new Date();
     if (ahora.getHours() < 6) return;
     supabase.from("motor_stock_runs").select("id").gte("iniciado_at", `${hoyISO()}T00:00:00`).limit(1)
       .then(({ data }) => {
-        if (!data || data.length === 0) ejecutar();
+        if (!data || data.length === 0) afinar();
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const anomalias = (run?.anomalias ?? {}) as Record<string, number>;
+  const pendientesTotales = (estado?.por_persona ?? []).reduce((n, p) => n + p.pendientes, 0);
+  const contadosHoy = (estado?.por_persona ?? []).reduce((n, p) => n + p.contados_hoy, 0);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 mb-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h2 className="text-base font-bold text-slate-800">🤖 Motor de stock</h2>
-        <button
-          onClick={ejecutar}
-          disabled={cargando}
-          className="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold text-sm disabled:opacity-50"
-        >
-          {cargando ? "Revisando…" : "▶ Ejecutar revisión"}
-        </button>
+        <h2 className="text-base font-bold text-slate-800">⚙️ Motor de tareas (algoritmo, sin IA)</h2>
+        <div className="flex gap-2">
+          <button
+            onClick={cargarEstado}
+            disabled={cargando}
+            className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold text-sm disabled:opacity-50"
+          >
+            Revisar estado
+          </button>
+          <button
+            onClick={afinar}
+            disabled={cargando}
+            className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold text-sm disabled:opacity-50"
+          >
+            {cargando ? "Afinando…" : "✦ Afinar tareas"}
+          </button>
+        </div>
       </div>
       <p className="text-xs text-slate-500 mt-1">
-        Clasifica lo nuevo (caché → reglas → DeepSeek), revisa diferencias y propone conteos.
-        Nada se asigna solo: las propuestas se confirman aquí abajo.
+        Ubicaciones completas, una a la vez, hasta el mínimo de cada persona (meta del plan, 40 por defecto).
+        Sin máximo visible para el equipo. Si alguien termina, el motor le pasa ubicaciones pendientes de quien va más cargado.
       </p>
 
       {mensaje && (
         <div className="mt-2 text-xs bg-blue-50 text-blue-800 rounded-lg px-3 py-2">{mensaje}</div>
       )}
 
-      {run && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
-          <div className="bg-slate-50 rounded-lg p-2">
-            <div className="text-[10px] text-slate-500 font-bold">ÚLTIMA CORRIDA</div>
-            <div className="text-sm font-bold">{new Date(run.iniciado_at).toLocaleString("es-MX")}</div>
-            <div className="text-xs">{run.estado}</div>
-          </div>
-          <div className="bg-slate-50 rounded-lg p-2">
-            <div className="text-[10px] text-slate-500 font-bold">CLASIFICADOS</div>
-            <div className="text-sm font-bold">
-              {run.por_cache + run.por_reglas + run.por_deepseek} de {run.pendientes}
+      {estado && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
+            <div className="bg-slate-50 rounded-lg p-2">
+              <div className="text-[10px] text-slate-500 font-bold">PENDIENTES (ÍTEMS)</div>
+              <div className="text-sm font-bold">{pendientesTotales}</div>
+              <div className="text-xs">contados hoy: {contadosHoy}</div>
             </div>
-            <div className="text-xs">caché {run.por_cache} · reglas {run.por_reglas} · DeepSeek {run.por_deepseek}</div>
-          </div>
-          <div className="bg-slate-50 rounded-lg p-2">
-            <div className="text-[10px] text-slate-500 font-bold">RESPONSABLES ASIGNADOS</div>
-            <div className="text-sm font-bold">{run.asignados ?? 0} artículos</div>
-            <div className="text-xs">
-              {run.asignados_por_persona
-                ? Object.entries(run.asignados_por_persona).map(([n, c]) => `${n}: ${c}`).join(" · ")
-                : "—"}
-              {(run.asignados_sin_zona ?? 0) > 0 && ` · sin zona en el plan: ${run.asignados_sin_zona}`}
+            <div className="bg-slate-50 rounded-lg p-2">
+              <div className="text-[10px] text-slate-500 font-bold">POR CONTAR (SIN ASIGNAR)</div>
+              <div className="text-sm font-bold">{estado.pool_items} ítems</div>
+              <div className="text-xs">{estado.pool_ubicaciones} ubicaciones libres</div>
             </div>
-          </div>
-          <div className="bg-slate-50 rounded-lg p-2">
-            <div className="text-[10px] text-slate-500 font-bold">TAREAS CREADAS</div>
-            <div className="text-sm font-bold">{run.tareas_creadas ?? 0} tareas de conteo</div>
-            <div className="text-xs">
-              {run.tareas_por_persona
-                ? Object.entries(run.tareas_por_persona).map(([n, c]) => `${n}: ${c}`).join(" · ")
-                : "—"}
-              {(run.tareas_sin_uid?.length ?? 0) > 0 && ` · sin UID (no se les pudo crear): ${(run.tareas_sin_uid ?? []).join(", ")}`}
+            <div className="bg-slate-50 rounded-lg p-2">
+              <div className="text-[10px] text-slate-500 font-bold">RITMO ACTUAL</div>
+              <div className="text-sm font-bold">{estado.ritmo_items_dia} ítems/día</div>
+              <div className="text-xs">últimos 7 días</div>
             </div>
-          </div>
-          <div className="bg-slate-50 rounded-lg p-2">
-            <div className="text-[10px] text-slate-500 font-bold">COSTO DEEPSEEK</div>
-            <div className="text-sm font-bold">${Number(run.costo_estimado_usd ?? 0).toFixed(4)} USD</div>
-            <div className="text-xs">{run.tokens_entrada + run.tokens_salida} tokens</div>
-          </div>
-          <div className="bg-slate-50 rounded-lg p-2">
-            <div className="text-[10px] text-slate-500 font-bold">A REVISIÓN</div>
-            <div className="text-sm font-bold">{run.a_revision}</div>
-            <div className="text-xs">
-              sin responsable {anomalias.sin_responsable ?? "—"} · dif. negativa {anomalias.diferencia_negativa ?? "—"}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {run && run.error && (
-        <div className="mt-2 text-xs bg-red-50 text-red-700 rounded-lg px-3 py-2">Error: {run.error}</div>
-      )}
-
-      <h3 className="text-sm font-bold text-slate-700 mt-4 mb-2">
-        Propuestas de conteo ({propuestas.length})
-      </h3>
-      {propuestas.length === 0 ? (
-        <p className="text-xs text-slate-400">Sin propuestas pendientes.</p>
-      ) : (
-        <div className="space-y-2">
-          {propuestas.map((p) => (
-            <div key={p.id} className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <div className={`rounded-lg p-2 ${estado.en_meta_interna ? "bg-emerald-50" : estado.en_plan ? "bg-amber-50" : "bg-red-50"}`}>
+              <div className="text-[10px] text-slate-500 font-bold">PROYECCIÓN DE CIERRE</div>
+              <div className="text-sm font-bold">{fechaCorta(estado.proyeccion_cierre)}</div>
               <div className="text-xs">
-                <span className="font-bold">{p.zona}</span> → {p.persona_sugerida} · {p.cantidad_items} artículos
-                {p.motivo && <div className="text-slate-500">{p.motivo}</div>}
+                {estado.proyeccion_cierre
+                  ? estado.en_meta_interna
+                    ? "en meta interna"
+                    : estado.en_plan
+                      ? "fuera de la meta interna, dentro del plan"
+                      : "fuera del plan"
+                  : "sin ritmo aún (falta contar)"}
               </div>
-              <button
-                onClick={() => confirmarPropuesta(p.id)}
-                disabled={cargando}
-                className="shrink-0 px-3 py-1.5 rounded-lg bg-green-600 text-white font-bold text-xs disabled:opacity-50"
-              >
-                Crear tareas
-              </button>
             </div>
-          ))}
-        </div>
+          </div>
+
+          <div className="mt-2 text-xs bg-slate-50 text-slate-600 rounded-lg px-3 py-2">
+            Solo admin — el equipo no ve esto: meta interna <b>{fechaCorta(estado.meta_interna)}</b> (1 mes) ·
+            plan oficial <b>{fechaCorta(estado.fin_plan)}</b> (2 meses) ·{" "}
+            {estado.ubicaciones_totales} ubicaciones · {estado.items_totales} ítems en almacén.
+            {estado.ultima_corrida && (
+              <> Última corrida: {estado.ultima_corrida.accion} · {new Date(estado.ultima_corrida.iniciado_at).toLocaleString("es-MX")} · {estado.ultima_corrida.tareas_creadas} tareas · {estado.ultima_corrida.ubicaciones_asignadas} ubicaciones.</>
+            )}
+          </div>
+
+          <h3 className="text-sm font-bold text-slate-700 mt-4 mb-2">Por persona</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-500 border-b">
+                  <th className="py-1 pr-2">Persona</th>
+                  <th className="py-1 pr-2">Piso/día</th>
+                  <th className="py-1 pr-2">Pendientes</th>
+                  <th className="py-1 pr-2">Contados hoy</th>
+                  <th className="py-1 pr-2">Contados total</th>
+                  <th className="py-1">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {estado.por_persona.map((p) => (
+                  <tr key={p.nombre} className="border-b last:border-0">
+                    <td className="py-1 pr-2 font-bold">{p.nombre}</td>
+                    <td className="py-1 pr-2">{p.piso}</td>
+                    <td className="py-1 pr-2">{p.pendientes}</td>
+                    <td className="py-1 pr-2">{p.contados_hoy}</td>
+                    <td className="py-1 pr-2">{p.contados_total}</td>
+                    <td className="py-1">
+                      {!p.tiene_uid ? (
+                        <span className="text-red-600 font-bold">sin UID</span>
+                      ) : p.pendientes >= p.piso ? (
+                        <span className="text-emerald-700">al día</span>
+                      ) : p.pendientes === 0 ? (
+                        <span className="text-amber-700 font-bold">sin trabajo (se le repone solo)</span>
+                      ) : (
+                        <span className="text-amber-700">por debajo del piso</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {(estado.sin_uid.length > 0 || estado.sin_email.length > 0 || estado.ubicaciones_partidas.length > 0 || estado.sin_locator > 0 || estado.plan_sin_persona.length > 0) && (
+            <div className="mt-3 text-xs bg-amber-50 text-amber-800 rounded-lg px-3 py-2 space-y-1">
+              {estado.sin_uid.length > 0 && (
+                <div>⚠️ Sin UID en motor_stock_personas (no se les puede crear tareas): {estado.sin_uid.join(", ")}.</div>
+              )}
+              {estado.sin_email.length > 0 && (
+                <div>⚠️ Sin email (las tareas salen sin usuario_email): {estado.sin_email.join(", ")}.</div>
+              )}
+              {estado.plan_sin_persona.length > 0 && (
+                <div>⚠️ Responsables del plan sin persona en el motor: {estado.plan_sin_persona.join(", ")}.</div>
+              )}
+              {estado.ubicaciones_partidas.length > 0 && (
+                <div>⚠️ Ubicaciones partidas por el asignador viejo (más de un dueño): {estado.ubicaciones_partidas.slice(0, 10).join(", ")}{estado.ubicaciones_partidas.length > 10 ? ` y ${estado.ubicaciones_partidas.length - 10} más` : ""}. El motor las completa con su dueño mayoritario; si quieres, se reasignan a mano.</div>
+              )}
+              {estado.sin_locator > 0 && (
+                <div>⚠️ {estado.sin_locator} ítems sin ubicación en stock_almacen: no se pueden asignar hasta ubicarlos.</div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

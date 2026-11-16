@@ -121,6 +121,14 @@ export const inventarioService = {
         { onConflict: "code,locator,organization_code" }
       );
     if (errorHist) console.warn("No se pudo guardar en historial_conteos:", errorHist);
+
+    // 🔥 Motor v4 (solo algoritmo, sin IA): si al terminar esta tarea la
+    // persona quedó por debajo de su piso, el motor le repone ubicaciones
+    // completas en automático. Sin await: no bloquea el guardado. Si ya
+    // está en su piso, el motor responde sin hacer nada.
+    supabase.functions.invoke("motor-stock", {
+      body: { accion: "reponer", usuario_id: data.usuario_id },
+    }).catch((e) => console.warn("Motor reponer:", e));
   },
 
   async getMiInventario(usuario_id: string): Promise<ItemInventarioUsuario[]> {
