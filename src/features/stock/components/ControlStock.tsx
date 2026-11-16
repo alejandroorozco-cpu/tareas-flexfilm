@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrowserMultiFormatReader } from "@zxing/browser";
+import { Html5Qrcode } from "html5-qrcode";
 import { api } from "../utils/apiClient";
 import type { ItemInventario, TipoLog, CambioPendiente } from "../utils/typesStock";
 import { useAuthStore } from "@/store/authStore";
@@ -28,8 +28,8 @@ export function ControlStock() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [historialOpen, setHistorialOpen] = useState(false);
   const [scanContext, setScanContext] = useState<"search" | "manual" | "transfer">("search");
-  const readerRef = useRef<BrowserMultiFormatReader | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+
 
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsType, setLogsType] = useState<TipoLog>("history");
@@ -450,30 +450,68 @@ export function ControlStock() {
   };
 
   useEffect(() => {
-    if (scannerOpen && videoRef.current) {
-      const reader = new BrowserMultiFormatReader();
-      readerRef.current = reader;
-      reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
-        if (result) {
-          stopScanner();
-          const text = result.getText();
-          if (scanContext === "search") {
-            const next = searchTerm ? searchTerm + " " + text : text;
-            setSearchTerm(next);
-            setTimeout(() => buscar(next), 100);
-          } else if (scanContext === "manual") {
-            setFindingForm(prev => ({ ...prev, code: text }));
-            buscarDescripcionCatalogo(text);
+    let html5QrCode: Html5Qrcode | null = null;
+    let isMounted = true;
+
+    if (scannerOpen) {
+      const iniciarEscaner = async () => {
+        await new Promise(resolve => setTimeout(resolve, 150)); // Esperar DOM
+        if (!isMounted) return;
+
+        const element = document.getElementById("reader-controlstock");
+        if (element) {
+          html5QrCode = new Html5Qrcode("reader-controlstock");
+          scannerRef.current = html5QrCode;
+          
+          try {
+            await html5QrCode.start(
+              { facingMode: "environment" },
+              { fps: 10, qrbox: { width: 250, height: 250 } },
+              (decodedText) => {
+                if (html5QrCode && html5QrCode.isScanning) {
+                  html5QrCode.stop().then(() => { html5QrCode?.clear(); setScannerOpen(false); }).catch(console.error);
+                } else {
+                  setScannerOpen(false);
+                }
+                
+                if (scanContext === "search") {
+                  setSearchTerm(decodedText);
+                  setTimeout(() => buscar(decodedText), 150);
+                } else if (scanContext === "manual") {
+                  setFindingForm(prev => ({ ...prev, code: decodedText }));
+                  buscarDescripcionCatalogo(decodedText);
+                }
+              },
+              () => {} // Ignorar errores de frames
+            );
+          } catch (err) {
+            console.error("Error al iniciar cámara:", err);
+            showToast("No se pudo iniciar la cámara", "error");
+            setScannerOpen(false);
           }
         }
-      });
+      };
+      iniciarEscaner();
     }
-  }, [scannerOpen]);
+
+    return () => {
+      isMounted = false;
+      if (html5QrCode) {
+        try {
+          if (html5QrCode.isScanning) {
+            html5QrCode.stop().then(() => html5QrCode?.clear()).catch(console.error);
+          } else {
+            html5QrCode.clear();
+          }
+        } catch (e) {}
+      }
+      scannerRef.current = null;
+    };
+  }, [scannerOpen, scanContext]);
 
   const stopScanner = () => {
-    if (readerRef.current) {
-      try { (readerRef.current as unknown as { reset?: () => void }).reset?.(); } catch { /* noop */ }
-      readerRef.current = null;
+    if (scannerRef.current && scannerRef.current.isScanning) {
+      scannerRef.current.stop().then(() => scannerRef.current?.clear()).catch(console.error);
     }
     setScannerOpen(false);
   };
@@ -1025,12 +1063,10 @@ export function ControlStock() {
       )}
 
       {scannerOpen && (
-        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center">
-          <div className="relative w-full max-w-lg">
-            <video ref={videoRef} muted autoPlay playsInline className="w-full rounded-xl" />
-            <div className="absolute top-1/2 left-[10%] right-[10%] h-0.5 bg-red-500 shadow-[0_0_4px_red] pointer-events-none" />
-            <button onClick={stopScanner}
-              className="absolute top-4 right-4 bg-white/90 text-slate-800 rounded-full w-10 h-10 font-bold">✕</button>
+        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center p-4">
+          <div className="relative w-full max-w-lg bg-white rounded-xl overflow-hidden">
+            <div id="reader-controlstock" className="w-full"></div>
+            <button onClick={stopScanner} className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 font-bold flex items-center justify-center z-10">✕</button>
           </div>
         </div>
       )}
@@ -1043,8 +1079,8 @@ export function ControlStock() {
           <div className="bg-white rounded-2xl p-8 flex flex-col items-center gap-4 shadow-2xl max-w-sm text-center">
             <div className="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
             <div>
-              <h3 className="text-lg font-bold text-slate-800">Generando Excel...</h3>
-              <p className="text-sm text-slate-500 mt-1">Por favor espera, estamos descargando todo el stock, historial y hallazgos.</p>
+              <h3 className="text-lg font-bold text-slate-800">Cargando...</h3>
+              <p className="text-sm text-slate-500 mt-1">Procesando la solicitud, por favor espera.</p>
             </div>
           </div>
         </div>
