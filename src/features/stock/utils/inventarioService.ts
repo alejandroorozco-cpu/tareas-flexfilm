@@ -72,6 +72,7 @@ export const inventarioService = {
     fecha_caducidad?: string | null;
     estado?: string | null;
     comentarios?: string | null;
+    ordenado_familia?: boolean;
   }): Promise<void> {
     const { error: errorInv } = await supabase
       .from("inventario_usuario")
@@ -89,6 +90,7 @@ export const inventarioService = {
           fecha_caducidad: data.fecha_caducidad || null,
           estado: data.estado || null,
           comentarios: data.comentarios || null,
+          ordenado_familia: data.ordenado_familia || false,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "usuario_id,item_code,organization_code" }
@@ -116,6 +118,7 @@ export const inventarioService = {
           cantidad_fisica: data.cantidad_fisica,
           cantidad_erp: data.cantidad_erp_snapshot ?? null,
           diferencia: data.cantidad_fisica - (data.cantidad_erp_snapshot ?? 0),
+          ordenado_familia: data.ordenado_familia || false,
           contado_at: new Date().toISOString(),
         },
         { onConflict: "code,locator,organization_code" }

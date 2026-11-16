@@ -56,6 +56,14 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const [editHistItem, setEditHistItem] = useState<ItemInventarioUsuario | null>(null);
   const [editHistForm, setEditHistForm] = useState({ cantidad: "", comentarios: "" });
 
+  // Fotos y Checkbox
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const [photosItem, setPhotosItem] = useState<TareaInventario | null>(null);
+  const [photosFiles, setPhotosFiles] = useState<{ id: string; name: string; data: string; mimeType: string }[]>([]);
+  const [photosOrigen, setPhotosOrigen] = useState<"inspeccion" | "registro">("inspeccion");
+  const photosInputRef = useRef<HTMLInputElement>(null);
+  const [checkFamiliar, setCheckFamiliar] = useState<Record<number, boolean>>({});
+
   useEffect(() => {
     if (usuarioId && usuarioId !== "uid-desconocido") cargarInicial();
   }, [usuarioId, refreshTrigger]);
@@ -337,6 +345,79 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     }
   };
 
+  // --- FOTOS LOGIC ---
+  const compressFile = (file: File): Promise<string> => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const b64 = ev.target?.result as string;
+      const img = new Image();
+      img.src = b64;
+      img.onload = () => {
+        const MAX = 800;
+        let w = img.width, h = img.height;
+        if (w > MAX || h > MAX) {
+          if (w > h) { h = Math.round((h * MAX) / w); w = MAX; }
+          else { w = Math.round((w * MAX) / h); h = MAX; }
+        }
+        const cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        cv.getContext("2d")!.drawImage(img, 0, 0, w, h);
+        let compressed = cv.toDataURL("image/jpeg", 0.45);
+        if (Math.round((compressed.length * 0.75) / 1024) > 600) compressed = cv.toDataURL("image/jpeg", 0.3);
+        resolve(compressed);
+      };
+      img.onerror = () => resolve(b64);
+    };
+    reader.onerror = () => reject(new Error("Error leyendo imagen"));
+    reader.readAsDataURL(file);
+  });
+
+  const handlePhotosInput = async (files: FileList | null) => {
+    if (!files) return;
+    const newFiles: typeof photosFiles = [];
+    for (const f of Array.from(files)) {
+      if (photosFiles.length + newFiles.length >= 4) { toast.error("Máximo 4 fotos"); break; }
+      try {
+        const compressed = await compressFile(f);
+        const data = compressed.includes(',') ? compressed.split(',')[1] : compressed;
+        newFiles.push({ id: Date.now() + Math.random() + "", name: f.name || "foto.jpg", data, mimeType: "image/jpeg" });
+      } catch { /* ignore */ }
+    }
+    setPhotosFiles(prev => [...prev, ...newFiles]);
+  };
+
+  const openPhotos = (tarea: TareaInventario) => {
+    setPhotosItem(tarea);
+    setPhotosFiles([]);
+    setPhotosOrigen("inspeccion");
+    setPhotosOpen(true);
+  };
+
+  const enviarFotos = async () => {
+    if (!photosItem || photosFiles.length === 0) { toast.error("Agrega al menos una foto"); return; }
+    setLoading(true);
+    try {
+      const payload = {
+        rowIndex: stockIdMap[photosItem.id],
+        code: photosItem.item_code, locator: photosItem.locator_sugerido, orgCode: photosItem.organization_code,
+        descripcion: descMap[photosItem.id] || photosItem.item_descripcion,
+        cantidadERP: erpRealMap[photosItem.id] ?? photosItem.cantidad_erp,
+        cantidadFisica: editing[photosItem.id]?.cantidad ?? photosItem.cantidad_erp,
+        fechaCaducidad: editing[photosItem.id]?.fecha || '',
+        estado: editing[photosItem.id]?.estado || '',
+        comentariosInv: editing[photosItem.id]?.comentarios || '', origen: photosOrigen,
+        fotos: photosFiles.map(f => ({ name: f.name, mimeType: f.mimeType, data: f.data })),
+        userEmail: usuarioEmail,
+      };
+      const res = await api<{ success: boolean; message?: string }>("subirFotosInventario", payload);
+      if (res.success) {
+        toast.success(res.message || "Fotos enviadas");
+        setPhotosOpen(false);
+      } else toast.error(res.message || "Error");
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setLoading(false); }
+  };
+
   // --- GUARDADO INDIVIDUAL (Para botón rápido) ---
   const guardarTarea = async (tarea: TareaInventario) => {
     if (tarea.id < 0) return toast.error("No se puede guardar en modo Reorden");
@@ -546,7 +627,15 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                                     </select>
                                 </td>
                                 <td className="p-2"><input type="text" defaultValue={editing[t.id]?.comentarios || ""} onBlur={e => setEditing({...editing, [t.id]: {...editing[t.id], comentarios: e.target.value}})} placeholder="Comentarios..." className="w-full border border-slate-300 rounded px-1 py-0.5 text-xs" /></td>
-                                <td className="p-2"><button className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50 text-xs">📷</button></td>
+                                <td className="p-2">
+                                    <div className="flex items-center gap-2">
+                                        <button onClick={() => openPhotos(t)} className="px-2 py-1 border border-blue-300 text-blue-600 rounded hover:bg-blue-50 text-xs">📷</button>
+                                        <label className="flex items-center gap-1 text-[10px] text-slate-500 font-bold cursor-pointer">
+                                            <input type="checkbox" checked={checkFamiliar[t.id] || false} onChange={e => setCheckFamiliar({...checkFamiliar, [t.id]: e.target.checked})} className="w-3 h-3" />
+                                            Ordenado
+                                        </label>
+                                    </div>
+                                </td>
                             </tr>
                         )
                     })}
