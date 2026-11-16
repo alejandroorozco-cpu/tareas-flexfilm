@@ -450,6 +450,7 @@ export function ControlStock() {
     if (!limpio) return;
     setBuscandoDesc(true);
     try {
+      // 1. Buscar descripción en el catálogo
       const { data } = await supabase
         .from("catalogo_hallazgos")
         .select("description")
@@ -459,6 +460,19 @@ export function ControlStock() {
       if (data && data.description) {
         setFindingForm(prev => ({ ...prev, description: data.description }));
       }
+
+      // 2. 🔥 REVISAR SI ESTÁ EN CUARENTENA
+      const { data: cuarentena } = await supabase
+        .from('cuarentena_stock')
+        .select('locator_origen')
+        .eq('code', limpio)
+        .eq('estado', 'CUARENTENA')
+        .limit(1);
+
+      if (cuarentena && cuarentena.length > 0) {
+        showToast(`⚠️ ¡Ojo! Este código está en cuarentena en ${cuarentena[0].locator_origen}. Ve a la pestaña Cuarentena para recuperarlo.`, "info");
+      }
+
     } catch (e) {
       console.warn("No se encontró en catálogo", e);
     } finally {
