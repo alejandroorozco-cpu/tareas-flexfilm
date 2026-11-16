@@ -12,11 +12,12 @@ import { TablaConFiltros } from "./TablaConFiltros";
 import { ReporteDiario } from "./ReporteDiario";
 import { PanelHistorial } from "./PanelHistorial";
 import { EscanerInteligente } from "./EscanerInteligente";
+import { Cuarentena } from "./Cuarentena";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
 export function ControlStock() {
-  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin" | "reporte">("global");
+  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin" | "reporte" | "cuarentena">("global");
   const [searchTerm, setSearchTerm] = useState("");
   const [filtroOrg, setFiltroOrg] = useState<string>("todos");
   const [invData, setInvData] = useState<ItemInventario[]>([]);
@@ -78,6 +79,19 @@ export function ControlStock() {
       const results = await stockSupabaseService.search(term);
       setInvData(results);
       showToast(results.length + " resultado(s)");
+
+      // 🔥 REVISAR SI ESTÁ EN CUARENTENA
+      const { data: cuarentena } = await supabase
+        .from('cuarentena_stock')
+        .select('locator_origen')
+        .eq('code', term.toUpperCase())
+        .eq('estado', 'CUARENTENA')
+        .limit(1);
+
+      if (cuarentena && cuarentena.length > 0) {
+        showToast(`⚠️ Este código está en cuarentena en la ubicación ${cuarentena[0].locator_origen}. Revísalo en la pestaña Cuarentena.`, "info");
+      }
+
     } catch (e) {
       showToast((e as Error).message, "error");
     } finally {
@@ -180,33 +194,81 @@ export function ControlStock() {
         }]))
       );
 
-      // 3. 🔥 SINCRONIZACIÓN CON MI INVENTARIO
-      // Buscamos si alguien tenía asignada esta tarea y la marcamos como COMPLETADA
+      // 2.5 🔥 ENVIAR A CUARENTENA SI HAY FALTANTE (Físico < ERP)
       for (const u of updates) {
-        // Registrar conteo en inventario_usuario (para el Reporte)
+        const faltante = u.erp - u.quantity;
+        if (faltante > 0) {
+          // Verificamos si ya existe un registro en cuarentena para este código y locación
+          const { data: existente } = await supabase
+            .from('cuarentena_stock')
+            .select('id, cantidad_fisica')
+            .match({ code: u.code, locator_origen: u.locator, organization_code: u.org, estado: 'CUARENTENA' })
+            .limit(1);
+
+          if (existente && existente.length > 0) {
+            // Si ya existe, sumamos el faltante
+            const nuevaCant = existente[0].cantidad_fisica + faltante;
+            await supabase.from('cuarentena_stock')
+              .update({ cantidad_fisica: nuevaCant })
+              .eq('id', existente[0].id);
+          } else {
+            // Si no existe, creamos el registro
+            await supabase.from('cuarentena_stock').insert([{
+              code: u.code,
+              description: u.desc,
+              locator_origen: u.locator,
+              organization_code: u.org || "",
+              cantidad_fisica: faltante,
+              usuario_id: currentUserId,
+              usuario_email: currentUserEmail,
+              estado: 'CUARENTENA'
+            }]);
+          }
+        }
+      }
+
+      // 3. 🔥 SINCRONIZACIÓN CON MI INVENTARIO (Lógica corregida para dueño de tarea)
+      for (const u of updates) {
+        // 3a. Buscamos si la tarea está asignada en tareas_inventario
+        const { data: tareasAsignadas, error: findError } = await supabase.from('tareas_inventario')
+          .select('id, usuario_id, usuario_email')
+          .match({ item_code: u.code, locator_sugerido: u.locator, organization_code: u.org })
+          .eq('estado', 'PENDIENTE') // Solo si sigue pendiente
+          .limit(1);
+
+        if (findError) {
+          console.warn("Error buscando tarea asignada:", findError);
+        }
+
+        const tareaAsignada = tareasAsignadas && tareasAsignadas.length > 0 ? tareasAsignadas[0] : null;
+        
+        // Si hay tarea, el conteo va para el dueño. Si no, va para quien lo contó.
+        const targetUserId = tareaAsignada ? tareaAsignada.usuario_id : currentUserId;
+        const targetUserEmail = tareaAsignada ? tareaAsignada.usuario_email : currentUserEmail;
+        const comentarioExtra = tareaAsignada ? `Contado en Stock Global (Tarea de ${targetUserEmail})` : "Contado en Stock Global (Sin asignación)";
+
+        // 3b. Registrar conteo en inventario_usuario
         await supabase.from('inventario_usuario').insert([{
-          usuario_id: currentUserId,
-          usuario_email: currentUserEmail,
+          usuario_id: targetUserId,
+          usuario_email: targetUserEmail,
           item_code: u.code,
           item_descripcion: u.desc,
           locator: u.locator,
           organization_code: u.org || "",
           cantidad_fisica: u.quantity,
           cantidad_erp_snapshot: u.erp,
-          comentarios: "Contado desde Stock Global",
+          comentarios: comentarioExtra,
           updated_at: new Date().toISOString()
         }]);
 
-        // Marcar la tarea como COMPLETADA (para que desaparezca de Mi Inventario)
-        const { error: taskErr } = await supabase.from('tareas_inventario')
-          .update({ estado: 'COMPLETADO' })
-          .match({ 
-            item_code: u.code, 
-            locator_sugerido: u.locator,
-            organization_code: u.org 
-          });
-          
-        if (taskErr) console.warn("No se pudo actualizar la tarea de inventario:", taskErr);
+        // 3c. Marcar la tarea como COMPLETADA (si existía)
+        if (tareaAsignada) {
+          const { error: taskErr } = await supabase.from('tareas_inventario')
+            .update({ estado: 'COMPLETADO' })
+            .eq('id', tareaAsignada.id);
+            
+          if (taskErr) console.warn("No se pudo actualizar la tarea de inventario:", taskErr);
+        }
       }
 
       showToast("Cambios guardados y tareas sincronizadas");
@@ -708,6 +770,9 @@ export function ControlStock() {
           <button onClick={() => setActiveTab("reporte")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "reporte" ? "bg-white text-purple-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
             📊 Reporte
           </button>
+          <button onClick={() => setActiveTab("cuarentena")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "cuarentena" ? "bg-white text-amber-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+            📦 Cuarentena
+          </button>
           {(userRole === "admin" || userRole === "auditor") && (
             <button onClick={() => setActiveTab("admin")} className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${activeTab === "admin" ? "bg-white text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
               ⚙️ Asignar Tareas
@@ -861,6 +926,10 @@ export function ControlStock() {
             </button>
           )}
         </>
+      )}
+
+      {activeTab === "cuarentena" && (
+        <Cuarentena />
       )}
 
       {activeTab === "reporte" && (

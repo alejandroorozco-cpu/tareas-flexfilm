@@ -380,6 +380,24 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             cantidad_nueva: parseFloat(cantidadStr), responsable: usuarioEmail, fecha_cambio: new Date().toISOString()
         }]);
 
+        // 🔥 SI HAY FALTANTE, ENVIAR A CUARENTENA
+        const cantidadFisicaNum = parseFloat(cantidadStr);
+        const faltante = erpReal - cantidadFisicaNum;
+        
+        if (faltante > 0) {
+            await supabase.from('cuarentena_stock').insert([{
+                code: tarea.item_code,
+                description: descReal,
+                locator_origen: tarea.locator_sugerido,
+                organization_code: tarea.organization_code,
+                cantidad_fisica: faltante, // Guardamos el faltante
+                usuario_id: usuarioId,
+                usuario_email: usuarioEmail,
+                estado: 'CUARENTENA'
+            }]);
+            toast.info(`⚠️ ${faltante} pieza(s) de ${tarea.item_code} enviadas a Cuarentena`);
+        }
+
         toast.success(`✅ ${tarea.item_code} guardado`);
         onDataChanged?.();
     } catch (error) {
