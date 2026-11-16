@@ -10,6 +10,7 @@ import { MiInventario } from "./MiInventario";
 import { AdminAsignar } from "./AdminAsignar";
 import { TablaConFiltros } from "./TablaConFiltros";
 import { ReporteDiario } from "./ReporteDiario";
+import { PanelHistorial } from "./PanelHistorial";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
@@ -25,6 +26,7 @@ export function ControlStock() {
   const [reorderMode, setReorderMode] = useState(false);
 
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [historialOpen, setHistorialOpen] = useState(false);
   const [scanContext, setScanContext] = useState<"search" | "manual" | "transfer">("search");
   const readerRef = useRef<BrowserMultiFormatReader | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -39,6 +41,7 @@ export function ControlStock() {
 
   const [findingOpen, setFindingOpen] = useState(false);
   const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "1", organization: "", location: "" });
+  const [buscandoDesc, setBuscandoDesc] = useState(false);
 
   const [photosOpen, setPhotosOpen] = useState(false);
   const [photosItem, setPhotosItem] = useState<ItemInventario | null>(null);
@@ -346,6 +349,27 @@ export function ControlStock() {
     } catch (e) { showToast((e as Error).message, "error"); }
   };
 
+  const buscarDescripcionCatalogo = async (codigo: string) => {
+    const limpio = codigo.trim().toUpperCase();
+    if (!limpio) return;
+    setBuscandoDesc(true);
+    try {
+      const { data } = await supabase
+        .from("catalogo_hallazgos")
+        .select("description")
+        .eq("code", limpio)
+        .maybeSingle();
+      
+      if (data && data.description) {
+        setFindingForm(prev => ({ ...prev, description: data.description }));
+      }
+    } catch (e) {
+      console.warn("No se encontró en catálogo", e);
+    } finally {
+      setBuscandoDesc(false);
+    }
+  };
+
   const submitManualFinding = async () => {
     try {
       // Guardar directo en Supabase (hallazgos_manuales)
@@ -439,6 +463,7 @@ export function ControlStock() {
             setTimeout(() => buscar(next), 100);
           } else if (scanContext === "manual") {
             setFindingForm(prev => ({ ...prev, code: text }));
+            buscarDescripcionCatalogo(text);
           }
         }
       });
@@ -723,10 +748,9 @@ export function ControlStock() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => fetchInvLogs("history")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">📜 Historial</button>
-            <button onClick={() => fetchInvLogs("transfers")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔀 Transferencias</button>
-            <button onClick={() => fetchInvLogs("findings")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">🔍 Hallazgos</button>
-            <button onClick={() => fetchInvLogs("manual")} className="px-3 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50">✍️ Hallazgos Manuales</button>
+            <button onClick={() => setHistorialOpen(true)} className="px-4 py-2 text-sm font-bold bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition shadow-md">
+              📋 Ver Historial Completo
+            </button>
           </div>
 
           {reorderMode && (
@@ -917,12 +941,25 @@ export function ControlStock() {
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
             <h3 className="font-bold text-lg mb-3">🔍 Registrar Hallazgo</h3>
             <div className="flex gap-2 mb-2">
-              <input value={findingForm.code} onChange={e => setFindingForm(p => ({ ...p, code: e.target.value }))}
-                placeholder="Código" className={INP + " uppercase"} />
+              <input 
+                value={findingForm.code} 
+                onChange={e => setFindingForm(p => ({ ...p, code: e.target.value }))}
+                onBlur={e => buscarDescripcionCatalogo(e.target.value)}
+                placeholder="Código" 
+                className={INP + " uppercase"} 
+              />
               <button onClick={() => startScanner("manual")} className="px-3 border border-slate-300 rounded">📷</button>
             </div>
-            <input value={findingForm.description} onChange={e => setFindingForm(p => ({ ...p, description: e.target.value }))}
-              placeholder="Descripción" className={INP + " mb-2"} />
+            <div className="relative mb-2">
+              <input value={findingForm.description} onChange={e => setFindingForm(p => ({ ...p, description: e.target.value }))}
+                placeholder="Descripción" className={INP + (buscandoDesc ? " pr-10 bg-slate-50" : "")} />
+              {buscandoDesc && (
+                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-blue-600">
+                  <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                  <span className="text-[10px] font-bold uppercase">Buscando</span>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2 mb-2">
               <input type="number" value={findingForm.quantity} onChange={e => setFindingForm(p => ({ ...p, quantity: e.target.value }))}
                 placeholder="Cant" className={INP} />
@@ -997,6 +1034,8 @@ export function ControlStock() {
           </div>
         </div>
       )}
+
+      <PanelHistorial abierto={historialOpen} onCerrar={() => setHistorialOpen(false)} />
 
       {/* OVERLAY DE CARGA GLOBAL */}
       {loading && (

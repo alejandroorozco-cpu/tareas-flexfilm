@@ -45,6 +45,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   const [findingOpen, setFindingOpen] = useState(false);
   const [findingForm, setFindingForm] = useState({ code: "", description: "", quantity: "1", organization: "", location: "" });
+  const [buscandoDesc, setBuscandoDesc] = useState(false);
   
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferItem, setTransferItem] = useState<TareaInventario | null>(null);
@@ -223,7 +224,10 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
           stopScanner();
           const text = result.getText();
           if (scanContext === "search") { setBusqueda(text); }
-          else if (scanContext === "hallazgo") setFindingForm(prev => ({ ...prev, code: text }));
+          else if (scanContext === "hallazgo") {
+            setFindingForm(prev => ({ ...prev, code: text }));
+            buscarDescripcionCatalogo(text);
+          }
         }
       });
     }
@@ -238,6 +242,27 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const stopScanner = () => setScannerOpen(false);
 
   // --- HALLAZGO LOGIC ---
+  const buscarDescripcionCatalogo = async (codigo: string) => {
+    const limpio = codigo.trim().toUpperCase();
+    if (!limpio) return;
+    setBuscandoDesc(true);
+    try {
+      const { data } = await supabase
+        .from("catalogo_hallazgos")
+        .select("description")
+        .eq("code", limpio)
+        .maybeSingle();
+      
+      if (data && data.description) {
+        setFindingForm(prev => ({ ...prev, description: data.description }));
+      }
+    } catch (e) {
+      console.warn("No se encontró en catálogo", e);
+    } finally {
+      setBuscandoDesc(false);
+    }
+  };
+
   const submitHallazgo = async () => {
     try {
       await stockSupabaseService.addHallazgoManual({
@@ -596,10 +621,26 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
             <h3 className="font-bold text-lg mb-3">➕ Registrar Hallazgo</h3>
             <div className="flex gap-2 mb-2">
-              <input value={findingForm.code} onChange={e => setFindingForm(p => ({ ...p, code: e.target.value }))} placeholder="Código" className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none uppercase" />
+              <input 
+                value={findingForm.code} 
+                onChange={e => setFindingForm(p => ({ ...p, code: e.target.value }))} 
+                onBlur={e => buscarDescripcionCatalogo(e.target.value)}
+                placeholder="Código" 
+                className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none uppercase" 
+              />
               <button onClick={() => startScanner("hallazgo")} className="px-3 border border-slate-300 rounded">📷</button>
             </div>
-            <input value={findingForm.description} onChange={e => setFindingForm(p => ({ ...p, description: e.target.value }))} placeholder="Descripción" className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-2" />
+            <div className="relative mb-2">
+              <input value={findingForm.description} onChange={e => setFindingForm(p => ({ ...p, description: e.target.value }))} 
+                placeholder="Descripción" 
+                className={"w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none " + (buscandoDesc ? "pr-24 bg-slate-50" : "")} />
+              {buscandoDesc && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-blue-600">
+                  <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                  <span className="text-[10px] font-bold uppercase">Buscando</span>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2 mb-2">
               <input type="number" value={findingForm.quantity} onChange={e => setFindingForm(p => ({ ...p, quantity: e.target.value }))} placeholder="Cant" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none" />
               <input value={findingForm.organization} onChange={e => setFindingForm(p => ({ ...p, organization: e.target.value }))} placeholder="Org" className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none" />
