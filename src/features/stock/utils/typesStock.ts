@@ -20,4 +20,5 @@ export interface CambioPendiente {
   desc: string;
   locator: string;
   erp: number;
+  organization_code?: string;
 }

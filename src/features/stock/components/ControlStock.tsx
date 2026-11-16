@@ -143,7 +143,7 @@ export function ControlStock() {
     setPendingUpdates(prev => {
       const copy = { ...prev };
       if (newQty === null) delete copy[rowIndex];
-      else copy[rowIndex] = { quantity: newQty, code: item.code, desc: item.descripcion, locator: item.locator, erp: item.cantidadERP };
+      else copy[rowIndex] = { quantity: newQty, code: item.code, desc: item.descripcion, locator: item.locator, erp: item.cantidadERP, organization_code: item.orgCode };
       return copy;
     });
   };
@@ -155,6 +155,7 @@ export function ControlStock() {
       desc: pendingUpdates[parseInt(k)].desc,
       locator: pendingUpdates[parseInt(k)].locator,
       erp: pendingUpdates[parseInt(k)].erp,
+      org: pendingUpdates[parseInt(k)].organization_code || "",
     }));
     setLoading(true);
     try {
@@ -163,7 +164,7 @@ export function ControlStock() {
         updates.map(u => stockSupabaseService.updateCantidad(u.rowIndex, u.quantity))
       );
 
-      // 2. 🔥 Insertar en historial_stock por cada cambio
+      // 2. Insertar en historial_stock
       await Promise.all(
         updates.map(u => supabase.from('historial_stock').insert([{
           code: u.code,
@@ -171,7 +172,7 @@ export function ControlStock() {
           uom: "",
           quantity_erp: u.erp,
           locator: u.locator,
-          organization_code: "",
+          organization_code: u.org || "",
           cantidad_anterior: u.erp,
           cantidad_nueva: u.quantity,
           responsable: currentUserEmail,
@@ -179,12 +180,44 @@ export function ControlStock() {
         }]))
       );
 
-      showToast("Cambios guardados y registrados en Historial");
+      // 3. 🔥 SINCRONIZACIÓN CON MI INVENTARIO
+      // Buscamos si alguien tenía asignada esta tarea y la marcamos como COMPLETADA
+      for (const u of updates) {
+        // Registrar conteo en inventario_usuario (para el Reporte)
+        await supabase.from('inventario_usuario').insert([{
+          usuario_id: currentUserId,
+          usuario_email: currentUserEmail,
+          item_code: u.code,
+          item_descripcion: u.desc,
+          locator: u.locator,
+          organization_code: u.org || "",
+          cantidad_fisica: u.quantity,
+          cantidad_erp_snapshot: u.erp,
+          comentarios: "Contado desde Stock Global",
+          updated_at: new Date().toISOString()
+        }]);
+
+        // Marcar la tarea como COMPLETADA (para que desaparezca de Mi Inventario)
+        const { error: taskErr } = await supabase.from('tareas_inventario')
+          .update({ estado: 'COMPLETADO' })
+          .match({ 
+            item_code: u.code, 
+            locator_sugerido: u.locator,
+            organization_code: u.org 
+          });
+          
+        if (taskErr) console.warn("No se pudo actualizar la tarea de inventario:", taskErr);
+      }
+
+      showToast("Cambios guardados y tareas sincronizadas");
       setRefreshTrigger(prev => prev + 1);
       setPendingUpdates({});
       setChangesOpen(false);
       if (searchTerm.trim()) await buscar(searchTerm);
-    } catch (e) { showToast((e as Error).message, "error"); }
+    } catch (e) { 
+      console.error(e);
+      showToast((e as Error).message, "error"); 
+    }
     finally { setLoading(false); }
   };
 
