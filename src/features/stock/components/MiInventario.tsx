@@ -215,25 +215,56 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   };
 
   useEffect(() => {
-    if (scannerOpen && videoRef.current) {
-      const reader = new BrowserMultiFormatReader();
-      readerRef.current = reader;
-      reader.decodeFromVideoDevice(undefined, videoRef.current, (result, err) => {
-        if (result) {
-          stopScanner();
-          const text = result.getText();
-          if (scanContext === "search") { setBusqueda(text); }
-          else if (scanContext === "hallazgo") {
-            setFindingForm(prev => ({ ...prev, code: text }));
-            buscarDescripcionCatalogo(text);
-          }
+    let html5QrCode: Html5Qrcode | null = null;
+    
+    if (scannerOpen) {
+      // Esperar a que el div #reader esté en el DOM
+      setTimeout(() => {
+        const element = document.getElementById("reader");
+        if (element) {
+          html5QrCode = new Html5Qrcode("reader");
+          
+          html5QrCode.start(
+            { facingMode: "environment" }, // Cámara trasera
+            { fps: 10, qrbox: { width: 250, height: 250 } },
+            (decodedText) => {
+              if (html5QrCode) {
+                html5QrCode.stop().then(() => {
+                  html5QrCode?.clear();
+                  setScannerOpen(false);
+                }).catch(console.error);
+              }
+              if (scanContext === "search") {
+                setBusqueda(decodedText);
+              } else if (scanContext === "hallazgo") {
+                setFindingForm(prev => ({ ...prev, code: decodedText }));
+                buscarDescripcionCatalogo(decodedText);
+              }
+            },
+            (errorMessage) => {
+              // Errores de lectura ignorados
+            }
+          ).catch(err => {
+            console.error("Error al iniciar cámara:", err);
+            toast.error("No se pudo iniciar la cámara");
+            setScannerOpen(false);
+          });
         }
-      });
+      }, 100);
     }
-    return () => { 
-      if (readerRef.current) {
-        try { (readerRef.current as unknown as { reset?: () => void }).reset?.(); } catch {}
-        readerRef.current = null;
+
+    return () => {
+      // Limpieza al desmontar o cerrar
+      if (html5QrCode) {
+        try {
+          if (html5QrCode.isScanning) {
+            html5QrCode.stop().then(() => html5QrCode?.clear()).catch(console.error);
+          } else {
+            html5QrCode.clear();
+          }
+        } catch (e) {
+          // Ignorar errores de limpieza
+        }
       }
     };
   }, [scannerOpen, scanContext]);
