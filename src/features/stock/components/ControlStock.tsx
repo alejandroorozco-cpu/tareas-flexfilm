@@ -11,6 +11,7 @@ import { AdminAsignar } from "./AdminAsignar";
 import { TablaConFiltros } from "./TablaConFiltros";
 import { ReporteDiario } from "./ReporteDiario";
 import { PanelHistorial } from "./PanelHistorial";
+import { EscanerInteligente } from "./EscanerInteligente";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
@@ -448,66 +449,6 @@ export function ControlStock() {
     setScanContext(ctx);
     setScannerOpen(true);
   };
-
-  useEffect(() => {
-    let html5QrCode: Html5Qrcode | null = null;
-    let isMounted = true;
-
-    if (scannerOpen) {
-      const iniciarEscaner = async () => {
-        await new Promise(resolve => setTimeout(resolve, 150)); // Esperar DOM
-        if (!isMounted) return;
-
-        const element = document.getElementById("reader-controlstock");
-        if (element) {
-          html5QrCode = new Html5Qrcode("reader-controlstock");
-          scannerRef.current = html5QrCode;
-          
-          try {
-            await html5QrCode.start(
-              { facingMode: "environment" },
-              { fps: 10, qrbox: { width: 250, height: 250 } },
-              (decodedText) => {
-                if (html5QrCode && html5QrCode.isScanning) {
-                  html5QrCode.stop().then(() => { html5QrCode?.clear(); setScannerOpen(false); }).catch(console.error);
-                } else {
-                  setScannerOpen(false);
-                }
-                
-                if (scanContext === "search") {
-                  setSearchTerm(decodedText);
-                  setTimeout(() => buscar(decodedText), 150);
-                } else if (scanContext === "manual") {
-                  setFindingForm(prev => ({ ...prev, code: decodedText }));
-                  buscarDescripcionCatalogo(decodedText);
-                }
-              },
-              () => {} // Ignorar errores de frames
-            );
-          } catch (err) {
-            console.error("Error al iniciar cámara:", err);
-            showToast("No se pudo iniciar la cámara", "error");
-            setScannerOpen(false);
-          }
-        }
-      };
-      iniciarEscaner();
-    }
-
-    return () => {
-      isMounted = false;
-      if (html5QrCode) {
-        try {
-          if (html5QrCode.isScanning) {
-            html5QrCode.stop().then(() => html5QrCode?.clear()).catch(console.error);
-          } else {
-            html5QrCode.clear();
-          }
-        } catch (e) {}
-      }
-      scannerRef.current = null;
-    };
-  }, [scannerOpen, scanContext]);
 
   const stopScanner = () => {
     if (scannerRef.current && scannerRef.current.isScanning) {
@@ -1063,12 +1004,18 @@ export function ControlStock() {
       )}
 
       {scannerOpen && (
-        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center p-4">
-          <div className="relative w-full max-w-lg bg-white rounded-xl overflow-hidden">
-            <div id="reader-controlstock" className="w-full"></div>
-            <button onClick={stopScanner} className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 font-bold flex items-center justify-center z-10">✕</button>
-          </div>
-        </div>
+        <EscanerInteligente 
+          onScan={(text) => {
+            if (scanContext === "search") {
+              setSearchTerm(text);
+              setTimeout(() => buscar(text), 150);
+            } else if (scanContext === "manual") {
+              setFindingForm(prev => ({ ...prev, code: text }));
+              buscarDescripcionCatalogo(text);
+            }
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
       )}
 
       <PanelHistorial abierto={historialOpen} onCerrar={() => setHistorialOpen(false)} />

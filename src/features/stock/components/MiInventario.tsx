@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Html5Qrcode } from "html5-qrcode";
 import { api } from "../utils/apiClient";
 import { stockSupabaseService } from "../utils/stockSupabaseService";
+import { EscanerInteligente } from "./EscanerInteligente";
 
 interface Props {
   usuarioId: string;
@@ -213,72 +214,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     setScanContext(ctx);
     setScannerOpen(true);
   };
-
-  useEffect(() => {
-    let html5QrCode: Html5Qrcode | null = null;
-    let isMounted = true;
-
-    if (scannerOpen) {
-      const iniciarEscaner = async () => {
-        // Pequeño delay para asegurar que el DOM del modal ya se renderizó
-        await new Promise(resolve => setTimeout(resolve, 150));
-        
-        if (!isMounted) return;
-
-        const element = document.getElementById("reader");
-        if (element) {
-          html5QrCode = new Html5Qrcode("reader");
-          scannerRef.current = html5QrCode; // Guardamos la referencia global
-          
-          try {
-            await html5QrCode.start(
-              { facingMode: "environment" },
-              { fps: 10, qrbox: { width: 250, height: 250 } },
-              (decodedText) => {
-                // Al leer, detenemos INMEDIATAMENTE y cerramos
-                if (html5QrCode && html5QrCode.isScanning) {
-                  html5QrCode.stop().then(() => {
-                    html5QrCode?.clear();
-                    setScannerOpen(false);
-                  }).catch(console.error);
-                } else {
-                  setScannerOpen(false);
-                }
-
-                if (scanContext === "search") {
-                  setBusqueda(decodedText);
-                } else if (scanContext === "hallazgo") {
-                  setFindingForm(prev => ({ ...prev, code: decodedText }));
-                  buscarDescripcionCatalogo(decodedText);
-                }
-              },
-              () => { /* Errores de frames ignorados */ }
-            );
-          } catch (err) {
-            console.error("Error al iniciar cámara:", err);
-            toast.error("No se pudo iniciar la cámara");
-            setScannerOpen(false);
-          }
-        }
-      };
-      
-      iniciarEscaner();
-    }
-
-    return () => {
-      isMounted = false;
-      if (html5QrCode) {
-        try {
-          if (html5QrCode.isScanning) {
-            html5QrCode.stop().then(() => html5QrCode?.clear()).catch(console.error);
-          } else {
-            html5QrCode.clear();
-          }
-        } catch (e) {}
-      }
-      scannerRef.current = null;
-    };
-  }, [scannerOpen, scanContext]);
 
   const stopScanner = () => setScannerOpen(false); // Ya no se usa directamente
 
@@ -774,12 +709,17 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
       )}
 
       {scannerOpen && (
-        <div className="fixed inset-0 bg-black z-50 flex items-center justify-center p-4">
-          <div className="relative w-full max-w-lg bg-white rounded-xl overflow-hidden">
-            <div id="reader" className="w-full"></div>
-            <button onClick={() => { if (scannerRef.current && scannerRef.current.isScanning) { scannerRef.current.stop().then(() => scannerRef.current?.clear()).catch(console.error); } setScannerOpen(false); }} className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 font-bold flex items-center justify-center z-10">✕</button>
-          </div>
-        </div>
+        <EscanerInteligente 
+          onScan={(text) => {
+            if (scanContext === "search") {
+              setBusqueda(text);
+            } else if (scanContext === "hallazgo") {
+              setFindingForm(prev => ({ ...prev, code: text }));
+              buscarDescripcionCatalogo(text);
+            }
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
       )}
     </div>
   );
