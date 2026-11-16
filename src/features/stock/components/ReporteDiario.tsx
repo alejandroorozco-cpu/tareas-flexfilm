@@ -21,9 +21,9 @@ interface InventarioUsuario {
 const COLORES_PIE = ["#3b82f6", "#f59e0b", "#ef4444", "#10b981"];
 const COLORES_PASILLO = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#f97316"];
 
-// Metas del plan
+// Metas calculadas
 const META_TOTAL_ARTICULOS = 8272;
-const META_DIARIA_EQUIPO = 216;
+const META_DIARIA_EQUIPO = 280;
 
 async function getAllFromTable(tableName: string, filterFn?: (query: any) => any): Promise<any[]> {
   const PAGE_SIZE = 1000;
@@ -146,7 +146,7 @@ export function ReporteDiario() {
       });
       setPorPasillo(pasilloMap);
 
-      // 5. Historial de días (Avance en el Tiempo)
+      // 5. Historial de días
       const diasMap: Record<string, number> = {};
       conteosData.forEach(c => {
         const d = c.updated_at.split("T")[0];
@@ -162,7 +162,6 @@ export function ReporteDiario() {
             fecha: new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { day: "2-digit", month: "short" }),
             contados,
             acumulado,
-            meta: Math.round((META_TOTAL_ARTICULOS / 60) * (Object.keys(diasMap).indexOf(fecha) + 1))
           };
         });
       setHistorialDias(historialArr);
@@ -205,7 +204,7 @@ export function ReporteDiario() {
   };
 
   if (loading) {
-    return <div className="p-10 text-center text-slate-400">Cargando Dashboard del Plan...</div>;
+    return <div className="p-10 text-center text-slate-400">Cargando Dashboard...</div>;
   }
 
   const semaforo = getSemaforoHoy();
@@ -216,24 +215,25 @@ export function ReporteDiario() {
       {/* HEADER */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-800">Dashboard de Inventario (Plan 2 Meses)</h2>
-          <p className="text-sm text-slate-500">18 nov 2026 – 18 ene 2027 · Meta: {META_TOTAL_ARTICULOS.toLocaleString()} artículos</p>
+          <h2 className="text-xl font-bold text-slate-800">Dashboard de Inventario</h2>
+          <p className="text-sm text-slate-500">Avance en tiempo real del conteo</p>
         </div>
         <button onClick={cargarDatos} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700">
           🔄 Actualizar
         </button>
       </div>
 
-      {/* SEMÁFORO DIARIO Y KPIs */}
+      {/* SEMÁFORO DIARIO */}
       <div className={`border-l-4 rounded-lg p-4 flex items-center gap-4 ${semaforo.color}`}>
         <semaforo.icon className="w-8 h-8" />
         <div>
           <div className="text-xs font-bold uppercase opacity-75">Ritmo de hoy</div>
           <div className="text-lg font-bold">{semaforo.texto}</div>
-          <div className="text-sm font-medium">{kpis.contadosHoy} de {META_DIARIA_EQUIPO} artículos de la meta diaria ({kpis.avanceHoyPct}%)</div>
+          <div className="text-sm font-medium">{kpis.contadosHoy} de {META_DIARIA_EQUIPO} artículos ({kpis.avanceHoyPct}%)</div>
         </div>
       </div>
 
+      {/* KPIs GLOBALES */}
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
         <div className="bg-white border-l-4 border-blue-500 rounded-lg p-4 shadow-sm">
           <div className="text-[10px] font-bold uppercase text-slate-500">Total a contar</div>
@@ -247,71 +247,18 @@ export function ReporteDiario() {
           <div className="text-[10px] font-bold uppercase text-slate-500">% Avance Global</div>
           <div className="text-2xl font-bold text-indigo-600">{kpis.porcentajeAvance}%</div>
         </div>
+        <div className="bg-white border-l-4 border-orange-500 rounded-lg p-4 shadow-sm">
+          <div className="text-[10px] font-bold uppercase text-slate-500">Faltan</div>
+          <div className="text-2xl font-bold text-orange-600">{(kpis.totalArticulos - kpis.contadosTotal).toLocaleString()}</div>
+        </div>
         <div className="bg-white border-l-4 border-red-500 rounded-lg p-4 shadow-sm">
           <div className="text-[10px] font-bold uppercase text-slate-500">Con Diferencia</div>
           <div className="text-2xl font-bold text-red-600">{kpis.conDiferencia}</div>
         </div>
-        <div className="bg-white border-l-4 border-orange-500 rounded-lg p-4 shadow-sm">
-          <div className="text-[10px] font-bold uppercase text-slate-500">Cuarentena (Faltantes)</div>
-          <div className="text-2xl font-bold text-orange-600">{kpis.enCuarentena}</div>
-        </div>
         <div className="bg-white border-l-4 border-cyan-500 rounded-lg p-4 shadow-sm">
-          <div className="text-[10px] font-bold uppercase text-slate-500">Hallazgos (Sobrantes)</div>
+          <div className="text-[10px] font-bold uppercase text-slate-500">Hallazgos</div>
           <div className="text-2xl font-bold text-cyan-600">{kpis.hallazgos}</div>
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* GRÁFICA: AVANCE EN EL TIEMPO */}
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
-          <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
-            📈 Avance en el Tiempo
-          </h3>
-          <div style={{ height: 280 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={historialDias} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="fecha" tick={{ fontSize: 10 }} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="contados" stroke="#3b82f6" strokeWidth={2} name="Contados/día" dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="acumulado" stroke="#10b981" strokeWidth={2} name="Acumulado" dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="meta" stroke="#f59e0b" strokeWidth={2} strokeDasharray="5 5" name="Meta" dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* GRÁFICA: ESTADO GENERAL (PIE) */}
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
-          <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
-            🥧 Estado General
-          </h3>
-          <div style={{ height: 280 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={datosEstadoPie}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={90}
-                  paddingAngle={3}
-                  label={({ name, value }) => `${name}: ${value}`}
-                  labelLine={{ stroke: "#94a3b8" }}
-                >
-                  {datosEstadoPie.map((_, i) => <Cell key={i} fill={COLORES_PIE[i % COLORES_PIE.length]} />)}
-                </Pie>
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -369,6 +316,27 @@ export function ReporteDiario() {
           </div>
         </div>
 
+      </div>
+
+      {/* GRÁFICA DE AVANCE */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <TrendingUp className="w-5 h-5 text-slate-400" />
+          <h3 className="font-bold text-slate-800">Ritmo de Conteo (Últimos 30 días)</h3>
+        </div>
+        <div style={{ height: 280 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={historialDias} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="fecha" tick={{ fontSize: 10 }} />
+              <YAxis tick={{ fontSize: 10 }} />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line type="monotone" dataKey="contados" stroke="#3b82f6" strokeWidth={2} name="Contados/día" dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="acumulado" stroke="#10b981" strokeWidth={2} name="Acumulado" dot={{ r: 3 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
       </div>
 
     </div>

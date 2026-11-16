@@ -6,6 +6,7 @@ import { inventarioService } from "../utils/inventarioService";
 import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { toast } from "sonner";
 import type { ItemInventario } from "../utils/typesStock";
+import { MapPin, CheckCircle2, Loader2, Play } from "lucide-react";
 
 interface UsuarioFirebase {
   id: string;
@@ -22,6 +23,12 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
   const [buscando, setBuscando] = useState(false);
   const [asignando, setAsignando] = useState(false);
   const [cargandoPlan, setCargandoPlan] = useState(false);
+
+  // Estados para las asignaciones visuales
+  const [asignaciones, setAsignaciones] = useState<any[]>([]);
+  const [filtroAsignaciones, setFiltroAsignaciones] = useState("");
+  const [paginaAsignaciones, setPaginaAsignaciones] = useState(1);
+  const [filasPorPagina] = useState(100);
 
   useEffect(() => {
     const fetchUsuarios = async () => {
@@ -42,13 +49,43 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
       }
     };
     fetchUsuarios();
+    cargarAsignaciones();
   }, [refreshTrigger]);
+
+  const cargarAsignaciones = async () => {
+    try {
+      const { data } = await supabase
+        .from('tareas_inventario')
+        .select('usuario_email, locator_sugerido, organization_code, estado, item_code');
+      
+      if (data) {
+        // Agrupar por usuario y locator para saber cuántos artículos tiene
+        const map: Record<string, any> = {};
+        data.forEach(t => {
+          const key = `${t.usuario_email}|||${t.locator_sugerido}|||${t.organization_code}`;
+          if (!map[key]) {
+            map[key] = {
+              usuario_email: t.usuario_email,
+              locator_sugerido: t.locator_sugerido,
+              organization_code: t.organization_code,
+              total: 0,
+              completados: 0
+            };
+          }
+          map[key].total++;
+          if (t.estado === 'COMPLETADO') map[key].completados++;
+        });
+        setAsignaciones(Object.values(map).sort((a: any, b: any) => a.locator_sugerido.localeCompare(b.locator_sugerido)));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   const buscarItems = async () => {
     if (!searchTerm.trim()) return;
     setBuscando(true);
     try {
-      // 🔥 Buscar directo en Supabase (sin caché)
       const results = await stockSupabaseService.search(searchTerm);
       setResultados(results);
       if (results.length === 0) {
@@ -84,6 +121,7 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
         creado_por: adminId
       });
       toast.success(`Tarea asignada a ${userEmail}`);
+      cargarAsignaciones();
       onDataChanged?.();
     } catch (error) {
       console.error(error);
@@ -93,12 +131,8 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
     }
   };
 
-  // Afinar tareas (motor v4, solo algoritmo, sin IA): reparte ubicaciones
-  // COMPLETAS a todos hasta su mínimo del día. Si alguien terminó, le pasa
-  // ubicaciones pendientes de quien va más cargado. Idempotente: si todos
-  // ya están en su piso, no crea nada.
   const ejecutarPlanAutomatico = async () => {
-    if (!confirm("¿Afinar tareas? El motor reparte ubicaciones completas a todos hasta su mínimo del día.")) return;
+    if (!confirm("¿Asignar TODO el almacén? Esto va a crear tareas para todos los artículos de una sola vez.")) return;
     setCargandoPlan(true);
     try {
       const { data, error } = await supabase.functions.invoke("motor-stock", {
@@ -106,15 +140,16 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
       });
       if (error) throw error;
       if (data && data.ok === false) throw new Error(data.error ?? "sin detalle");
+      
       const r = data?.resumen;
       const robos = (r?.rebalanceros ?? []) as { de: string; a: string; locator: string; items: number }[];
       toast.success(
         r
           ? `✅ Afinado: ${r.tareas_creadas ?? 0} tareas nuevas en ${r.ubicaciones_asignadas ?? 0} ubicaciones.` +
-            (robos.length > 0 ? ` Reparto: ${robos.map((x) => `${x.locator} de ${x.de} a ${x.a}`).join("; ")}.` : "") +
-            ((r.tareas_sin_uid?.length ?? 0) > 0 ? ` Sin UID: ${(r.tareas_sin_uid as string[]).join(", ")}.` : "")
+            (robos.length > 0 ? ` Reparto: ${robos.map((x) => `${x.locator} de ${x.de} a ${x.a}`).join("; ")}.` : "")
           : "Afinado.",
       );
+      cargarAsignaciones();
       onDataChanged?.();
     } catch (e: any) {
       console.error(e);
@@ -123,6 +158,18 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
       setCargandoPlan(false);
     }
   };
+
+  const asignacionesFiltradas = asignaciones.filter(a => 
+    filtroAsignaciones === "" || 
+    a.usuario_email?.toLowerCase().includes(filtroAsignaciones.toLowerCase()) || 
+    a.locator_sugerido?.toLowerCase().includes(filtroAsignaciones.toLowerCase())
+  );
+
+  const totalPaginasAsignaciones = Math.ceil(asignacionesFiltradas.length / filasPorPagina);
+  const asignacionesPaginadas = asignacionesFiltradas.slice(
+    (paginaAsignaciones - 1) * filasPorPagina, 
+    paginaAsignaciones * filasPorPagina
+  );
 
   return (
     <div className="space-y-4">
@@ -137,55 +184,146 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
             disabled={cargandoPlan}
             className="px-6 py-3 bg-emerald-600 text-white font-bold rounded-xl shadow-lg hover:bg-emerald-700 transition disabled:opacity-50 flex items-center gap-2"
           >
-            {cargandoPlan ? "Afinando…" : "✦ Afinar tareas"}
+            {cargandoPlan ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+            {cargandoPlan ? "Afinando…" : "✦ Asignar Todo"}
           </button>
-        </div>
-      </div>
-
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-        <h2 className="text-lg font-bold text-blue-800 mb-2">📤 Asignar Tareas de Inventario</h2>
-        <p className="text-sm text-blue-600 mb-4">Selecciona a un usuario, busca el artículo y envíalo a su lista de pendientes.</p>
-        
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Usuario Destino</label>
-          <select 
-            value={usuarioSeleccionado} 
-            onChange={(e) => setUsuarioSeleccionado(e.target.value)}
-            className="w-full max-w-md border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-blue-500"
-          >
-            <option value="">— Selecciona un usuario —</option>
-            {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre} ({u.email})</option>)}
-          </select>
         </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <label className="block text-xs font-semibold text-slate-600 mb-1">Buscar Artículo (Código o Descripción)</label>
-        <div className="flex gap-2 mb-4">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-2 mb-4">
+          <h2 className="text-lg font-bold text-blue-800 flex items-center gap-2">
+            <MapPin className="w-5 h-5" />
+            Ubicaciones Asignadas
+          </h2>
           <input 
-            value={searchTerm} 
-            onChange={(e) => setSearchTerm(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") buscarItems(); }}
-            placeholder="Ej. SP5610273 o Wire Harness..."
-            className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 uppercase"
+            type="text" 
+            placeholder="Filtrar por usuario o locator (ej. SP-A01)..." 
+            value={filtroAsignaciones}
+            onChange={(e) => { setFiltroAsignaciones(e.target.value); setPaginaAsignaciones(1); }}
+            className="w-full md:w-80 border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500"
           />
-          <button 
-            onClick={buscarItems} 
-            disabled={buscando}
-            className="px-6 bg-slate-800 text-white rounded-lg font-bold disabled:opacity-50"
-          >
-            🔍 Buscar
-          </button>
+        </div>
+        
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-left">
+                <th className="p-2 font-semibold text-slate-600">Usuario</th>
+                <th className="p-2 font-semibold text-slate-600">Locator</th>
+                <th className="p-2 font-semibold text-slate-600">Org</th>
+                <th className="p-2 font-semibold text-slate-600 text-center">Avance</th>
+                <th className="p-2 font-semibold text-slate-600 text-right">Artículos</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {asignacionesPaginadas.map((a, i) => {
+                const pct = a.total > 0 ? Math.round((a.completados / a.total) * 100) : 0;
+                const completo = pct === 100;
+                return (
+                  <tr key={i} className="hover:bg-slate-50">
+                    <td className="p-2 text-xs font-semibold capitalize text-slate-700 truncate max-w-[150px]">
+                      {a.usuario_email?.split("@")[0] || "Sin asignar"}
+                    </td>
+                    <td className="p-2 font-mono text-xs font-bold text-blue-600">{a.locator_sugerido}</td>
+                    <td className="p-2 text-xs text-slate-500">{a.organization_code}</td>
+                    <td className="p-2 w-1/3">
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div 
+                            className={`h-full rounded-full transition-all ${completo ? 'bg-green-500' : 'bg-blue-500'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className={`text-[10px] font-bold w-8 text-right ${completo ? 'text-green-600' : 'text-blue-600'}`}>
+                          {pct}%
+                        </span>
+                      </div>
+                    </td>
+                    <td className="p-2 text-right text-xs">
+                      <span className="font-bold text-slate-800">{a.completados}</span>
+                      <span className="text-slate-400"> / {a.total}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {asignacionesPaginadas.length === 0 && (
+                <tr><td colSpan={5} className="p-4 text-center text-slate-400">No hay asignaciones aún</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        
+        {/* Controles de Paginación */}
+        {totalPaginasAsignaciones > 1 && (
+          <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-sm">
+            <span className="text-slate-500 text-xs">
+              Página {paginaAsignaciones} de {totalPaginasAsignaciones} ({asignacionesFiltradas.length} registros)
+            </span>
+            <div className="flex gap-2">
+              <button 
+                onClick={() => setPaginaAsignaciones(p => Math.max(1, p - 1))} 
+                disabled={paginaAsignaciones === 1}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold"
+              >
+                Anterior
+              </button>
+              <button 
+                onClick={() => setPaginaAsignaciones(p => Math.min(totalPaginasAsignaciones, p + 1))} 
+                disabled={paginaAsignaciones === totalPaginasAsignaciones}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold"
+              >
+                Siguiente
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+        <h2 className="text-lg font-bold text-blue-800 mb-2">📤 Asignar Tarea Manualmente</h2>
+        <p className="text-sm text-blue-600 mb-4">Selecciona a un usuario, busca el artículo y envíalo a su lista de pendientes.</p>
+        
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Usuario Destino</label>
+            <select 
+              value={usuarioSeleccionado} 
+              onChange={(e) => setUsuarioSeleccionado(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-blue-500"
+            >
+              <option value="">— Selecciona un usuario —</option>
+              {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre} ({u.email})</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Buscar Artículo</label>
+            <div className="flex gap-2">
+              <input 
+                value={searchTerm} 
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") buscarItems(); }}
+                placeholder="Ej. SP5610273..."
+                className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 uppercase"
+              />
+              <button 
+                onClick={buscarItems} 
+                disabled={buscando}
+                className="px-6 bg-slate-800 text-white rounded-lg font-bold disabled:opacity-50"
+              >
+                {buscando ? <Loader2 className="w-4 h-4 animate-spin" /> : "🔍"}
+              </button>
+            </div>
+          </div>
         </div>
 
         {resultados.length > 0 && (
-          <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+          <div className="mt-4 space-y-2 max-h-60 overflow-y-auto pr-1">
             {resultados.map((item) => (
-              <div key={`${item.rowIndex}-${item.orgCode}`} className="flex justify-between items-center bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div key={`${item.rowIndex}-${item.orgCode}`} className="flex justify-between items-center bg-white border border-slate-200 rounded-lg p-3">
                 <div>
-                  <div className="font-bold text-blue-600">{item.code} <span className="text-xs font-normal text-slate-500">({item.orgCode})</span></div>
+                  <div className="font-bold text-blue-600 text-sm">{item.code} <span className="text-xs font-normal text-slate-500">({item.orgCode})</span></div>
                   <div className="text-xs text-slate-600 line-clamp-1">{item.descripcion}</div>
-                  <div className="text-[10px] text-slate-400 mt-1">📍 {item.locator || "Sin ubicación"} · ERP: {item.cantidadERP}</div>
                 </div>
                 <button 
                   onClick={() => asignarTarea(item)}
