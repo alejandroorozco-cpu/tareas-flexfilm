@@ -248,7 +248,8 @@ export function ControlStock() {
         const comentarioExtra = tareaAsignada ? `Contado en Stock Global (Tarea de ${targetUserEmail})` : "Contado en Stock Global (Sin asignación)";
 
         // 3b. Registrar conteo en inventario_usuario
-        await supabase.from('inventario_usuario').insert([{
+        await supabase.from('inventario_usuario').upsert({
+          tarea_id: tareaAsignada?.id || null,
           usuario_id: targetUserId,
           usuario_email: targetUserEmail,
           item_code: u.code,
@@ -259,7 +260,7 @@ export function ControlStock() {
           cantidad_erp_snapshot: u.erp,
           comentarios: comentarioExtra,
           updated_at: new Date().toISOString()
-        }]);
+        }, { onConflict: "usuario_id,item_code,locator,organization_code" });
 
         // 3c. Marcar la tarea como COMPLETADA (si existía)
         if (tareaAsignada) {
@@ -432,6 +433,7 @@ export function ControlStock() {
       const { error: stockErr } = await supabase
         .from('stock_almacen')
         .update({
+          locator: transferForm.nuevaUbicacion.trim().toUpperCase(), // 🔥 FIX: Actualizar el locator
           cantidad: transferForm.nuevaCantidad,
           fecha_cambio: new Date().toISOString()
         })

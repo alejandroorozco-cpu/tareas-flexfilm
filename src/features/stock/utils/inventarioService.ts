@@ -93,7 +93,7 @@ export const inventarioService = {
           ordenado_familia: data.ordenado_familia || false,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: "usuario_id,item_code,organization_code" }
+        { onConflict: "usuario_id,item_code,locator,organization_code" }
       );
 
     if (errorInv) throw errorInv;
