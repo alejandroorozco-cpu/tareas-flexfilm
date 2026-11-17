@@ -62,64 +62,94 @@ export function Cuarentena() {
       return;
     }
 
+    const destino = nuevaUbicacion.trim().toUpperCase();
+    const origen = (itemRecuperar.locator_origen || "").trim().toUpperCase();
+
     setGuardando(true);
     try {
-      // 1. Actualizamos el stock_almacen (sumando el físico)
-      const { data: stockData, error: errorFind } = await supabase
+      // 1. Verificar si ya existe el artículo en la ubicación DESTINO
+      const { data: destinoData, error: errorDestino } = await supabase
         .from('stock_almacen')
         .select('id, cantidad')
-        .match({ 
-          code: itemRecuperar.code, 
+        .match({
+          code: itemRecuperar.code,
           organization_code: itemRecuperar.organization_code,
-          locator: itemRecuperar.locator_origen // 🔥 FIX: Filtramos también por locator
+          locator: destino
         })
         .limit(1);
 
-      if (errorFind) throw errorFind;
-      if (!stockData || stockData.length === 0) throw new Error("El artículo ya no existe en el catálogo maestro.");
+      if (errorDestino) throw errorDestino;
 
-      const stockItem = stockData[0];
-      const cantidadFisicaActual = Number(stockItem.cantidad) || 0;
-      const nuevaCantidadFisica = cantidadFisicaActual + cantRecuperar;
+      if (destinoData && destinoData.length > 0) {
+        // Ya existe en destino: sumamos las piezas recuperadas sin tocar otras ubicaciones
+        const stockDestino = destinoData[0];
+        const nuevaCantidadFisica = (Number(stockDestino.cantidad) || 0) + cantRecuperar;
 
-      const { error: errorStock } = await supabase
-        .from('stock_almacen')
-        .update({ 
-          locator: nuevaUbicacion.trim().toUpperCase(), 
-          cantidad: nuevaCantidadFisica,
-          fecha_cambio: new Date().toISOString()
-        })
-        .eq('id', stockItem.id);
+        const { error: errorUpdate } = await supabase
+          .from('stock_almacen')
+          .update({
+            cantidad: nuevaCantidadFisica,
+            fecha_cambio: new Date().toISOString()
+          })
+          .eq('id', stockDestino.id);
 
-      if (errorStock) throw errorStock;
+        if (errorUpdate) throw errorUpdate;
+      } else {
+        // No existe en destino (ej. es una nueva ubicación distinta al origen):
+        // obtenemos datos base del origen (uom) para crear la nueva fila en destino sin mover el origen
+        const { data: origenData } = await supabase
+          .from('stock_almacen')
+          .select('uom, description')
+          .match({
+            code: itemRecuperar.code,
+            organization_code: itemRecuperar.organization_code,
+            locator: origen
+          })
+          .limit(1);
+
+        const baseInfo = origenData?.[0];
+
+        const { error: errorInsert } = await supabase
+          .from('stock_almacen')
+          .insert([{
+            code: itemRecuperar.code,
+            description: baseInfo?.description || itemRecuperar.description || "",
+            uom: baseInfo?.uom || "",
+            quantity: 0,
+            cantidad: cantRecuperar,
+            locator: destino,
+            organization_code: itemRecuperar.organization_code,
+            fecha_cambio: new Date().toISOString()
+          }]);
+
+        if (errorInsert) throw errorInsert;
+      }
 
       // 2. Actualizamos la cuarentena (restamos o marcamos como recuperado)
       const cantidadRestante = itemRecuperar.cantidad_fisica - cantRecuperar;
-      
+
       if (cantidadRestante <= 0) {
-        // Se recuperó TODO
         const { error: errC } = await supabase
           .from('cuarentena_stock')
-          .update({ 
+          .update({
             estado: 'RECUPERADO',
             cantidad_fisica: 0,
-            locator_actual: nuevaUbicacion.trim().toUpperCase()
+            locator_actual: destino
           })
           .eq('id', itemRecuperar.id);
         if (errC) throw errC;
       } else {
-        // Aún queda algo (SOLO ACTUALIZAMOS CANTIDAD)
         const { error: errC } = await supabase
           .from('cuarentena_stock')
-          .update({ 
+          .update({
             cantidad_fisica: cantidadRestante,
-            locator_actual: nuevaUbicacion.trim().toUpperCase()
+            locator_actual: destino
           })
           .eq('id', itemRecuperar.id);
         if (errC) throw errC;
       }
 
-      toast.success(`✅ ${cantRecuperar} pieza(s) recuperadas y sumadas al físico.`);
+      toast.success(`✅ ${cantRecuperar} pieza(s) recuperadas en ${destino}.`);
       setRecuperarOpen(false);
       cargarCuarentena();
     } catch (e) {
