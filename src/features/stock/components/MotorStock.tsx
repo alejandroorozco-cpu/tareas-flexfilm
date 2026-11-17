@@ -139,10 +139,7 @@ export function MotorStock() {
           </button>
         </div>
       </div>
-      <p className="text-xs text-slate-500 mt-1">
-        Ubicaciones completas, una a la vez, hasta el mínimo de cada persona (meta del plan, 40 por defecto).
-        Sin máximo visible para el equipo. Si alguien termina, el motor le pasa ubicaciones pendientes de quien va más cargado.
-      </p>
+
 
       {mensaje && (
         <div className="mt-2 text-xs bg-blue-50 text-blue-800 rounded-lg px-3 py-2">{mensaje}</div>
@@ -181,14 +178,7 @@ export function MotorStock() {
             </div>
           </div>
 
-          <div className="mt-2 text-xs bg-slate-50 text-slate-600 rounded-lg px-3 py-2">
-            Solo admin — el equipo no ve esto: meta interna <b>{fechaCorta(estado.meta_interna)}</b> (1 mes) ·
-            plan oficial <b>{fechaCorta(estado.fin_plan)}</b> (2 meses) ·{" "}
-            {estado.ubicaciones_totales} ubicaciones · {estado.items_totales} ítems en almacén.
-            {estado.ultima_corrida && (
-              <> Última corrida: {estado.ultima_corrida.accion} · {new Date(estado.ultima_corrida.iniciado_at).toLocaleString("es-MX")} · {estado.ultima_corrida.tareas_creadas} tareas · {estado.ultima_corrida.ubicaciones_asignadas} ubicaciones.</>
-            )}
-          </div>
+
 
           <h3 className="text-sm font-bold text-slate-700 mt-4 mb-2">Por persona</h3>
           <div className="overflow-x-auto">

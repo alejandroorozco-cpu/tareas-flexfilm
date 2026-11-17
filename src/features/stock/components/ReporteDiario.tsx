@@ -7,16 +7,6 @@ import {
 } from "recharts";
 import { AlertTriangle, CheckCircle2, TrendingUp, Users, Target } from "lucide-react";
 
-interface InventarioUsuario {
-  id: number;
-  item_code: string;
-  locator: string;
-  organization_code: string;
-  cantidad_fisica: number;
-  cantidad_erp_snapshot?: number | null;
-  usuario_email: string;
-  updated_at: string;
-}
 
 const COLORES_PASILLO = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#f97316"];
 

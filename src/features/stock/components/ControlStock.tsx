@@ -194,27 +194,22 @@ export function ControlStock() {
         }]))
       );
 
-      // 3. 🔥 SINCRONIZACIÓN CON MI INVENTARIO (Lógica corregida para dueño de tarea)
+      // 3. 🔥 SINCRONIZACIÓN COMPLETA (inventario_usuario, tareas_inventario, historial_conteos, cuarentena y motor)
       for (const u of updates) {
-        // 3a. Buscamos si la tarea está asignada en tareas_inventario
-        const { data: tareasAsignadas, error: findError } = await supabase.from('tareas_inventario')
+        const { data: tareasAsignadas } = await supabase.from('tareas_inventario')
           .select('id, usuario_id, usuario_email')
           .match({ item_code: u.code, locator_sugerido: u.locator, organization_code: u.org })
-          .eq('estado', 'PENDIENTE') // Solo si sigue pendiente
+          .eq('estado', 'PENDIENTE')
           .limit(1);
 
-        if (findError) {
-          console.warn("Error buscando tarea asignada:", findError);
-        }
-
         const tareaAsignada = tareasAsignadas && tareasAsignadas.length > 0 ? tareasAsignadas[0] : null;
-        
-        // Si hay tarea, el conteo va para el dueño. Si no, va para quien lo contó.
         const targetUserId = tareaAsignada ? tareaAsignada.usuario_id : currentUserId;
         const targetUserEmail = tareaAsignada ? tareaAsignada.usuario_email : currentUserEmail;
-        const comentarioExtra = tareaAsignada ? `Contado en Stock Global (Tarea de ${targetUserEmail})` : "Contado en Stock Global (Sin asignación)";
+        const comentarioExtra = tareaAsignada
+          ? `Contado en Stock Global (Tarea de ${targetUserEmail})`
+          : "Contado en Stock Global (Sin asignación)";
 
-        // 3b. Registrar conteo en inventario_usuario
+        // 3a. inventario_usuario
         await supabase.from('inventario_usuario').upsert({
           tarea_id: tareaAsignada?.id || null,
           usuario_id: targetUserId,
@@ -229,13 +224,58 @@ export function ControlStock() {
           updated_at: new Date().toISOString()
         }, { onConflict: "usuario_id,item_code,locator,organization_code" });
 
-        // 3c. Marcar la tarea como COMPLETADA (si existía)
+        // 3b. Completar tarea si existía
         if (tareaAsignada) {
-          const { error: taskErr } = await supabase.from('tareas_inventario')
-            .update({ estado: 'COMPLETADO' })
+          await supabase.from('tareas_inventario')
+            .update({ estado: 'COMPLETADO', updated_at: new Date().toISOString() })
             .eq('id', tareaAsignada.id);
-            
-          if (taskErr) console.warn("No se pudo actualizar la tarea de inventario:", taskErr);
+        }
+
+        // 3c. Registrar en historial_conteos para que el motor no lo vuelva a asignar y el dashboard lo cuente
+        await supabase.from('historial_conteos').upsert({
+          code: u.code,
+          locator: u.locator,
+          organization_code: u.org || null,
+          usuario_id: targetUserId,
+          usuario_email: targetUserEmail,
+          cantidad_fisica: u.quantity,
+          cantidad_erp: u.erp,
+          diferencia: u.quantity - u.erp,
+          contado_at: new Date().toISOString(),
+        }, { onConflict: "code,locator,organization_code" });
+
+        // 3d. Mandar faltante a cuarentena_stock si aplica
+        const faltante = Number(u.erp) - Number(u.quantity);
+        if (faltante > 0) {
+          const { data: existente } = await supabase
+            .from('cuarentena_stock')
+            .select('id, cantidad_fisica')
+            .match({ code: u.code, locator_origen: u.locator, organization_code: u.org || "", estado: 'CUARENTENA' })
+            .limit(1);
+
+          if (existente && existente.length > 0) {
+            await supabase.from('cuarentena_stock')
+              .update({ cantidad_fisica: existente[0].cantidad_fisica + faltante })
+              .eq('id', existente[0].id);
+          } else {
+            await supabase.from('cuarentena_stock').insert([{
+              code: u.code,
+              description: u.desc,
+              locator_origen: u.locator,
+              organization_code: u.org || "",
+              cantidad_fisica: faltante,
+              usuario_id: targetUserId,
+              usuario_email: targetUserEmail,
+              estado: 'CUARENTENA'
+            }]);
+          }
+        }
+
+        // 3e. Reponer tareas si tenía asignación
+        if (tareaAsignada) {
+          supabase.functions.invoke("motor-stock", {
+            body: { accion: "reponer", usuario_id: targetUserId },
+          }).catch(() => {});
         }
       }
 
@@ -396,16 +436,55 @@ export function ControlStock() {
         responsable: currentUserEmail,
       });
 
-      // 2. Actualizar el stock_almacen en Supabase (nueva ubicación y cantidad)
-      const { error: stockErr } = await supabase
-        .from('stock_almacen')
-        .update({
-          locator: transferForm.nuevaUbicacion.trim().toUpperCase(), // 🔥 FIX: Actualizar el locator
-          cantidad: transferForm.nuevaCantidad,
-          fecha_cambio: new Date().toISOString()
-        })
-        .eq('id', transferItem.rowIndex);
-      if (stockErr) throw stockErr;
+      // 2. Actualizar el stock_almacen en Supabase (parcial vs total)
+      const destino = transferForm.nuevaUbicacion.trim().toUpperCase();
+      if (!destino || transferForm.nuevaCantidad <= 0) {
+        showToast("Ingresa destino y cantidad válidos", "error");
+        return;
+      }
+      const cantidadActualOrigen = Number(transferItem.cantidadFisica ?? transferItem.cantidadERP) || 0;
+      const restanteOrigen = cantidadActualOrigen - transferForm.nuevaCantidad;
+
+      if (restanteOrigen <= 0) {
+        const { error: stockErr } = await supabase
+          .from('stock_almacen')
+          .update({
+            locator: destino,
+            cantidad: transferForm.nuevaCantidad,
+            fecha_cambio: new Date().toISOString()
+          })
+          .eq('id', transferItem.rowIndex);
+        if (stockErr) throw stockErr;
+      } else {
+        const { error: errOrigen } = await supabase
+          .from('stock_almacen')
+          .update({ cantidad: restanteOrigen, fecha_cambio: new Date().toISOString() })
+          .eq('id', transferItem.rowIndex);
+        if (errOrigen) throw errOrigen;
+
+        const { data: existenteDestino } = await supabase
+          .from('stock_almacen')
+          .select('id, cantidad')
+          .match({ code: transferItem.code, locator: destino, organization_code: transferItem.orgCode })
+          .maybeSingle();
+
+        if (existenteDestino) {
+          await supabase.from('stock_almacen')
+            .update({ cantidad: (Number(existenteDestino.cantidad) || 0) + transferForm.nuevaCantidad, fecha_cambio: new Date().toISOString() })
+            .eq('id', existenteDestino.id);
+        } else {
+          await supabase.from('stock_almacen').insert([{
+            code: transferItem.code,
+            description: transferItem.descripcion,
+            uom: transferItem.unidad,
+            quantity: 0,
+            cantidad: transferForm.nuevaCantidad,
+            locator: destino,
+            organization_code: transferItem.orgCode,
+            fecha_cambio: new Date().toISOString()
+          }]);
+        }
+      }
 
       showToast("✅ Transferencia registrada");
       setRefreshTrigger(prev => prev + 1);

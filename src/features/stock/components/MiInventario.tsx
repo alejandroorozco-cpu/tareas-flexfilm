@@ -22,7 +22,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   
   const [stockIdMap, setStockIdMap] = useState<Record<number, number>>({});
   const [erpRealMap, setErpRealMap] = useState<Record<number, number>>({});
-  // Mapa para descripciones reales (fix)
   const [descMap, setDescMap] = useState<Record<number, string>>({});
   
   const [editing, setEditing] = useState<Record<number, any>>({});
@@ -71,13 +70,12 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const cargarInicial = async () => {
     setLoading(true);
     try {
-      // Carga rápida: primeras 50 tareas
       const { data: tareasData } = await supabase
         .from('tareas_inventario')
         .select('*')
         .eq('usuario_id', usuarioId)
         .eq('estado', 'PENDIENTE')
-        .order('locator_sugerido', { ascending: true }) // Orden por ubicación (Plan)
+        .order('locator_sugerido', { ascending: true })
         .range(0, LIMITE - 1);
 
       const { data: histData } = await supabase
@@ -101,7 +99,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     }
   };
 
-  // Carga ERP + Descripciones Reales (Fix Descripción)
   const cargarDatosReales = async (lista: TareaInventario[]) => {
     if (lista.length === 0) return;
 
@@ -110,12 +107,9 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     const nuevasDesc: Record<number, string> = {};
 
     try {
-      // 1. Extraemos los códigos únicos
       const codigosUnicos = Array.from(new Set(lista.map(t => t.item_code).filter(Boolean)));
-      
       if (codigosUnicos.length === 0) return;
 
-      // 2. Una sola consulta a Supabase (en lugar de N consultas)
       const { data, error } = await supabase
         .from('stock_almacen')
         .select('id, quantity, description, cantidad, code, locator, organization_code')
@@ -123,43 +117,35 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
       if (error) throw error;
 
-      // 3. Mapeamos los resultados en memoria y detectamos fantasmas
       const tareasFantasma: number[] = [];
       const nuevoEditing: Record<number, any> = {};
 
       lista.forEach(t => {
-        // 3a. Buscamos la coincidencia exacta por código, locator y organización
         const matchExacto = data?.find(d => 
           d.code === t.item_code && 
           d.locator === t.locator_sugerido && 
           d.organization_code === t.organization_code
         );
 
-        // 3b. Si no existe NINGUNA coincidencia de ese código en el stock global, es una tarea fantasma
         const existeCodigoEnStock = data?.some(d => d.code === t.item_code);
         
         if (!existeCodigoEnStock) {
           tareasFantasma.push(t.id);
-          return; // Saltamos esta tarea
+          return;
         }
 
-        // 3c. Rescatamos descripción de cualquier almacén si la exacta está vacía
         let descReal = matchExacto?.description;
         if (!descReal && data) {
           const matchGlobal = data.find(d => d.code === t.item_code && d.description);
           if (matchGlobal) descReal = matchGlobal.description;
         }
 
-        // 3d. SIEMPRE usamos el ERP y el Físico del Stock Global (ignoramos la tarea)
         if (matchExacto) {
           nuevosErp[t.id] = Number(matchExacto.quantity) || 0;
           nuevosStockId[t.id] = matchExacto.id;
           nuevasDesc[t.id] = descReal || t.item_descripcion;
-          
-          // Pre-cargamos el input físico con el valor real del Global
           nuevoEditing[t.id] = { cantidad: String(matchExacto.cantidad ?? matchExacto.quantity ?? 0) };
         } else {
-          // Si no hay match exacto, usamos el global por código
           const matchGlobal = data?.find(d => d.code === t.item_code);
           if (matchGlobal) {
             nuevosErp[t.id] = Number(matchGlobal.quantity) || 0;
@@ -173,17 +159,12 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         }
       });
 
-      // Actualizamos el estado de los inputs con los valores del Global
       if (Object.keys(nuevoEditing).length > 0) {
         setEditing(prev => ({ ...prev, ...nuevoEditing }));
       }
 
-      // 4. Limpiamos de la base de datos las tareas que ya no existen en el stock
       if (tareasFantasma.length > 0) {
-        console.log(`Limpiando ${tareasFantasma.length} tareas fantasma...`);
         await supabase.from('tareas_inventario').delete().in('id', tareasFantasma);
-        
-        // Las quitamos del estado local para que desaparezcan de la pantalla inmediatamente
         setTareas(prev => prev.filter(t => !tareasFantasma.includes(t.id)));
       }
 
@@ -193,7 +174,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
     } catch (e) {
       console.error("Error cargando datos reales:", e);
-      // Fallback a los datos de la tarea si falla la consulta
       lista.forEach(t => {
         nuevosErp[t.id] = t.cantidad_erp || 0;
         nuevasDesc[t.id] = t.item_descripcion;
@@ -217,15 +197,13 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     setLoading(false);
   };
 
-  // --- SCANNER LOGIC ---
   const startScanner = (ctx: "search" | "hallazgo") => {
     setScanContext(ctx);
     setScannerOpen(true);
   };
 
-  const stopScanner = () => setScannerOpen(false); // Ya no se usa directamente
+  const stopScanner = () => setScannerOpen(false);
 
-  // --- HALLAZGO LOGIC ---
   const buscarDescripcionCatalogo = async (codigo: string) => {
     const limpio = codigo.trim().toUpperCase();
     if (!limpio) return;
@@ -240,6 +218,17 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
       if (data && data.description) {
         setFindingForm(prev => ({ ...prev, description: data.description }));
       }
+
+      const { data: cuarentena } = await supabase
+        .from('cuarentena_stock')
+        .select('locator_origen')
+        .eq('code', limpio)
+        .eq('estado', 'CUARENTENA')
+        .limit(1);
+
+      if (cuarentena && cuarentena.length > 0) {
+        toast.info(`⚠️ Este código está en cuarentena en ${cuarentena[0].locator_origen}. Ve a la pestaña Cuarentena para recuperarlo.`);
+      }
     } catch (e) {
       console.warn("No se encontró en catálogo", e);
     } finally {
@@ -249,10 +238,30 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   const submitHallazgo = async () => {
     try {
+      const codeUpper = findingForm.code.trim().toUpperCase();
+      if (!codeUpper) return toast.error("Ingresa un código");
+
+      const { data: enCuarentena } = await supabase
+        .from('cuarentena_stock')
+        .select('locator_origen')
+        .eq('code', codeUpper)
+        .eq('estado', 'CUARENTENA')
+        .limit(1);
+
+      if (enCuarentena && enCuarentena.length > 0) {
+        toast.error(`⛔ Este artículo está en cuarentena en ${enCuarentena[0].locator_origen}. Ve a la pestaña "Cuarentena" para recuperarlo.`);
+        setFindingOpen(false);
+        setFindingForm({ code: "", description: "", quantity: "1", organization: "", location: "" });
+        return;
+      }
+
       await stockSupabaseService.addHallazgoManual({
-        codigo: findingForm.code, descripcion: findingForm.description,
-        cantidad: parseFloat(findingForm.quantity) || 0, ubicacion: findingForm.location,
-        organizacion: findingForm.organization, responsable: usuarioEmail,
+        codigo: codeUpper,
+        descripcion: findingForm.description,
+        cantidad: parseFloat(findingForm.quantity) || 0,
+        ubicacion: findingForm.location,
+        organizacion: findingForm.organization,
+        responsable: usuarioEmail,
       });
       toast.success("✅ Hallazgo registrado");
       setFindingOpen(false);
@@ -261,7 +270,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     } catch (e) { toast.error("Error al guardar hallazgo"); }
   };
 
-  // --- REORDEN LOGIC ---
   const cargarReorden = async () => {
     setLoading(true);
     try {
@@ -281,7 +289,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     finally { setLoading(false); }
   };
 
-  // --- GUARDADO EN BOLSA ---
   const regInvChange = (tareaId: number, val: string) => {
     const newQty = val === '' ? '' : parseFloat(val);
     const tarea = tareas.find(t => t.id === tareaId);
@@ -307,7 +314,8 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     
     try {
       const promesas = Object.values(pendingUpdates).map(async (update: any) => {
-        const { tarea, cantidad_fisica, form } = update;
+        const { tarea, cantidad_fisica } = update;
+        const form = editing[tarea.id] || update.form || {};
         const erpReal = erpRealMap[tarea.id] ?? tarea.cantidad_erp ?? 0;
         const stockId = stockIdMap[tarea.id];
         const descReal = descMap[tarea.id] || tarea.item_descripcion;
@@ -318,9 +326,16 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             locator: tarea.locator_sugerido, organization_code: tarea.organization_code,
             cantidad_fisica, cantidad_erp_snapshot: erpReal,
             fecha_caducidad: form.fecha || null, estado: form.estado || null, comentarios: form.comentarios || null,
+            ordenado_familia: checkFamiliar[tarea.id] || false,
         });
 
-        if (stockId) await supabase.from('stock_almacen').update({ cantidad: cantidad_fisica, fecha_cambio: new Date().toISOString() }).eq('id', stockId);
+        if (stockId) {
+          const updateStock: Record<string, any> = { cantidad: cantidad_fisica, fecha_cambio: new Date().toISOString() };
+          if (form.fecha) updateStock.fecha_caducidad = form.fecha;
+          if (form.estado) updateStock.estado = form.estado;
+          if (form.comentarios) updateStock.comentarios = form.comentarios;
+          await supabase.from('stock_almacen').update(updateStock).eq('id', stockId);
+        }
         
         await supabase.from('historial_stock').insert([{
             code: tarea.item_code, description: descReal, locator: tarea.locator_sugerido,
@@ -332,7 +347,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
       await Promise.all(promesas);
       toast.success(`✅ ${promesas.length} tareas guardadas correctamente`);
       
-      // Limpiar bolsa y tareas
       setTareas(prev => prev.filter(t => !pendingUpdates[t.id]));
       setPendingUpdates({});
       setChangesOpen(false);
@@ -345,7 +359,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     }
   };
 
-  // --- FOTOS LOGIC ---
   const compressFile = (file: File): Promise<string> => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -418,7 +431,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     finally { setLoading(false); }
   };
 
-  // --- GUARDADO INDIVIDUAL (Para botón rápido) ---
   const guardarTarea = async (tarea: TareaInventario) => {
     if (tarea.id < 0) return toast.error("No se puede guardar en modo Reorden");
     
@@ -451,17 +463,22 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             locator: tarea.locator_sugerido, organization_code: tarea.organization_code,
             cantidad_fisica: parseFloat(cantidadStr), cantidad_erp_snapshot: erpReal,
             fecha_caducidad: form.fecha || null, estado: form.estado || null, comentarios: form.comentarios || null,
+            ordenado_familia: checkFamiliar[tarea.id] || false,
         });
 
-        if (stockId) await supabase.from('stock_almacen').update({ cantidad: parseFloat(cantidadStr), fecha_cambio: new Date().toISOString() }).eq('id', stockId);
+        if (stockId) {
+          const updateStock: Record<string, any> = { cantidad: parseFloat(cantidadStr), fecha_cambio: new Date().toISOString() };
+          if (form.fecha) updateStock.fecha_caducidad = form.fecha;
+          if (form.estado) updateStock.estado = form.estado;
+          if (form.comentarios) updateStock.comentarios = form.comentarios;
+          await supabase.from('stock_almacen').update(updateStock).eq('id', stockId);
+        }
         
         await supabase.from('historial_stock').insert([{
             code: tarea.item_code, description: descReal, locator: tarea.locator_sugerido,
             organization_code: tarea.organization_code, cantidad_anterior: erpReal,
             cantidad_nueva: parseFloat(cantidadStr), responsable: usuarioEmail, fecha_cambio: new Date().toISOString()
         }]);
-
-
 
         toast.success(`✅ ${tarea.item_code} guardado`);
         onDataChanged?.();
@@ -473,7 +490,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     }
   };
 
-  // --- TRANSFERENCIA ---
   const openTransfer = (t: TareaInventario) => {
     setTransferItem(t);
     setTransferForm({ nuevaUbicacion: "", nuevaCantidad: erpRealMap[t.id] ?? t.cantidad_erp ?? 0 });
@@ -482,36 +498,136 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   const submitTransfer = async () => {
     if (!transferItem) return;
+    const destino = transferForm.nuevaUbicacion.trim().toUpperCase();
+    const cantTransferir = Number(transferForm.nuevaCantidad) || 0;
+
+    if (!destino || cantTransferir <= 0) {
+      toast.error("Ingresa destino y cantidad válidos");
+      return;
+    }
+
     try {
-        const erpOrigen = erpRealMap[transferItem.id] ?? transferItem.cantidad_erp ?? 0;
-        const descReal = descMap[transferItem.id] || transferItem.item_descripcion;
-        
-        await inventarioService.guardarConteo({
-            tarea_id: transferItem.id, usuario_id: usuarioId, usuario_email: usuarioEmail,
-            item_code: transferItem.item_code, item_descripcion: descReal,
-            locator: transferForm.nuevaUbicacion.toUpperCase(), organization_code: transferItem.organization_code,
-            cantidad_fisica: transferForm.nuevaCantidad, cantidad_erp_snapshot: erpOrigen,
-            comentarios: "Transferido a " + transferForm.nuevaUbicacion.toUpperCase(),
-        });
+      const erpOrigen = erpRealMap[transferItem.id] ?? transferItem.cantidad_erp ?? 0;
+      const cantidadActualOrigen = editing[transferItem.id]?.cantidad !== undefined
+        ? Number(editing[transferItem.id].cantidad)
+        : erpOrigen;
+      const restanteOrigen = cantidadActualOrigen - cantTransferir;
+      const descReal = descMap[transferItem.id] || transferItem.item_descripcion;
+      const stockId = stockIdMap[transferItem.id];
 
-        await supabase.from('transferencias').insert([{
-            code: transferItem.item_code, description: descReal, uom: "",
-            quantity: erpOrigen, locator: transferItem.locator_sugerido, organization_code: transferItem.organization_code,
-            ubicacion_nueva: transferForm.nuevaUbicacion.toUpperCase(), cantidad: transferForm.nuevaCantidad,
-            responsable: usuarioEmail, fecha_cambio: new Date().toISOString(),
-        }]);
+      // 1. Registrar en tabla transferencias
+      const { error: errTrans } = await supabase.from('transferencias').insert([{
+        code: transferItem.item_code,
+        description: descReal,
+        uom: "",
+        quantity: erpOrigen,
+        locator: transferItem.locator_sugerido,
+        organization_code: transferItem.organization_code,
+        ubicacion_nueva: destino,
+        cantidad: cantTransferir,
+        responsable: usuarioEmail,
+        fecha_cambio: new Date().toISOString(),
+      }]);
+      if (errTrans) throw errTrans;
 
-        const stockId = stockIdMap[transferItem.id];
-        if (stockId) await supabase.from('stock_almacen').update({ locator: transferForm.nuevaUbicacion.toUpperCase(), cantidad: transferForm.nuevaCantidad, fecha_cambio: new Date().toISOString() }).eq('id', stockId);
+      // 2. Actualizar stock_almacen (parcial vs total)
+      if (restanteOrigen <= 0) {
+        if (stockId) {
+          const { error: stockErr } = await supabase
+            .from('stock_almacen')
+            .update({
+              locator: destino,
+              cantidad: cantTransferir,
+              fecha_cambio: new Date().toISOString(),
+            })
+            .eq('id', stockId);
+          if (stockErr) throw stockErr;
+        }
+      } else {
+        if (stockId) {
+          const { error: errOrigen } = await supabase
+            .from('stock_almacen')
+            .update({
+              cantidad: restanteOrigen,
+              fecha_cambio: new Date().toISOString(),
+            })
+            .eq('id', stockId);
+          if (errOrigen) throw errOrigen;
+        }
 
-        toast.success("✅ Transferencia registrada");
-        setTransferOpen(false);
-        setTareas(prev => prev.filter(t => t.id !== transferItem.id));
-        onDataChanged?.();
-    } catch (e) { toast.error("Error al transferir"); }
+        const { data: existenteDestino } = await supabase
+          .from('stock_almacen')
+          .select('id, cantidad')
+          .match({
+            code: transferItem.item_code,
+            locator: destino,
+            organization_code: transferItem.organization_code,
+          })
+          .maybeSingle();
+
+        if (existenteDestino) {
+          const { error: errDest } = await supabase
+            .from('stock_almacen')
+            .update({
+              cantidad: (Number(existenteDestino.cantidad) || 0) + cantTransferir,
+              fecha_cambio: new Date().toISOString(),
+            })
+            .eq('id', existenteDestino.id);
+          if (errDest) throw errDest;
+        } else {
+          const { error: errIns } = await supabase.from('stock_almacen').insert([{
+            code: transferItem.item_code,
+            description: descReal,
+            uom: "",
+            quantity: 0,
+            cantidad: cantTransferir,
+            locator: destino,
+            organization_code: transferItem.organization_code,
+            fecha_cambio: new Date().toISOString(),
+          }]);
+          if (errIns) throw errIns;
+        }
+      }
+
+      // 3. Registrar en historial_stock
+      await supabase.from('historial_stock').insert([{
+        code: transferItem.item_code,
+        description: descReal,
+        locator: transferItem.locator_sugerido,
+        organization_code: transferItem.organization_code,
+        cantidad_anterior: cantidadActualOrigen,
+        cantidad_nueva: Math.max(0, restanteOrigen),
+        responsable: usuarioEmail,
+        fecha_cambio: new Date().toISOString(),
+      }]);
+
+      // 4. Registrar conteo y completar tarea
+      await inventarioService.guardarConteo({
+        tarea_id: transferItem.id,
+        usuario_id: usuarioId,
+        usuario_email: usuarioEmail,
+        item_code: transferItem.item_code,
+        item_descripcion: descReal,
+        locator: restanteOrigen <= 0 ? destino : transferItem.locator_sugerido,
+        organization_code: transferItem.organization_code,
+        cantidad_fisica: restanteOrigen <= 0 ? cantTransferir : restanteOrigen,
+        cantidad_erp_snapshot: erpOrigen,
+        comentarios: restanteOrigen <= 0
+          ? `Transferencia total (${cantTransferir}) a ${destino}`
+          : `Transferencia parcial (${cantTransferir}) a ${destino}; quedan ${restanteOrigen} en ${transferItem.locator_sugerido}`,
+        ordenado_familia: checkFamiliar[transferItem.id] || false,
+      });
+
+      toast.success("✅ Transferencia registrada");
+      setTransferOpen(false);
+      setTareas(prev => prev.filter(t => t.id !== transferItem.id));
+      onDataChanged?.();
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al transferir: " + (e as Error).message);
+    }
   };
 
-  // --- CRUD HISTORIAL ---
   const openEditHist = (item: ItemInventarioUsuario) => {
     setEditHistItem(item);
     setEditHistForm({ cantidad: String(item.cantidad_fisica), comentarios: item.comentarios || "" });
@@ -528,7 +644,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             cantidad_fisica: parseFloat(editHistForm.cantidad), cantidad_erp_snapshot: editHistItem.cantidad_erp_snapshot,
             comentarios: editHistForm.comentarios,
         });
-        // Actualizar visualmente
         setHistorial(prev => prev.map(h => h.id === editHistItem.id ? { ...h, cantidad_fisica: parseFloat(editHistForm.cantidad), comentarios: editHistForm.comentarios, updated_at: new Date().toISOString() } : h));
         toast.success("✅ Historial actualizado");
         setEditHistOpen(false);
@@ -546,7 +661,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     } catch (e) { toast.error("Error al eliminar"); }
   };
 
-  // Filtrado
   const tareasFiltradas = tareas.filter(t => {
     const matchUbicacion = filtroUbicacion ? t.locator_sugerido === filtroUbicacion : true;
     const matchBusqueda = busqueda ? (t.item_code.toLowerCase().includes(busqueda.toLowerCase()) || (descMap[t.id] || t.item_descripcion).toLowerCase().includes(busqueda.toLowerCase())) : true;
@@ -559,7 +673,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
 
   return (
     <div className="space-y-4">
-      {/* BARRA DE HERRAMIENTAS */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-2 items-center justify-between">
         <div className="flex gap-2 flex-1 min-w-[200px]">
             <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar código o descripción..." className="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-blue-500" />
@@ -576,7 +689,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         </div>
       </div>
 
-      {/* TABLA */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
             <table className="min-w-[1200px] w-full text-xs text-left">
@@ -594,7 +706,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                         const fisico = editing[t.id]?.cantidad !== undefined ? Number(editing[t.id].cantidad) : erp;
                         const diff = fisico - erp;
                         const isSaving = savingIds.has(t.id);
-                        const desc = descMap[t.id] || t.item_descripcion; // Usar descripción real
+                        const desc = descMap[t.id] || t.item_descripcion;
                         return (
                             <tr key={t.id} className="border-b border-slate-100 hover:bg-blue-50 transition-colors">
                                 <td className="p-2 font-bold text-slate-700">{t.locator_sugerido}</td>
@@ -651,7 +763,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         </div>
       </div>
 
-      {/* HISTORIAL CON CRUD */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
         <h3 className="font-bold text-slate-700 mb-2 text-sm">✅ Historial Reciente (Sesión)</h3>
         <div className="overflow-x-auto">
@@ -682,7 +793,6 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         </div>
       </div>
 
-      {/* MODALES (Hallazgo, Transferencia, Editar Hist, Scanner) */}
       {findingOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-5">
@@ -794,6 +904,46 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                 className="bg-green-600 text-white font-bold py-3 rounded-lg disabled:opacity-50">✅ CONFIRMAR Y GUARDAR</button>
               <button onClick={() => { if (confirm("¿Descartar todos los cambios?")) { setPendingUpdates({}); setChangesOpen(false); } }}
                 className="border border-red-300 text-red-600 font-semibold py-2 rounded-lg">🗑️ Descartar Todo</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {photosOpen && photosItem && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 max-h-[90vh] overflow-y-auto">
+            <h3 className="font-bold text-lg mb-3">📷 Evidencia Fotográfica</h3>
+            <div className="bg-slate-50 p-2 rounded mb-3 text-xs">
+              <strong className="text-blue-600">{photosItem.item_code}</strong> · {photosItem.locator_sugerido}
+            </div>
+            <label className="block text-xs font-semibold mb-1">Origen del registro</label>
+            <select value={photosOrigen} onChange={e => setPhotosOrigen(e.target.value as "inspeccion" | "registro")} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none mb-3 bg-white">
+              <option value="inspeccion">🔍 Inspección Visual</option>
+              <option value="registro">📦 Registro de Entrada</option>
+            </select>
+            <input ref={photosInputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
+              onChange={e => { handlePhotosInput(e.target.files); e.target.value = ""; }} />
+            <div className="flex gap-2 mb-3">
+              <button onClick={() => { photosInputRef.current?.setAttribute("capture", "camera"); photosInputRef.current?.click(); }}
+                className="flex-1 px-3 py-2 bg-blue-600 text-white rounded-lg font-bold text-sm">📷 Cámara</button>
+              <button onClick={() => { photosInputRef.current?.removeAttribute("capture"); photosInputRef.current?.click(); }}
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg font-semibold text-sm">🖼️ Galería</button>
+            </div>
+            {photosFiles.length > 0 && (
+              <div className="space-y-1 mb-3">
+                {photosFiles.map(f => (
+                  <div key={f.id} className="flex items-center gap-2 bg-slate-50 p-2 rounded text-xs">
+                    <span>📷</span>
+                    <span className="flex-1 truncate">{f.name}</span>
+                    <button onClick={() => setPhotosFiles(prev => prev.filter(x => x.id !== f.id))} className="text-red-500">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setPhotosOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg">Cancelar</button>
+              <button onClick={enviarFotos} disabled={loading || photosFiles.length === 0}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg font-bold disabled:opacity-50">📤 Enviar Fotos</button>
             </div>
           </div>
         </div>

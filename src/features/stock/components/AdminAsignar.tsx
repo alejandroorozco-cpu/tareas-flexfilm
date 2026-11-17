@@ -54,28 +54,62 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
 
   const cargarAsignaciones = async () => {
     try {
-      const { data } = await supabase
-        .from('tareas_inventario')
-        .select('usuario_email, locator_sugerido, organization_code, estado, item_code');
-      
-      if (data) {
-        // Agrupar por usuario y locator para saber cuántos artículos tiene
+      let data: any[] = [];
+      let from = 0;
+      const PAGE = 1000;
+      let hasMore = true;
+      while (hasMore) {
+        const { data: chunk, error } = await supabase
+          .from('tareas_inventario')
+          .select('usuario_email, locator_sugerido, organization_code, estado, item_code')
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        const rows = chunk || [];
+        data = [...data, ...rows];
+        hasMore = rows.length === PAGE;
+        from += PAGE;
+      }
+
+      if (data.length > 0) {
+        // Agrupar únicamente por locator físico (consolidando orgs y mostrando el dueño principal)
         const map: Record<string, any> = {};
         data.forEach(t => {
-          const key = `${t.usuario_email}|||${t.locator_sugerido}|||${t.organization_code}`;
-          if (!map[key]) {
-            map[key] = {
-              usuario_email: t.usuario_email,
-              locator_sugerido: t.locator_sugerido,
-              organization_code: t.organization_code,
+          const loc = (t.locator_sugerido || "SIN LOCATOR").trim().toUpperCase();
+          if (!map[loc]) {
+            map[loc] = {
+              locator_sugerido: loc,
+              usuariosCount: {} as Record<string, number>,
+              orgsSet: new Set<string>(),
               total: 0,
               completados: 0
             };
           }
-          map[key].total++;
-          if (t.estado === 'COMPLETADO') map[key].completados++;
+          const email = (t.usuario_email || "").trim();
+          if (email) {
+            map[loc].usuariosCount[email] = (map[loc].usuariosCount[email] || 0) + 1;
+          }
+          if (t.organization_code) {
+            map[loc].orgsSet.add(t.organization_code.trim().toUpperCase());
+          }
+          map[loc].total++;
+          if (t.estado === 'COMPLETADO') map[loc].completados++;
         });
-        setAsignaciones(Object.values(map).sort((a: any, b: any) => a.locator_sugerido.localeCompare(b.locator_sugerido)));
+
+        const listaConsolidada = Object.values(map).map((item: any) => {
+          const entries = Object.entries(item.usuariosCount as Record<string, number>);
+          entries.sort((a, b) => b[1] - a[1]);
+          const duenoPrincipal = entries.length > 0 ? entries[0][0] : "";
+          const orgsLista = Array.from(item.orgsSet as Set<string>).sort().join(", ");
+          return {
+            usuario_email: duenoPrincipal,
+            locator_sugerido: item.locator_sugerido,
+            organization_code: orgsLista,
+            total: item.total,
+            completados: item.completados
+          };
+        });
+
+        setAsignaciones(listaConsolidada.sort((a: any, b: any) => a.locator_sugerido.localeCompare(b.locator_sugerido)));
       }
     } catch (e) {
       console.error(e);
