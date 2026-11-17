@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+  LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
 import { AlertTriangle, CheckCircle2, TrendingUp, Users, Target } from "lucide-react";
@@ -18,47 +18,15 @@ interface InventarioUsuario {
   updated_at: string;
 }
 
-const COLORES_PIE = ["#3b82f6", "#f59e0b", "#ef4444", "#10b981"];
 const COLORES_PASILLO = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#f97316"];
 
-// Metas calculadas
-const META_TOTAL_ARTICULOS = 8272;
 const META_DIARIA_EQUIPO = 280;
 
-async function getAllFromTable(tableName: string, filterFn?: (query: any) => any): Promise<any[]> {
-  const PAGE_SIZE = 1000;
-  let allData: any[] = [];
-  let from = 0;
-  let hasMore = true;
-  while (hasMore) {
-    let query = supabase.from(tableName).select("*").range(from, from + PAGE_SIZE - 1);
-    if (filterFn) query = filterFn(query);
-    const { data, error } = await query;
-    if (error) throw error;
-    const chunk = data || [];
-    allData = [...allData, ...chunk];
-    hasMore = chunk.length === PAGE_SIZE;
-    from += PAGE_SIZE;
-  }
-  return allData;
-}
-
-function getPasillo(locator: string | null | undefined): string {
-  if (!locator) return "SIN ZONA";
-  const loc = String(locator).trim().toUpperCase();
-  const match = loc.match(/^(SP-[A-Z]{1,2})/);
-  if (match) return match[1];
-  const especiales = ["ROOM 9", "ROOM 10", "RMS L10", "GAVETAS", "INSPECCIÓN", "MCW", "BELTS", "DELIVERED", "PACKING", "TC"];
-  for (const esp of especiales) {
-    if (loc.includes(esp)) return esp;
-  }
-  return loc.split("-").slice(0, 2).join("-");
-}
 
 export function ReporteDiario() {
   const [loading, setLoading] = useState(true);
   const [kpis, setKpis] = useState({
-    totalArticulos: META_TOTAL_ARTICULOS,
+    totalArticulos: 0,
     contadosTotal: 0,
     contadosHoy: 0,
     conDiferencia: 0,
@@ -76,94 +44,65 @@ export function ReporteDiario() {
   const cargarDatos = async () => {
     try {
       setLoading(true);
-      const hoy = new Date().toISOString().split("T")[0];
       
-      const hace30dias = new Date();
-      hace30dias.setDate(hace30dias.getDate() - 30);
-      const fechaLimite = hace30dias.toISOString();
+      // 1. KPIs Globales
+      const { data: kpiData, error: kpiErr } = await supabase
+        .from("v_dashboard_kpis")
+        .select("*")
+        .single();
+      if (kpiErr) throw kpiErr;
 
-      const conteosData = await getAllFromTable("inventario_usuario", (q) =>
-        q.gte("updated_at", fechaLimite)
-      );
-
-      const todosConteos = await getAllFromTable("inventario_usuario");
-      const hallazgosData = await getAllFromTable("hallazgos_manuales");
-
-      // 2. KPIs
-      const contadosTotal = todosConteos.length;
-      const contadosHoy = conteosData.filter(c => c.updated_at.startsWith(hoy)).length;
-      const conDiferencia = todosConteos.filter(c => 
-        c.cantidad_erp_snapshot && c.cantidad_fisica !== c.cantidad_erp_snapshot
-      ).length;
-      const enCuarentena = todosConteos.filter(c => {
-        if (!c.cantidad_erp_snapshot) return false;
-        return c.cantidad_fisica < c.cantidad_erp_snapshot;
-      }).length;
+      const totalArticulos = kpiData.total_articulos || 0;
+      const contadosTotal = kpiData.contados_total || 0;
+      const contadosHoy = kpiData.contados_hoy || 0;
       
-      const pctAvance = Math.round((contadosTotal / META_TOTAL_ARTICULOS) * 100);
+      const pctAvance = totalArticulos > 0 ? Math.round((contadosTotal / totalArticulos) * 100) : 0;
       const pctHoy = Math.round((contadosHoy / META_DIARIA_EQUIPO) * 100);
 
       setKpis({
-        totalArticulos: META_TOTAL_ARTICULOS,
+        totalArticulos,
         contadosTotal,
         contadosHoy,
-        conDiferencia,
-        enCuarentena,
-        hallazgos: hallazgosData.length,
+        conDiferencia: kpiData.con_diferencia || 0,
+        enCuarentena: kpiData.en_cuarentena || 0,
+        hallazgos: kpiData.hallazgos || 0,
         porcentajeAvance: pctAvance,
         avanceHoyPct: pctHoy,
       });
 
-      // 3. Por Persona
+      // 2. Por Persona
+      const { data: personasData } = await supabase.from("v_dashboard_personas").select("*");
       const hoyPorPersona: Record<string, number> = {};
       const totalPorPersona: Record<string, number> = {};
       
-      conteosData.filter(c => c.updated_at.startsWith(hoy)).forEach(c => {
-        const email = c.usuario_email?.split("@")[0] || "Sin asignar";
-        hoyPorPersona[email] = (hoyPorPersona[email] || 0) + 1;
-      });
-      todosConteos.forEach(c => {
-        const email = c.usuario_email?.split("@")[0] || "Sin asignar";
-        totalPorPersona[email] = (totalPorPersona[email] || 0) + 1;
+      personasData?.forEach(p => {
+        const email = p.usuario_email?.split("@")[0] || "Sin asignar";
+        hoyPorPersona[email] = p.hoy;
+        totalPorPersona[email] = p.total;
       });
       setPorPersonaHoy(hoyPorPersona);
       setPorPersonaTotal(totalPorPersona);
 
-      // 4. Por Pasillo
-      const stockData = await getAllFromTable("stock_almacen", (q) =>
-        q.in("organization_code", ["MAW", "MOW", "MCW", "MSW", "MXW"])
-      );
-      
+      // 3. Por Pasillo
+      const { data: pasillosData } = await supabase.from("v_dashboard_pasillos").select("*");
       const pasilloMap: Record<string, { contados: number; total: number }> = {};
-      stockData.forEach((s: any) => {
-        const p = getPasillo(s.locator);
-        if (!pasilloMap[p]) pasilloMap[p] = { contados: 0, total: 0 };
-        pasilloMap[p].total++;
-      });
-      todosConteos.forEach((c: any) => {
-        const p = getPasillo(c.locator);
-        if (pasilloMap[p]) pasilloMap[p].contados++;
+      
+      pasillosData?.forEach(p => {
+        pasilloMap[p.pasillo] = { contados: p.contados, total: p.total };
       });
       setPorPasillo(pasilloMap);
 
-      // 5. Historial de días
-      const diasMap: Record<string, number> = {};
-      conteosData.forEach(c => {
-        const d = c.updated_at.split("T")[0];
-        diasMap[d] = (diasMap[d] || 0) + 1;
-      });
-      
+      // 4. Historial de días
+      const { data: historialData } = await supabase.from("v_dashboard_historial").select("*");
       let acumulado = 0;
-      const historialArr = Object.entries(diasMap)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([fecha, contados]) => {
-          acumulado += contados;
-          return {
-            fecha: new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { day: "2-digit", month: "short" }),
-            contados,
-            acumulado,
-          };
-        });
+      const historialArr = (historialData || []).map((h: any) => {
+        acumulado += h.contados;
+        return {
+          fecha: new Date(h.fecha + "T12:00:00").toLocaleDateString("es-MX", { day: "2-digit", month: "short" }),
+          contados: h.contados,
+          acumulado,
+        };
+      });
       setHistorialDias(historialArr);
 
     } catch (e) {
@@ -173,7 +112,6 @@ export function ReporteDiario() {
       setLoading(false);
     }
   };
-
   useEffect(() => {
     cargarDatos();
   }, []);
@@ -187,15 +125,6 @@ export function ReporteDiario() {
         pct: Math.round((v.contados / v.total) * 100),
       }));
   }, [porPasillo]);
-
-  const datosEstadoPie = useMemo(() => {
-    return [
-      { name: "Contados", value: kpis.contadosTotal },
-      { name: "Pendientes", value: META_TOTAL_ARTICULOS - kpis.contadosTotal },
-      { name: "Cuarentena", value: kpis.enCuarentena },
-      { name: "Hallazgos", value: kpis.hallazgos },
-    ].filter(d => d.value > 0);
-  }, [kpis]);
 
   const getSemaforoHoy = () => {
     if (kpis.avanceHoyPct >= 95) return { color: "bg-green-100 text-green-800 border-green-300", icon: CheckCircle2, texto: "Meta diaria cumplida" };

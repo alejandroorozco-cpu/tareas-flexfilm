@@ -554,14 +554,14 @@ export function ControlStock() {
 
     // 🔥 Bloquear el scroll del body cuando hay un modal abierto
   useEffect(() => {
-    const anyModalOpen = logsOpen || transferOpen || findingOpen || photosOpen || changesOpen || scannerOpen;
+    const anyModalOpen = historialOpen || transferOpen || findingOpen || photosOpen || changesOpen || scannerOpen;
     if (anyModalOpen) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "";
     }
     return () => { document.body.style.overflow = ""; };
-  }, [logsOpen, transferOpen, findingOpen, photosOpen, changesOpen, scannerOpen]);
+  }, [historialOpen, transferOpen, findingOpen, photosOpen, changesOpen, scannerOpen]);
 
   // 🔥 Cuando cualquier pestaña guarde algo, recargar Stock Global
   useEffect(() => {
@@ -601,7 +601,7 @@ export function ControlStock() {
   const orgCodesUnicos = useMemo(() => {
     const codes = invDataCorregida.map(i => i.orgCode).filter(Boolean);
     return Array.from(new Set(codes)).sort();
-  }, [invData]);
+  }, [invDataCorregida]);
 
   const itemsFiltrados = useMemo(() => {
     if (filtroOrg === "todos") return invDataCorregida;
