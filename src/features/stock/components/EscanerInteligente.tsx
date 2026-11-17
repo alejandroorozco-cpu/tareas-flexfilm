@@ -46,7 +46,7 @@ export function EscanerInteligente({ onScan, onClose }: Props) {
               const barcodes = await barcodeDetector.detect(videoRef.current);
               if (barcodes.length > 0) {
                 const text = barcodes[0].rawValue;
-                if (/^[A-Z]{2}\d{4,}$/.test(text.trim().toUpperCase())) {
+                if (/^[A-Z0-9-]{4,30}$/.test(text.trim().toUpperCase())) {
                   streamNativo?.getTracks().forEach(t => t.stop());
                   onScan(text);
                   onClose();
@@ -71,7 +71,7 @@ export function EscanerInteligente({ onScan, onClose }: Props) {
               { facingMode: "environment" },
               { fps: 15, qrbox: { width: 250, height: 250 } },
               (text) => {
-                if (/^[A-Z]{2}\d{4,}$/.test(text.trim().toUpperCase())) {
+                if (/^[A-Z0-9-]{4,30}$/.test(text.trim().toUpperCase())) {
                   html5QrCode?.stop().then(() => html5QrCode?.clear());
                   onScan(text);
                   onClose();
