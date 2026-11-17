@@ -175,7 +175,7 @@ export function ControlStock() {
     try {
       // 1. Actualizar stock_almacen
       await Promise.all(
-        updates.map(u => stockSupabaseService.updateCantidad(u.rowIndex, u.quantity))
+        updates.map(u => stockSupabaseService.updateCantidad(u.rowIndex, u.quantity, currentUserEmail))
       );
 
       // 2. Insertar en historial_stock
@@ -932,6 +932,8 @@ export function ControlStock() {
                       <th onClick={() => sortInv(4)} className="p-2 text-left cursor-pointer hover:bg-slate-700">ERP ⇅</th>
                       <th className="p-2 text-left min-w-[90px]">Físico</th>
                       <th className="p-2 text-left">Dif</th>
+                      <th className="p-2 text-left min-w-[120px]">Modificado por</th>
+                      <th className="p-2 text-left min-w-[115px]">Fecha / Hora</th>
                       <th className="p-2 text-left">Acción</th>
                       <th className="p-2 text-left min-w-[150px]">Caducidad</th>
                       <th className="p-2 text-left min-w-[135px]">Estado</th>
@@ -960,6 +962,20 @@ export function ControlStock() {
                             {diff === 0 ? <span className="text-slate-400 text-xs">0</span>
                               : diff > 0 ? <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
                               : <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>}
+                          </td>
+                          <td className="p-2 text-[11px] text-slate-600 font-medium truncate max-w-[130px]" title={item.modificadoPor || ""}>
+                            {item.modificadoPor ? item.modificadoPor.split("@")[0] : <span className="text-slate-300">—</span>}
+                          </td>
+                          <td className="p-2 text-[10px] text-slate-500 whitespace-nowrap">
+                            {item.fechaCambio
+                              ? new Date(item.fechaCambio).toLocaleString("es-MX", {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  year: "2-digit",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : <span className="text-slate-300">—</span>}
                           </td>
                           <td className="p-2">
                             <button onClick={() => openTransfer(item)} title="Transferir"

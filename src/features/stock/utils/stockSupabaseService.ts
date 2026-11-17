@@ -24,6 +24,8 @@ export const stockSupabaseService = {
       fechaCaducidad: r.fecha_caducidad || '',
       estado: r.estado || '',
       comentariosInv: r.comentarios || '',
+      modificadoPor: r.modificado_por || '',
+      fechaCambio: r.fecha_cambio || '',
     }));
   },
 
@@ -48,6 +50,8 @@ export const stockSupabaseService = {
       fechaCaducidad: r.fecha_caducidad || '',
       estado: r.estado || '',
       comentariosInv: r.comentarios || '',
+      modificadoPor: r.modificado_por || '',
+      fechaCambio: r.fecha_cambio || '',
     }));
   },
 
@@ -90,14 +94,20 @@ export const stockSupabaseService = {
       fechaCaducidad: r.fecha_caducidad || '',
       estado: r.estado || '',
       comentariosInv: r.comentarios || '',
+      modificadoPor: r.modificado_por || '',
+      fechaCambio: r.fecha_cambio || '',
     }));
   },
 
   // Actualizar cantidad física
-  async updateCantidad(id: number, cantidad: number): Promise<void> {
+  async updateCantidad(id: number, cantidad: number, responsable?: string): Promise<void> {
     const { error } = await supabase
       .from('stock_almacen')
-      .update({ cantidad, fecha_cambio: new Date().toISOString() })
+      .update({ 
+        cantidad, 
+        modificado_por: responsable || null,
+        fecha_cambio: new Date().toISOString() 
+      })
       .eq('id', id);
     if (error) throw error;
   },

@@ -10,6 +10,8 @@ export interface ItemInventario {
   fechaCaducidad: string;
   estado: string;
   comentariosInv: string;
+  modificadoPor?: string;
+  fechaCambio?: string;
 }
 
 export type TipoLog = "history" | "findings" | "manual" | "transfers";

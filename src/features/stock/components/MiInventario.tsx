@@ -330,7 +330,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         });
 
         if (stockId) {
-          const updateStock: Record<string, any> = { cantidad: cantidad_fisica, fecha_cambio: new Date().toISOString() };
+          const updateStock: Record<string, any> = { cantidad: cantidad_fisica, modificado_por: usuarioEmail, fecha_cambio: new Date().toISOString() };
           if (form.fecha) updateStock.fecha_caducidad = form.fecha;
           if (form.estado) updateStock.estado = form.estado;
           if (form.comentarios) updateStock.comentarios = form.comentarios;
@@ -467,7 +467,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
         });
 
         if (stockId) {
-          const updateStock: Record<string, any> = { cantidad: parseFloat(cantidadStr), fecha_cambio: new Date().toISOString() };
+          const updateStock: Record<string, any> = { cantidad: parseFloat(cantidadStr), modificado_por: usuarioEmail, fecha_cambio: new Date().toISOString() };
           if (form.fecha) updateStock.fecha_caducidad = form.fecha;
           if (form.estado) updateStock.estado = form.estado;
           if (form.comentarios) updateStock.comentarios = form.comentarios;
