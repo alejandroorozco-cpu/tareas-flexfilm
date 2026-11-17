@@ -1,3 +1,4 @@
+import { toast as sonnerToast } from 'sonner';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import { api } from "../utils/apiClient";
@@ -111,8 +112,17 @@ export function ControlStock() {
     finally { setLoading(false); }
   };
 
-  const syncStock = async () => {
-    if (!confirm("¿Sincronizar Stock? (cruza los archivos de Drive contra el maestro)")) return;
+  const syncStock = () => {
+    sonnerToast("¿Sincronizar Stock?", {
+      description: "Cruza los archivos de Drive contra el maestro.",
+      action: {
+        label: "Sincronizar",
+        onClick: () => void syncStockConfirmado(),
+      },
+    });
+  };
+
+  const syncStockConfirmado = async () => {
     setSyncing(true);
     try {
       const URL_STOCK = "https://script.google.com/macros/s/AKfycbxQYLVdvRiDvBlPk9eS9qKtyDVaRwQzlsK1imKr60jcYDA73NlpsDb0I6-0hoffgFe0gg/exec";
@@ -1064,7 +1074,7 @@ export function ControlStock() {
             <div className="mt-6 grid gap-2">
               <button onClick={saveInvChanges} disabled={loading}
                 className="bg-green-600 text-white font-bold py-3 rounded-lg disabled:opacity-50">✅ CONFIRMAR Y GUARDAR</button>
-              <button onClick={() => { if (confirm("¿Descartar todos los cambios?")) { setPendingUpdates({}); setChangesOpen(false); } }}
+              <button onClick={() => sonnerToast("¿Descartar todos los cambios?", { action: { label: "Descartar", onClick: () => { setPendingUpdates({}); setChangesOpen(false); } } })}
                 className="border border-red-300 text-red-600 font-semibold py-2 rounded-lg">🗑️ Descartar Todo</button>
             </div>
           </div>

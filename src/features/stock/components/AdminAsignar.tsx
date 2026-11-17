@@ -165,8 +165,17 @@ export function AdminAsignar({ adminId, refreshTrigger = 0, onDataChanged }: { a
     }
   };
 
-  const ejecutarPlanAutomatico = async () => {
-    if (!confirm("¿Asignar TODO el almacén? Esto va a crear tareas para todos los artículos de una sola vez.")) return;
+  const ejecutarPlanAutomatico = () => {
+    toast("¿Asignar TODO el almacén?", {
+      description: "Esto va a crear tareas para todos los artículos de una sola vez.",
+      action: {
+        label: "Confirmar",
+        onClick: () => void ejecutarPlanAutomaticoConfirmado(),
+      },
+    });
+  };
+
+  const ejecutarPlanAutomaticoConfirmado = async () => {
     setCargandoPlan(true);
     try {
       const { data, error } = await supabase.functions.invoke("motor-stock", {

@@ -651,8 +651,16 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
     } catch (e) { toast.error("Error al actualizar"); }
   };
 
-  const deleteHist = async (item: ItemInventarioUsuario) => {
-    if (!confirm("¿Eliminar este registro?")) return;
+  const deleteHist = (item: ItemInventarioUsuario) => {
+    toast("¿Eliminar este registro?", {
+      action: {
+        label: "Eliminar",
+        onClick: () => void deleteHistConfirmado(item),
+      },
+    });
+  };
+
+  const deleteHistConfirmado = async (item: ItemInventarioUsuario) => {
     try {
         await supabase.from('inventario_usuario').delete().eq('id', item.id);
         setHistorial(prev => prev.filter(h => h.id !== item.id));
@@ -902,7 +910,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
             <div className="mt-6 grid gap-2">
               <button onClick={saveInvChanges} disabled={loading}
                 className="bg-green-600 text-white font-bold py-3 rounded-lg disabled:opacity-50">✅ CONFIRMAR Y GUARDAR</button>
-              <button onClick={() => { if (confirm("¿Descartar todos los cambios?")) { setPendingUpdates({}); setChangesOpen(false); } }}
+              <button onClick={() => toast("¿Descartar todos los cambios?", { action: { label: "Descartar", onClick: () => { setPendingUpdates({}); setChangesOpen(false); } } })}
                 className="border border-red-300 text-red-600 font-semibold py-2 rounded-lg">🗑️ Descartar Todo</button>
             </div>
           </div>
