@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
 
 // Poner en false si el afinado debe ser SOLO con el botón manual.
@@ -43,7 +43,11 @@ interface EstadoMotor {
 }
 
 function hoyISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function fechaCorta(iso: string | null): string {
@@ -54,11 +58,37 @@ function fechaCorta(iso: string | null): string {
 
 export function MotorStock() {
   const [estado, setEstado] = useState<EstadoMotor | null>(null);
+  const [contadosHoyGlobal, setContadosHoyGlobal] = useState<number | null>(null);
   const [cargando, setCargando] = useState(false);
   const [mensaje, setMensaje] = useState("");
   const autoHecho = useRef(false);
 
+  async function cargarContadosRealesHoy() {
+    try {
+      const { data: kpiData } = await supabase
+        .from("v_dashboard_kpis")
+        .select("contados_hoy")
+        .maybeSingle();
+
+      if (kpiData && typeof kpiData.contados_hoy === "number") {
+        setContadosHoyGlobal(kpiData.contados_hoy);
+        return;
+      }
+
+      const inicioDia = `${hoyISO()}T00:00:00`;
+      const { count } = await supabase
+        .from("historial_conteos")
+        .select("*", { count: "exact", head: true })
+        .gte("created_at", inicioDia);
+
+      if (typeof count === "number") setContadosHoyGlobal(count);
+    } catch {
+      // fallback al cálculo del motor
+    }
+  }
+
   async function cargarEstado() {
+    void cargarContadosRealesHoy();
     const { data, error } = await supabase.functions.invoke("motor-stock", {
       body: { accion: "revisar" },
     });
@@ -99,24 +129,46 @@ export function MotorStock() {
           ((r.tareas_sin_uid?.length ?? 0) > 0 ? ` Sin UID (no se les pudo crear): ${(r.tareas_sin_uid as string[]).join(", ")}.` : "")
         : "Afinado.",
     );
-    cargarEstado();
+    void cargarEstado();
   }
 
   useEffect(() => {
-    cargarEstado();
-    if (!AUTO_AFINAR || autoHecho.current) return;
-    autoHecho.current = true;
-    const ahora = new Date();
-    if (ahora.getHours() < 6) return;
-    supabase.from("motor_stock_runs").select("id").gte("iniciado_at", `${hoyISO()}T00:00:00`).limit(1)
-      .then(({ data }) => {
-        if (!data || data.length === 0) afinar();
-      });
+    void cargarEstado();
+
+    const channel = supabase
+      .channel("motor-stock-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "historial_conteos" }, () => {
+        void cargarEstado();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "tareas_inventario" }, () => {
+        void cargarEstado();
+      })
+      .subscribe();
+
+    if (AUTO_AFINAR && !autoHecho.current) {
+      autoHecho.current = true;
+      const ahora = new Date();
+      if (ahora.getHours() >= 6) {
+        supabase
+          .from("motor_stock_runs")
+          .select("id")
+          .gte("iniciado_at", `${hoyISO()}T00:00:00`)
+          .limit(1)
+          .then(({ data }) => {
+            if (!data || data.length === 0) void afinar();
+          });
+      }
+    }
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const pendientesTotales = (estado?.por_persona ?? []).reduce((n, p) => n + p.pendientes, 0);
-  const contadosHoy = (estado?.por_persona ?? []).reduce((n, p) => n + p.contados_hoy, 0);
+  const contadosEquipoHoy = (estado?.por_persona ?? []).reduce((n, p) => n + p.contados_hoy, 0);
+  const contadosHoy = contadosHoyGlobal !== null ? Math.max(contadosHoyGlobal, contadosEquipoHoy) : contadosEquipoHoy;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 mb-4">
@@ -140,7 +192,6 @@ export function MotorStock() {
         </div>
       </div>
 
-
       {mensaje && (
         <div className="mt-2 text-xs bg-blue-50 text-blue-800 rounded-lg px-3 py-2">{mensaje}</div>
       )}
@@ -151,7 +202,12 @@ export function MotorStock() {
             <div className="bg-slate-50 rounded-lg p-2">
               <div className="text-[10px] text-slate-500 font-bold">PENDIENTES (ÍTEMS)</div>
               <div className="text-sm font-bold">{pendientesTotales}</div>
-              <div className="text-xs">contados hoy: {contadosHoy}</div>
+              <div className="text-xs">
+                contados hoy: <b>{contadosHoy}</b>
+                {contadosHoy > contadosEquipoHoy && (
+                  <span className="text-slate-500"> ({contadosEquipoHoy} tareas + {contadosHoy - contadosEquipoHoy} global)</span>
+                )}
+              </div>
             </div>
             <div className="bg-slate-50 rounded-lg p-2">
               <div className="text-[10px] text-slate-500 font-bold">POR CONTAR (SIN ASIGNAR)</div>
@@ -177,8 +233,6 @@ export function MotorStock() {
               </div>
             </div>
           </div>
-
-
 
           <h3 className="text-sm font-bold text-slate-700 mt-4 mb-2">Por persona</h3>
           <div className="overflow-x-auto">
