@@ -1,0 +1,165 @@
+================================================================================
+AUDITORIA TECNICA Y PLAN DE CORRECCIONES - MODULO STOCK (FLEXFILM)
+================================================================================
+
+1. CORRECCIONES YA APLICADAS EN EL CODIGO (REACT / TYPESCRIPT)
+--------------------------------------------------------------------------------
+[OK] Prioridad 1 - Bug de sobreescritura en Cuarentena (Cuarentena.tsx):
+     Se corrigio confirmarRecuperar para que, al recuperar piezas hacia una
+     ubicacion distinta a la original, sume en el destino o inserte una fila
+     nueva sin mover ni alterar el inventario de la ubicacion de origen.
+
+[OK] Prioridad 2 - Regex restrictivo en Escaner (EscanerInteligente.tsx):
+     Se amplio la validacion de /^[A-Z]{2}\d{4,}$/ a /^[A-Z0-9-]{4,30}$/ para
+     aceptar codigos alfanumericos con guiones, 3 letras o solo numeros.
+
+[OK] Prioridad 2 - Confirmaciones nativas (AdminAsignar, ControlStock, MiInventario):
+     Se eliminaron los confirm() nativos del navegador y se reemplazaron por
+     notificaciones interactivas con boton de confirmacion usando sonner.
+
+[OK] Prioridad 4 - Limpieza de archivos muertos (src/features/stock/utils/):
+     Se eliminaron stockTypes.ts, gasStock.ts y cacheStock.ts tras confirmar
+     que tenian 0 referencias en el proyecto.
+
+--------------------------------------------------------------------------------
+2. CORRECCIONES PENDIENTES POR PRIORIDAD
+--------------------------------------------------------------------------------
+[PENDIENTE - PRIORIDAD 1] Falta de atomicidad en operaciones de guardado:
+  - Archivos: ControlStock.tsx (saveInvChanges, submitTransfer) y
+    MiInventario.tsx (guardarTarea, saveInvChanges, submitTransfer).
+  - Solucion: Encapsular las 4-6 escrituras simultaneas en funciones RPC
+    transaccionales en PostgreSQL (Supabase).
+
+[PENDIENTE - PRIORIDAD 1] Doble URL de Google Apps Script:
+  - Archivos: ControlStock.tsx (syncStock) vs apiClient.ts (GAS_URL).
+  - Solucion: Importar GAS_URL desde apiClient.ts en ControlStock.tsx y
+    conectar el boton Sync de MiInventario.tsx en lugar de usar reload().
+
+[PENDIENTE - PRIORIDAD 2] Validacion incompleta de Cuarentena en Hallazgos:
+  - Archivos: ControlStock.tsx (submitManualFinding) y MiInventario.tsx
+    (submitHallazgo).
+  - Solucion: Filtrar la consulta a cuarentena_stock tambien por
+    organization_code para no bloquear hallazgos de un codigo en otro almacen.
+
+[PENDIENTE - PRIORIDAD 2] Sobrescritura en onConflict con valores NULL:
+  - Archivos: ControlStock.tsx e inventarioService.ts.
+  - Solucion: Crear indices unicos con NULLS NOT DISTINCT en PostgreSQL para
+    inventario_usuario y historial_conteos.
+
+[PENDIENTE - PRIORIDAD 2] Unificacion de Toast en ControlStock.tsx:
+  - Solucion: Migrar el estado local toast/setToast hacia sonnerToast para
+    mantener un solo sistema de notificaciones en toda la aplicacion.
+
+[PENDIENTE - PRIORIDAD 3] Optimizacion de consultas masivas y recargas:
+  - Mover cargarAsignaciones (AdminAsignar.tsx) a una vista SQL
+    (v_asignaciones_por_locator) y evitar setRefreshTrigger completo al
+    editar comentarios o fechas de caducidad en ControlStock.tsx.
+
+[PENDIENTE - PRIORIDAD 4] Refactorizacion de codigo duplicado y tipado:
+  - Extraer compresion de fotos a utils/fotoStock.ts, compartir modales de
+    Hallazgo/Transferencia y reemplazar arreglos any[] y @ts-ignore.
+
+--------------------------------------------------------------------------------
+3. SCRIPTS SQL DE SUPABASE (VISTAS @FLEXFILM Y SINCRONIZACION)
+--------------------------------------------------------------------------------
+-- A) Vistas del Dashboard filtradas exclusivamente por @flexfilm:
+
+CREATE OR REPLACE VIEW public.v_dashboard_personas AS
+WITH conteos_por_usuario AS (
+  SELECT DISTINCT ON (LOWER(TRIM(usuario_email)), item_code, locator, COALESCE(organization_code, ''))
+    LOWER(TRIM(usuario_email)) AS usuario_email,
+    item_code,
+    locator,
+    COALESCE(organization_code, '') AS org,
+    updated_at
+  FROM public.inventario_usuario
+  WHERE LOWER(TRIM(usuario_email)) LIKE '%@flexfilm%'
+  ORDER BY LOWER(TRIM(usuario_email)), item_code, locator, COALESCE(organization_code, ''), updated_at DESC
+)
+SELECT
+  usuario_email,
+  COUNT(*) FILTER (
+    WHERE (updated_at AT TIME ZONE 'America/Mexico_City')::date = (now() AT TIME ZONE 'America/Mexico_City')::date
+  ) AS hoy,
+  COUNT(*) AS total
+FROM conteos_por_usuario
+GROUP BY usuario_email
+ORDER BY COUNT(*) DESC;
+
+CREATE OR REPLACE VIEW public.v_dashboard_kpis AS
+SELECT
+  (SELECT COUNT(DISTINCT ROW(code, locator, COALESCE(organization_code, '')))
+   FROM public.stock_almacen
+   WHERE organization_code = ANY (ARRAY['MAW', 'MOW', 'MCW', 'MSW', 'MXW'])) AS total_articulos,
+  (SELECT COUNT(DISTINCT ROW(item_code, locator, COALESCE(organization_code, '')))
+   FROM public.inventario_usuario
+   WHERE LOWER(TRIM(usuario_email)) LIKE '%@flexfilm%') AS contados_total,
+  (SELECT COUNT(DISTINCT ROW(item_code, locator, COALESCE(organization_code, '')))
+   FROM public.inventario_usuario
+   WHERE LOWER(TRIM(usuario_email)) LIKE '%@flexfilm%'
+     AND (updated_at AT TIME ZONE 'America/Mexico_City')::date = (now() AT TIME ZONE 'America/Mexico_City')::date) AS contados_hoy,
+  (SELECT COUNT(DISTINCT ROW(item_code, locator, COALESCE(organization_code, '')))
+   FROM public.inventario_usuario
+   WHERE LOWER(TRIM(usuario_email)) LIKE '%@flexfilm%'
+     AND cantidad_erp_snapshot IS NOT NULL
+     AND cantidad_fisica <> cantidad_erp_snapshot) AS con_diferencia,
+  (SELECT COUNT(*)
+   FROM public.cuarentena_stock
+   WHERE estado = 'CUARENTENA') AS en_cuarentena,
+  (SELECT COUNT(*)
+   FROM public.hallazgos_manuales) AS hallazgos,
+  (SELECT COUNT(DISTINCT LOWER(TRIM(usuario_email)))
+   FROM public.inventario_usuario
+   WHERE LOWER(TRIM(usuario_email)) LIKE '%@flexfilm%') AS usuarios_activos;
+
+CREATE OR REPLACE VIEW public.v_dashboard_historial AS
+SELECT
+  (updated_at AT TIME ZONE 'America/Mexico_City')::date AS fecha,
+  COUNT(DISTINCT ROW(item_code, locator, COALESCE(organization_code, ''))) AS contados
+FROM public.inventario_usuario
+WHERE LOWER(TRIM(usuario_email)) LIKE '%@flexfilm%'
+  AND (updated_at AT TIME ZONE 'America/Mexico_City')::date >= ((now() AT TIME ZONE 'America/Mexico_City')::date - INTERVAL '30 days')
+GROUP BY (updated_at AT TIME ZONE 'America/Mexico_City')::date
+ORDER BY (updated_at AT TIME ZONE 'America/Mexico_City')::date;
+
+-- B) Sincronizacion de conteos de stock_almacen hacia inventario_usuario:
+
+INSERT INTO public.inventario_usuario (
+  usuario_id,
+  usuario_email,
+  item_code,
+  item_descripcion,
+  locator,
+  organization_code,
+  cantidad_fisica,
+  cantidad_erp_snapshot,
+  comentarios,
+  updated_at
+)
+SELECT DISTINCT ON (s.code, s.locator, COALESCE(s.organization_code, ''))
+  COALESCE(
+    (SELECT t.usuario_id FROM public.tareas_inventario t WHERE LOWER(TRIM(t.usuario_email)) = LOWER(TRIM(s.modificado_por)) LIMIT 1),
+    'sync-stock-global'
+  ) AS usuario_id,
+  LOWER(TRIM(s.modificado_por)) AS usuario_email,
+  s.code AS item_code,
+  COALESCE(s.description, '') AS item_descripcion,
+  s.locator,
+  NULLIF(TRIM(s.organization_code), '') AS organization_code,
+  COALESCE(s.cantidad, 0) AS cantidad_fisica,
+  s.quantity AS cantidad_erp_snapshot,
+  'Sincronizado desde stock_almacen' AS comentarios,
+  COALESCE(NULLIF(TRIM(s.fecha_cambio), '')::timestamptz, now()) AS updated_at
+FROM public.stock_almacen s
+WHERE LOWER(TRIM(s.modificado_por)) LIKE '%@flexfilm%'
+  AND s.cantidad IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM public.inventario_usuario iu
+    WHERE LOWER(TRIM(iu.usuario_email)) = LOWER(TRIM(s.modificado_por))
+      AND iu.item_code = s.code
+      AND iu.locator = s.locator
+      AND COALESCE(iu.organization_code, '') = COALESCE(s.organization_code, '')
+  )
+ORDER BY s.code, s.locator, COALESCE(s.organization_code, ''), NULLIF(TRIM(s.fecha_cambio), '')::timestamptz DESC NULLS LAST;
+================================================================================
