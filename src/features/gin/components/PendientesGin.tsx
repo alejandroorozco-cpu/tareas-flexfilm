@@ -2,20 +2,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
 import { useUsuarios } from "@/hooks/useUsuarios";
+import { subirDocumento } from "@/lib/cloudinaryDoc";
 import { apiGin } from "../utils/ginApi";
 import { buscarGINPOEnCache, preloadPOIndexGin, type GinPOItem } from "../utils/ginCache";
 import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
+import {
+  crearPendienteGinSupabase,
+  obtenerMotivosGinSupabase,
+  type GinMotivoConfig,
+} from "../services/ginService";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-violet-500";
 const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
 
-interface GinInitial { reasons: string[]; }
 interface GinPOData { success: boolean; items: GinPOItem[]; vendorName: string; orgCode: string; buyerName: string; }
 interface ItemEdit { checked: boolean; qty: string; ubicacion: string; comentarios: string; }
 interface ArchivoGin { id: string; file: File; }
-interface ArchivoB64 { id: string; name: string; mimeType: string; data: string; }
 
-export function PendientesGin() {
+export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
   const { usuario } = useAuthStore();
   const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
 
@@ -31,7 +35,7 @@ export function PendientesGin() {
   }, [usuario]);
 
   const [paso, setPaso] = useState(1);
-  const [initial, setInitial] = useState<GinInitial>({ reasons: [] });
+  const [motivosList, setMotivosList] = useState<GinMotivoConfig[]>([]);
   const [poInput, setPoInput] = useState("");
   const [buscandoPO, setBuscandoPO] = useState(false);
   const [poContinue, setPoContinue] = useState(false);
@@ -43,7 +47,7 @@ export function PendientesGin() {
   const [fecha, setFecha] = useState(() => new Date().toISOString().split("T")[0]);
   const [reason, setReason] = useState("");
   const [unit, setUnit] = useState("");
-  const [buyer, setBuyer] = useState("");
+  const [buyerUid, setBuyerUid] = useState("");
   const [comments, setComments] = useState("");
   const [facturaFiles, setFacturaFiles] = useState<ArchivoGin[]>([]);
   const [materialFiles, setMaterialFiles] = useState<ArchivoGin[]>([]);
@@ -52,14 +56,21 @@ export function PendientesGin() {
   const facturaInputRef = useRef<HTMLInputElement>(null);
   const materialInputRef = useRef<HTMLInputElement>(null);
 
+  const compradorSeleccionado = useMemo(
+    () => compradoresFirebase.find((c) => c.uid === buyerUid) || null,
+    [compradoresFirebase, buyerUid]
+  );
+
+  const motivoConfigSeleccionado = useMemo(
+    () => motivosList.find((m) => m.motivo === reason) || null,
+    [motivosList, reason]
+  );
+
   useEffect(() => {
     preloadPOIndexGin();
-    apiGin<{ success: boolean; reasons?: string[]; message?: string }>("getGINInitialData", {})
-      .then((res) => {
-        if (res.success) setInitial({ reasons: res.reasons || [] });
-        else toast.error("Error GIN: " + (res.message || "sin datos"));
-      })
-      .catch((e) => toast.error("Error GIN: " + (e as Error).message));
+    obtenerMotivosGinSupabase()
+      .then((lista) => setMotivosList(lista))
+      .catch((e) => toast.error("Error cargando motivos: " + (e as Error).message));
   }, []);
 
   const getSelectedItems = () => {
@@ -82,7 +93,7 @@ export function PendientesGin() {
     if (data.buyerName && compradoresFirebase.length > 0) {
       const target = data.buyerName.trim().toLowerCase();
       const match = compradoresFirebase.find((c) => c.nombre.trim().toLowerCase() === target);
-      if (match) setBuyer(match.nombre);
+      if (match) setBuyerUid(match.uid);
     }
 
     const msg = data.items.length + " items" + (fromCache ? " — caché local" : "");
@@ -130,10 +141,10 @@ export function PendientesGin() {
     }
     if (step === 3) {
       if (!invoice.trim()) { toast.error("Factura es obligatoria"); return; }
-      if (!fecha) { toast.error("Fecha es obligatoria"); return; }
+      if (!fecha) { toast.error("Fecha de la factura es obligatoria"); return; }
       if (!reason) { toast.error("Selecciona un motivo"); return; }
-      if (!buyer) { toast.error("Selecciona un comprador"); return; }
-      if (!reporterActual) { toast.error("No se detectó usuario autenticado"); return; }
+      if (!compradorSeleccionado) { toast.error("Selecciona un comprador"); return; }
+      if (!usuario || !reporterActual) { toast.error("No se detectó usuario autenticado"); return; }
     }
     if (step === 4) {
       if (materialFiles.length === 0) { toast.error("Sube al menos una foto del material"); return; }
@@ -148,50 +159,86 @@ export function PendientesGin() {
     else setMaterialFiles((prev) => prev.concat(nuevos));
   };
 
-  const leerArchivos = (lista: ArchivoGin[]): Promise<ArchivoB64[]> =>
-    new Promise((resolve) => {
-      if (!lista.length) { resolve([]); return; }
-      const out: ArchivoB64[] = [];
-      let done = 0;
-      lista.forEach((fd) => {
-        const r = new FileReader();
-        r.onload = (e) => {
-          const res = (e.target?.result as string) || "";
-          out.push({ id: fd.id, name: fd.file.name, mimeType: fd.file.type, data: res.includes(",") ? res.split(",")[1] : res });
-          done++;
-          if (done === lista.length) resolve(out);
-        };
-        r.onerror = () => { done++; if (done === lista.length) resolve(out); };
-        r.readAsDataURL(fd.file);
-      });
-    });
+  const subirListaCloudinary = async (lista: ArchivoGin[]) => {
+    const subidos: { name: string; url: string }[] = [];
+    for (const item of lista) {
+      const res = await subirDocumento(item.file, "gin");
+      subidos.push({ name: item.file.name, url: res.url });
+    }
+    return subidos;
+  };
 
   const submitGIN = async () => {
+    if (!usuario || !compradorSeleccionado) {
+      toast.error("Faltan datos de usuario o comprador");
+      return;
+    }
+
     const itemsSel = getSelectedItems();
-    const formData = {
-      poNumber: poInput,
-      vendorName: vendor,
-      orgCode: org,
-      invoice,
-      invoiceReceivedDate: fecha,
-      reason,
-      unit,
-      buyerExpeditor: buyer,
-      reportedBy: reporterActual,
-      reportedByUid: usuario?.uid || "",
-      reportedByEmail: usuario?.email || "",
-      comentarios: comments,
-      items: itemsSel,
-    };
     setEnviando(true);
     try {
-      const fF = await leerArchivos(facturaFiles);
-      const mF = await leerArchivos(materialFiles);
-      const res = await apiGin<{ success: boolean; id?: string; message?: string }>("processCompleteForm", { formData, facturaFiles: fF, materialFiles: mF });
-      if (res.success && res.id) setSuccessId(res.id);
-      else toast.error(res.message || "Error");
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setEnviando(false); }
+      // 1. Subir evidencias a Cloudinary
+      const facturaUrls = await subirListaCloudinary(facturaFiles);
+      const materialUrls = await subirListaCloudinary(materialFiles);
+
+      // 2. Guardar en Supabase con consecutivo PEN-XXXX
+      const penGenerado = await crearPendienteGinSupabase({
+        po: poInput.trim(),
+        proveedor: vendor.trim(),
+        org_code: org.trim(),
+        factura: invoice.trim(),
+        fecha_factura: fecha,
+        motivo: reason,
+        unidad: unit.trim(),
+        comprador_uid: compradorSeleccionado.uid,
+        comprador_nombre: compradorSeleccionado.nombre,
+        comprador_email: compradorSeleccionado.email || "",
+        elaborado_por_uid: usuario.uid,
+        elaborado_por_nombre: reporterActual,
+        comentarios_almacen: comments.trim(),
+        items: itemsSel,
+        foto_factura_urls: facturaUrls,
+        imagen_material_urls: materialUrls,
+      });
+
+      // 3. Armar lista CC desde la configuración del motivo en Supabase
+      const ccParts = [
+        motivoConfigSeleccionado?.expeditor_email,
+        motivoConfigSeleccionado?.almacen_emails,
+        motivoConfigSeleccionado?.gerente_almacen_emails,
+      ]
+        .filter(Boolean)
+        .join(",");
+
+      // 4. Enviar correo vía Apps Script
+      try {
+        await apiGin("sendGINNotificationEmail", {
+          folio: penGenerado,
+          poNumber: poInput.trim(),
+          vendorName: vendor.trim(),
+          invoice: invoice.trim(),
+          invoiceReceivedDate: fecha,
+          reason,
+          buyerName: compradorSeleccionado.nombre,
+          buyerEmail: compradorSeleccionado.email || "",
+          ccEmails: ccParts,
+          reportedBy: reporterActual,
+          comentarios: comments.trim(),
+          items: itemsSel,
+          facturaUrls,
+          materialUrls,
+        });
+      } catch (mailErr) {
+        console.warn("Pendiente guardado en Supabase, pero falló notificación GAS:", mailErr);
+      }
+
+      setSuccessId(penGenerado);
+      onRegistrado?.();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setEnviando(false);
+    }
   };
 
   const printProvisional = () => {
@@ -204,7 +251,7 @@ export function PendientesGin() {
         factura: invoice,
         fecha,
         motivo: reason,
-        comprador: buyer,
+        comprador: compradorSeleccionado?.nombre || "",
         items: getSelectedItems(),
       });
     } catch (e) { toast.error("Error generando etiqueta: " + (e as Error).message); }
@@ -213,7 +260,7 @@ export function PendientesGin() {
   const resetForm = () => {
     setPaso(1); setPoInput(""); setGinPOData(null); setItemsEdit([]); setPoContinue(false);
     setVendor(""); setOrg(""); setInvoice(""); setFecha(new Date().toISOString().split("T")[0]);
-    setReason(""); setUnit(""); setBuyer(""); setComments("");
+    setReason(""); setUnit(""); setBuyerUid(""); setComments("");
     setFacturaFiles([]); setMaterialFiles([]);
   };
 
@@ -221,7 +268,7 @@ export function PendientesGin() {
 
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-4">
-      <h1 className="text-xl font-bold text-slate-800">Pendientes GIN</h1>
+      <h2 className="text-lg font-bold text-slate-800">Registrar Nuevo Pendiente GIN</h2>
 
       {/* Progreso de pasos */}
       <div className="relative flex justify-between mb-2">
@@ -307,28 +354,28 @@ export function PendientesGin() {
             <div><label className={LBL}>Proveedor</label><input value={vendor} onChange={(e) => setVendor(e.target.value)} className={INP} /></div>
             <div><label className={LBL}>Org</label><input value={org} onChange={(e) => setOrg(e.target.value)} className={INP} /></div>
             <div><label className={LBL}>Factura/Invoice *</label><input value={invoice} onChange={(e) => setInvoice(e.target.value)} className={INP} /></div>
-            <div><label className={LBL}>Fecha recepción *</label><input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={INP} /></div>
-            <div><label className={LBL}>Motivo *</label>
+            <div><label className={LBL}>Fecha de la factura *</label><input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={INP} /></div>
+            <div><label className={LBL}>Motivo del correo *</label>
               <select value={reason} onChange={(e) => setReason(e.target.value)} className={INP + " bg-white"}>
                 <option value="">Seleccione…</option>
-                {initial.reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                {motivosList.map((m) => <option key={m.id} value={m.motivo}>{m.motivo}</option>)}
               </select></div>
-            <div><label className={LBL}>Unidad</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="PZ, KG…" className={INP} /></div>
+            <div><label className={LBL}>Unidad</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="PZA, KG…" className={INP} /></div>
             <div><label className={LBL}>Comprador/Expeditor *</label>
-              <select value={buyer} onChange={(e) => setBuyer(e.target.value)} disabled={cargandoUsuarios} className={INP + " bg-white disabled:bg-slate-100"}>
+              <select value={buyerUid} onChange={(e) => setBuyerUid(e.target.value)} disabled={cargandoUsuarios} className={INP + " bg-white disabled:bg-slate-100"}>
                 <option value="">{cargandoUsuarios ? "Cargando compradores…" : "Seleccione…"}</option>
                 {compradoresFirebase.map((c) => (
-                  <option key={c.uid} value={c.nombre}>{c.nombre}</option>
+                  <option key={c.uid} value={c.uid}>{c.nombre}</option>
                 ))}
               </select></div>
-            <div><label className={LBL}>Reportado por *</label>
+            <div><label className={LBL}>Elaborado por *</label>
               <input
                 type="text"
                 value={reporterActual}
                 readOnly
                 className={INP + " bg-slate-100 text-slate-600 cursor-not-allowed font-medium"}
               /></div>
-            <div className="col-span-2 md:col-span-4"><label className={LBL}>Comentarios</label>
+            <div className="col-span-2 md:col-span-4"><label className={LBL}>Comentarios de almacén</label>
               <textarea rows={2} value={comments} onChange={(e) => setComments(e.target.value)} className={INP + " resize-none"} /></div>
           </div>
           <div className="flex justify-between">
@@ -347,7 +394,7 @@ export function PendientesGin() {
             onChange={(e) => { addFiles("material", e.target.files); e.target.value = ""; }} />
           <div className="grid md:grid-cols-2 gap-3">
             <div className="border-l-4 border-green-600 bg-slate-50 rounded-lg p-3">
-              <div className="text-xs font-bold text-green-700 uppercase mb-2">Factura / Invoice</div>
+              <div className="text-xs font-bold text-green-700 uppercase mb-2">Foto Factura / Proforma / Inv Comercial</div>
               <button onClick={() => facturaInputRef.current?.click()} className="px-3 py-1.5 border border-green-600 text-green-700 rounded text-xs font-bold mb-2">📎 Subir archivos</button>
               {facturaFiles.map((f) => (
                 <div key={f.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1 mb-1 text-xs">
@@ -357,7 +404,7 @@ export function PendientesGin() {
               ))}
             </div>
             <div className="border-l-4 border-amber-500 bg-slate-50 rounded-lg p-3">
-              <div className="text-xs font-bold text-amber-600 uppercase mb-2">Foto del Material *</div>
+              <div className="text-xs font-bold text-amber-600 uppercase mb-2">Imagen del Material *</div>
               <button onClick={() => materialInputRef.current?.click()} className="px-3 py-1.5 border border-amber-500 text-amber-600 rounded text-xs font-bold mb-2">📷 Subir fotos</button>
               {materialFiles.map((f) => (
                 <div key={f.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1 mb-1 text-xs">
@@ -383,12 +430,12 @@ export function PendientesGin() {
             <div><strong>PO:</strong> {poInput || "—"}</div>
             <div><strong>Proveedor:</strong> {vendor || "—"}</div>
             <div><strong>Factura:</strong> {invoice || "—"}</div>
-            <div><strong>Fecha:</strong> {fecha}</div>
+            <div><strong>Fecha factura:</strong> {fecha}</div>
             <div><strong>Motivo:</strong> {reason || "—"}</div>
-            <div><strong>Comprador:</strong> {buyer || "—"}</div>
-            <div className="col-span-2"><strong>Reportado por:</strong> {reporterActual || "—"}</div>
+            <div><strong>Comprador:</strong> {compradorSeleccionado?.nombre || "—"}</div>
+            <div className="col-span-2"><strong>Elaborado por:</strong> {reporterActual || "—"}</div>
             <div className="col-span-2"><strong>Comentarios:</strong> {comments || "Ninguno"}</div>
-            <div className="col-span-2"><strong>Items ({selCount}):</strong>
+            <div className="col-span-2"><strong>Partidas ({selCount}):</strong>
               <ul className="list-disc ml-5 mt-1 text-xs">
                 {getSelectedItems().map((it, i) => <li key={i}>{it.ITEM_CODE}: {it.DESCRIPTION} (Cant: {it.QUANTITY})</li>)}
               </ul>
@@ -403,7 +450,7 @@ export function PendientesGin() {
             <button onClick={() => setPaso(3)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold">← Anterior</button>
             <button onClick={submitGIN} disabled={enviando}
               className="px-6 py-2.5 bg-violet-600 text-white rounded-lg font-bold text-sm disabled:opacity-50">
-              {enviando ? "…" : "📨 Enviar Registro"}
+              {enviando ? "Subiendo y guardando…" : "📨 Enviar Registro"}
             </button>
           </div>
         </div>
@@ -420,8 +467,8 @@ export function PendientesGin() {
             <div className="p-5 text-center space-y-3">
               <div className="text-4xl">✅</div>
               <h3 className="font-bold">Pendiente registrado</h3>
-              <div className="bg-slate-100 rounded p-2 text-sm"><strong>ID:</strong> <span className="font-mono font-bold">{successId}</span></div>
-              <p className="text-xs text-slate-500">Se envió correo de confirmación al comprador.</p>
+              <div className="bg-slate-100 rounded p-2 text-sm"><strong>PEN:</strong> <span className="font-mono font-bold">{successId}</span></div>
+              <p className="text-xs text-slate-500">Asignado a {compradorSeleccionado?.nombre} y notificado por correo.</p>
               <button onClick={printProvisional} className="w-full px-4 py-2.5 bg-amber-500 text-white rounded-lg font-bold text-sm">🖨️ Imprimir Etiqueta Provisional</button>
               <button onClick={() => { resetForm(); setSuccessId(null); }} className="w-full px-4 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm">➕ Nuevo Registro</button>
             </div>

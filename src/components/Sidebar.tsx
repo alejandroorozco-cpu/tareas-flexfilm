@@ -116,6 +116,8 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
   comprador: [
     { section: 'PRINCIPAL' },
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
+    { section: 'GESTIÓN GIN' },
+    { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
     { section: 'MÓDULOS' },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/scrap", label: "Scrap", icon: Trash2 },
