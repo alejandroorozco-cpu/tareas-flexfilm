@@ -118,7 +118,7 @@ export function ReporteDiario() {
       const hoyPorPersona: Record<string, number> = {};
       const totalPorPersona: Record<string, number> = {};
       
-      conteosData.forEach(c => {
+      conteosData.filter(c => c.updated_at.startsWith(hoy)).forEach(c => {
         const email = c.usuario_email?.split("@")[0] || "Sin asignar";
         hoyPorPersona[email] = (hoyPorPersona[email] || 0) + 1;
       });

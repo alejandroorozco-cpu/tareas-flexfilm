@@ -194,39 +194,6 @@ export function ControlStock() {
         }]))
       );
 
-      // 2.5 🔥 ENVIAR A CUARENTENA SI HAY FALTANTE (Físico < ERP)
-      for (const u of updates) {
-        const faltante = u.erp - u.quantity;
-        if (faltante > 0) {
-          // Verificamos si ya existe un registro en cuarentena para este código y locación
-          const { data: existente } = await supabase
-            .from('cuarentena_stock')
-            .select('id, cantidad_fisica')
-            .match({ code: u.code, locator_origen: u.locator, organization_code: u.org, estado: 'CUARENTENA' })
-            .limit(1);
-
-          if (existente && existente.length > 0) {
-            // Si ya existe, sumamos el faltante
-            const nuevaCant = existente[0].cantidad_fisica + faltante;
-            await supabase.from('cuarentena_stock')
-              .update({ cantidad_fisica: nuevaCant })
-              .eq('id', existente[0].id);
-          } else {
-            // Si no existe, creamos el registro
-            await supabase.from('cuarentena_stock').insert([{
-              code: u.code,
-              description: u.desc,
-              locator_origen: u.locator,
-              organization_code: u.org || "",
-              cantidad_fisica: faltante,
-              usuario_id: currentUserId,
-              usuario_email: currentUserEmail,
-              estado: 'CUARENTENA'
-            }]);
-          }
-        }
-      }
-
       // 3. 🔥 SINCRONIZACIÓN CON MI INVENTARIO (Lógica corregida para dueño de tarea)
       for (const u of updates) {
         // 3a. Buscamos si la tarea está asignada en tareas_inventario
