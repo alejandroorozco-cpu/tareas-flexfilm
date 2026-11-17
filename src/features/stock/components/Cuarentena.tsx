@@ -15,7 +15,7 @@ interface CuarentenaItem {
   fecha_ingreso: string;
 }
 
-export function Cuarentena() {
+export function Cuarentena({ refreshTrigger = 0, onDataChanged }: { refreshTrigger?: number; onDataChanged?: () => void }) {
   const [items, setItems] = useState<CuarentenaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busqueda, setBusqueda] = useState("");
@@ -27,9 +27,7 @@ export function Cuarentena() {
   const [cantidadRecuperar, setCantidadRecuperar] = useState<string>("");
   const [guardando, setGuardando] = useState(false);
 
-  useEffect(() => {
-    cargarCuarentena();
-  }, []);
+  useEffect(() => { cargarCuarentena(); }, [refreshTrigger]);
 
   const cargarCuarentena = async () => {
     setLoading(true);
