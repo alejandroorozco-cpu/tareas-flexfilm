@@ -1,21 +1,37 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { useUsuarios } from "@/hooks/useUsuarios";
 import { apiGin } from "../utils/ginApi";
 import { buscarGINPOEnCache, preloadPOIndexGin, type GinPOItem } from "../utils/ginCache";
-import { abrirPdfBase64, generarEtiquetaProvisionalGIN } from "../utils/ginPdf";
+import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-violet-500";
 const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
 
-interface GinInitial { buyers: { nombre: string }[]; reasons: string[]; reporters: string[]; }
+interface GinInitial { reasons: string[]; }
 interface GinPOData { success: boolean; items: GinPOItem[]; vendorName: string; orgCode: string; buyerName: string; }
 interface ItemEdit { checked: boolean; qty: string; ubicacion: string; comentarios: string; }
 interface ArchivoGin { id: string; file: File; }
 interface ArchivoB64 { id: string; name: string; mimeType: string; data: string; }
-interface ToastState { msg: string; type: "success" | "error" | "info"; }
 
 export function PendientesGin() {
+  const { usuario } = useAuthStore();
+  const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
+
+  const compradoresFirebase = useMemo(() => {
+    return Object.values(usuarios)
+      .filter((u) => u.rol === "comprador")
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  }, [usuarios]);
+
+  const reporterActual = useMemo(() => {
+    if (!usuario) return "";
+    return usuario.nombre?.trim() || usuario.email || usuario.uid;
+  }, [usuario]);
+
   const [paso, setPaso] = useState(1);
-  const [initial, setInitial] = useState<GinInitial>({ buyers: [], reasons: [], reporters: [] });
+  const [initial, setInitial] = useState<GinInitial>({ reasons: [] });
   const [poInput, setPoInput] = useState("");
   const [buscandoPO, setBuscandoPO] = useState(false);
   const [poContinue, setPoContinue] = useState(false);
@@ -28,31 +44,22 @@ export function PendientesGin() {
   const [reason, setReason] = useState("");
   const [unit, setUnit] = useState("");
   const [buyer, setBuyer] = useState("");
-  const [reporter, setReporter] = useState("");
   const [comments, setComments] = useState("");
   const [facturaFiles, setFacturaFiles] = useState<ArchivoGin[]>([]);
   const [materialFiles, setMaterialFiles] = useState<ArchivoGin[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [successId, setSuccessId] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimer = useRef<number | undefined>(undefined);
   const facturaInputRef = useRef<HTMLInputElement>(null);
   const materialInputRef = useRef<HTMLInputElement>(null);
 
-  const showToast = (msg: string, type: ToastState["type"] = "success") => {
-    setToast({ msg, type });
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3800);
-  };
-
   useEffect(() => {
     preloadPOIndexGin();
-    apiGin<{ success: boolean; buyers?: { nombre: string }[]; reasons?: string[]; reporters?: string[]; message?: string }>("getGINInitialData", {})
+    apiGin<{ success: boolean; reasons?: string[]; message?: string }>("getGINInitialData", {})
       .then((res) => {
-        if (res.success) setInitial({ buyers: res.buyers || [], reasons: res.reasons || [], reporters: res.reporters || [] });
-        else showToast("Error GIN: " + (res.message || "sin datos"), "error");
+        if (res.success) setInitial({ reasons: res.reasons || [] });
+        else toast.error("Error GIN: " + (res.message || "sin datos"));
       })
-      .catch((e) => showToast("Error GIN: " + (e as Error).message, "error"));
+      .catch((e) => toast.error("Error GIN: " + (e as Error).message));
   }, []);
 
   const getSelectedItems = () => {
@@ -71,7 +78,16 @@ export function PendientesGin() {
     setItemsEdit(data.items.map((it) => ({ checked: false, qty: it.QUANTITY || "0", ubicacion: "", comentarios: "" })));
     setVendor(data.vendorName || "");
     setOrg(data.orgCode || "");
-    showToast(data.items.length + " items" + (fromCache ? " — caché local" : ""), fromCache ? "info" : "success");
+
+    if (data.buyerName && compradoresFirebase.length > 0) {
+      const target = data.buyerName.trim().toLowerCase();
+      const match = compradoresFirebase.find((c) => c.nombre.trim().toLowerCase() === target);
+      if (match) setBuyer(match.nombre);
+    }
+
+    const msg = data.items.length + " items" + (fromCache ? " — caché local" : "");
+    if (fromCache) toast.info(msg);
+    else toast.success(msg);
   };
 
   const continueSinPO = () => {
@@ -83,7 +99,7 @@ export function PendientesGin() {
 
   const searchGinPO = async () => {
     const po = poInput.trim();
-    if (!po) { showToast("Ingresa una PO", "error"); return; }
+    if (!po) { toast.error("Ingresa una PO"); return; }
     if (po === "0") { continueSinPO(); return; }
     const local = buscarGINPOEnCache(po);
     if (local) { applyPO(local, true); return; }
@@ -97,9 +113,9 @@ export function PendientesGin() {
         setGinPOData(null);
         setItemsEdit([]);
       } else {
-        showToast(res.message || "PO no encontrada", "error");
+        toast.error(res.message || "PO no encontrada");
       }
-    } catch (e) { showToast((e as Error).message, "error"); }
+    } catch (e) { toast.error((e as Error).message); }
     finally { setBuscandoPO(false); }
   };
 
@@ -109,18 +125,18 @@ export function PendientesGin() {
 
   const nextTo = (step: number) => {
     if (step === 2) {
-      if (!ginPOData) { showToast("Busca una PO primero", "error"); return; }
-      if (ginPOData.success && getSelectedItems().length === 0) { showToast("Selecciona al menos un item", "error"); return; }
+      if (!ginPOData) { toast.error("Busca una PO primero"); return; }
+      if (ginPOData.success && getSelectedItems().length === 0) { toast.error("Selecciona al menos un item"); return; }
     }
     if (step === 3) {
-      if (!invoice.trim()) { showToast("Factura es obligatoria", "error"); return; }
-      if (!fecha) { showToast("Fecha es obligatoria", "error"); return; }
-      if (!reason) { showToast("Selecciona un motivo", "error"); return; }
-      if (!buyer) { showToast("Selecciona un comprador", "error"); return; }
-      if (!reporter) { showToast("Selecciona quien reporta", "error"); return; }
+      if (!invoice.trim()) { toast.error("Factura es obligatoria"); return; }
+      if (!fecha) { toast.error("Fecha es obligatoria"); return; }
+      if (!reason) { toast.error("Selecciona un motivo"); return; }
+      if (!buyer) { toast.error("Selecciona un comprador"); return; }
+      if (!reporterActual) { toast.error("No se detectó usuario autenticado"); return; }
     }
     if (step === 4) {
-      if (materialFiles.length === 0) { showToast("Sube al menos una foto del material", "error"); return; }
+      if (materialFiles.length === 0) { toast.error("Sube al menos una foto del material"); return; }
     }
     setPaso(step);
   };
@@ -153,9 +169,19 @@ export function PendientesGin() {
   const submitGIN = async () => {
     const itemsSel = getSelectedItems();
     const formData = {
-      poNumber: poInput, vendorName: vendor, orgCode: org, invoice,
-      invoiceReceivedDate: fecha, reason, unit, buyerExpeditor: buyer,
-      reportedBy: reporter, comentarios: comments, items: itemsSel,
+      poNumber: poInput,
+      vendorName: vendor,
+      orgCode: org,
+      invoice,
+      invoiceReceivedDate: fecha,
+      reason,
+      unit,
+      buyerExpeditor: buyer,
+      reportedBy: reporterActual,
+      reportedByUid: usuario?.uid || "",
+      reportedByEmail: usuario?.email || "",
+      comentarios: comments,
+      items: itemsSel,
     };
     setEnviando(true);
     try {
@@ -163,26 +189,31 @@ export function PendientesGin() {
       const mF = await leerArchivos(materialFiles);
       const res = await apiGin<{ success: boolean; id?: string; message?: string }>("processCompleteForm", { formData, facturaFiles: fF, materialFiles: mF });
       if (res.success && res.id) setSuccessId(res.id);
-      else showToast(res.message || "Error", "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
+      else toast.error(res.message || "Error");
+    } catch (e) { toast.error((e as Error).message); }
     finally { setEnviando(false); }
   };
 
   const printProvisional = () => {
     if (!successId) return;
     try {
-      const b64 = generarEtiquetaProvisionalGIN({
-        id: successId, po: poInput, proveedor: vendor, factura: invoice, fecha,
-        motivo: reason, comprador: buyer, items: getSelectedItems(),
+      imprimirEtiquetaProvisionalGIN({
+        id: successId,
+        po: poInput,
+        proveedor: vendor,
+        factura: invoice,
+        fecha,
+        motivo: reason,
+        comprador: buyer,
+        items: getSelectedItems(),
       });
-      abrirPdfBase64(b64);
-    } catch (e) { showToast("Error generando etiqueta: " + (e as Error).message, "error"); }
+    } catch (e) { toast.error("Error generando etiqueta: " + (e as Error).message); }
   };
 
   const resetForm = () => {
     setPaso(1); setPoInput(""); setGinPOData(null); setItemsEdit([]); setPoContinue(false);
     setVendor(""); setOrg(""); setInvoice(""); setFecha(new Date().toISOString().split("T")[0]);
-    setReason(""); setUnit(""); setBuyer(""); setReporter(""); setComments("");
+    setReason(""); setUnit(""); setBuyer(""); setComments("");
     setFacturaFiles([]); setMaterialFiles([]);
   };
 
@@ -284,15 +315,19 @@ export function PendientesGin() {
               </select></div>
             <div><label className={LBL}>Unidad</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="PZ, KG…" className={INP} /></div>
             <div><label className={LBL}>Comprador/Expeditor *</label>
-              <select value={buyer} onChange={(e) => setBuyer(e.target.value)} className={INP + " bg-white"}>
-                <option value="">Seleccione…</option>
-                {initial.buyers.map((b) => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
+              <select value={buyer} onChange={(e) => setBuyer(e.target.value)} disabled={cargandoUsuarios} className={INP + " bg-white disabled:bg-slate-100"}>
+                <option value="">{cargandoUsuarios ? "Cargando compradores…" : "Seleccione…"}</option>
+                {compradoresFirebase.map((c) => (
+                  <option key={c.uid} value={c.nombre}>{c.nombre}</option>
+                ))}
               </select></div>
             <div><label className={LBL}>Reportado por *</label>
-              <select value={reporter} onChange={(e) => setReporter(e.target.value)} className={INP + " bg-white"}>
-                <option value="">Seleccione…</option>
-                {initial.reporters.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select></div>
+              <input
+                type="text"
+                value={reporterActual}
+                readOnly
+                className={INP + " bg-slate-100 text-slate-600 cursor-not-allowed font-medium"}
+              /></div>
             <div className="col-span-2 md:col-span-4"><label className={LBL}>Comentarios</label>
               <textarea rows={2} value={comments} onChange={(e) => setComments(e.target.value)} className={INP + " resize-none"} /></div>
           </div>
@@ -351,6 +386,7 @@ export function PendientesGin() {
             <div><strong>Fecha:</strong> {fecha}</div>
             <div><strong>Motivo:</strong> {reason || "—"}</div>
             <div><strong>Comprador:</strong> {buyer || "—"}</div>
+            <div className="col-span-2"><strong>Reportado por:</strong> {reporterActual || "—"}</div>
             <div className="col-span-2"><strong>Comentarios:</strong> {comments || "Ninguno"}</div>
             <div className="col-span-2"><strong>Items ({selCount}):</strong>
               <ul className="list-disc ml-5 mt-1 text-xs">
@@ -389,19 +425,6 @@ export function PendientesGin() {
               <button onClick={printProvisional} className="w-full px-4 py-2.5 bg-amber-500 text-white rounded-lg font-bold text-sm">🖨️ Imprimir Etiqueta Provisional</button>
               <button onClick={() => { resetForm(); setSuccessId(null); }} className="w-full px-4 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm">➕ Nuevo Registro</button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Toast inline */}
-      {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] w-[90%] max-w-[360px] pointer-events-none">
-          <div className={"rounded-xl px-4 py-3 font-semibold text-sm flex items-center gap-2 shadow-lg " +
-            (toast.type === "success" ? "bg-green-50 text-green-800 border border-green-300"
-              : toast.type === "error" ? "bg-red-50 text-red-800 border border-red-300"
-              : "bg-blue-50 text-blue-800 border border-blue-300")}>
-            <span>{toast.type === "success" ? "✅" : toast.type === "error" ? "⛔" : "ℹ️"}</span>
-            <span>{toast.msg}</span>
           </div>
         </div>
       )}
