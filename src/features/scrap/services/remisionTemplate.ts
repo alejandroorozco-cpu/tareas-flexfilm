@@ -29,6 +29,7 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
     sello_no: datos.sello_no,
     placas_caja: datos.placas_caja,
     conductor: datos.conductor,
+    visto_bueno_carga: datos.conductor,
     observaciones: datos.observaciones,
     peso_neto_total: pesoNetoTotal.toFixed(2),
     peso_bruto_total: pesoBrutoTotal.toFixed(2),
@@ -46,12 +47,13 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
     .replace(/\{\{PESO_NETO\}\}/g, pesoNetoTotal.toFixed(2))
     .replace(/\{\{PESO_BRUTO\}\}/g, pesoBrutoTotal.toFixed(2));
 
-  // Compatibilidad controlada con textos base de /remision_template.html
+  // Reemplazo de textos quemados en /remision_template.html (incluyendo MARCOS RANGEL -> chofer)
   html = html
     .replace(/05\/11\/2026/g, escapeHtml(datos.fecha))
     .replace(/03051126/g, escapeHtml(datos.remision_no))
     .replace(/2WP009A/gi, escapeHtml(datos.placas_caja))
     .replace(/GABRIEL ENRIQUEZ/gi, escapeHtml(datos.conductor))
+    .replace(/MARCOS RANGEL/gi, escapeHtml(datos.conductor))
     .replace(/1,680\.00/g, pesoNetoTotal.toFixed(2))
     .replace(/8,040\.00/g, pesoBrutoTotal.toFixed(2));
 
