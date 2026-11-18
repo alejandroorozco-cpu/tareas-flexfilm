@@ -1,4 +1,4 @@
-﻿// src/features/scrap/services/scrapService.ts
+// src/features/scrap/services/scrapService.ts
 import { supabase } from "@/lib/supabase";
 import type { Material, TicketLinea, ScrapCorreo } from "../types";
 
@@ -33,7 +33,7 @@ export async function calcularFolioDelDia(fechaBase: Date): Promise<string> {
 }
 
 export interface GuardarRemisionPayload {
-  remisionNo: string;
+  remisionNo?: string;
   lineas: TicketLinea[];
   pesoNetoTotal: number;
   pesoBrutoTotal: number;
@@ -44,43 +44,38 @@ export interface GuardarRemisionPayload {
   creadoPor?: string;
 }
 
-export async function guardarRemisionYtickets(payload: GuardarRemisionPayload) {
-  const { remisionNo, lineas, pesoNetoTotal, pesoBrutoTotal, cajaNo, placasCaja, conductor, observaciones, creadoPor } = payload;
+export interface RespuestaRemisionRPC {
+  id: number;
+  remision_no: string;
+  peso_neto_total: number;
+  peso_bruto_total: number;
+}
 
-  const { data: remision, error: dbError } = await supabase.from("scrap_remisiones").insert({
-      remision_no: remisionNo,
-      fecha: new Date().toISOString(),
-      codigo: lineas[0].codigo,
-      descripcion: lineas[0].descripcion,
-      cantidad: lineas.reduce((sum, l) => sum + (Number(l.cantidad) || 0), 0),
-      unidad: lineas[0].unidad,
-      peso_neto: pesoNetoTotal,
-      peso_bruto: pesoBrutoTotal,
-      peso_neto_total: pesoNetoTotal,
-      peso_bruto_total: pesoBrutoTotal,
-      caja_no: cajaNo,
-      placas_caja: placasCaja,
-      conductor: conductor,
-      observaciones: observaciones,
-      creado_por: creadoPor,
-    }).select().single();
+export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): Promise<RespuestaRemisionRPC> {
+  const { lineas, cajaNo, placasCaja, conductor, observaciones, creadoPor } = payload;
 
-  if (dbError) throw dbError;
+  const { data, error } = await supabase.rpc("crear_remision_scrap", {
+    p_caja_no: cajaNo,
+    p_placas_caja: placasCaja,
+    p_conductor: conductor,
+    p_observaciones: observaciones,
+    p_creado_por: creadoPor || null,
+    p_lineas: lineas.map((l) => ({
+      ticket_no: l.ticket_no,
+      codigo: l.codigo,
+      descripcion: l.descripcion,
+      cantidad: Number(l.cantidad) || 0,
+      unidad: l.unidad,
+      peso_neto: Number(l.peso_neto) || 0,
+      peso_bruto: Number(l.peso_bruto) || 0,
+    })),
+  });
 
-  const ticketsInsert = lineas.map((l) => ({
-    remision_id: remision.id,
-    ticket_no: l.ticket_no,
-    codigo: l.codigo,
-    descripcion: l.descripcion,
-    cantidad: Number(l.cantidad) || 0,
-    unidad: l.unidad,
-    peso_neto: Number(l.peso_neto) || 0,
-    peso_bruto: Number(l.peso_bruto) || 0,
-  }));
+  if (error) {
+    throw new Error(error.message || "Error al guardar la remisión en base de datos");
+  }
 
-  const { error: ticketError } = await supabase.from("scrap_tickets").insert(ticketsInsert);
-  if (ticketError) throw ticketError;
-  return remision;
+  return data as RespuestaRemisionRPC;
 }
 
 // --- NUEVAS FUNCIONES PARA CORREOS ---
