@@ -25,6 +25,9 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
   const camposSeguro = {
     fecha: datos.fecha,
     remision_no: datos.remision_no,
+    consignatario_nombre: datos.consignatario_nombre,
+    consignatario_direccion: datos.consignatario_direccion,
+    linea_transporte: datos.linea_transporte,
     caja_no: datos.caja_no,
     sello_no: datos.sello_no,
     placas_caja: datos.placas_caja,
@@ -35,10 +38,12 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
     peso_bruto_total: pesoBrutoTotal.toFixed(2),
   };
 
-  // Soporte para marcadores explícitos {{CAMPO}} si la plantilla se actualiza
   let html = htmlBase
     .replace(/\{\{FECHA\}\}/g, escapeHtml(datos.fecha))
     .replace(/\{\{FOLIO\}\}/g, escapeHtml(datos.remision_no))
+    .replace(/\{\{CONSIGNATARIO\}\}/g, escapeHtml(datos.consignatario_nombre))
+    .replace(/\{\{CONSIGNATARIO_DIRECCION\}\}/g, escapeHtml(datos.consignatario_direccion))
+    .replace(/\{\{LINEA_TRANSPORTE\}\}/g, escapeHtml(datos.linea_transporte))
     .replace(/\{\{CAJA\}\}/g, escapeHtml(datos.caja_no))
     .replace(/\{\{SELLO\}\}/g, escapeHtml(datos.sello_no))
     .replace(/\{\{PLACAS\}\}/g, escapeHtml(datos.placas_caja))
@@ -47,10 +52,12 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
     .replace(/\{\{PESO_NETO\}\}/g, pesoNetoTotal.toFixed(2))
     .replace(/\{\{PESO_BRUTO\}\}/g, pesoBrutoTotal.toFixed(2));
 
-  // Reemplazo de textos quemados en /remision_template.html (incluyendo MARCOS RANGEL -> chofer)
   html = html
     .replace(/05\/11\/2026/g, escapeHtml(datos.fecha))
     .replace(/03051126/g, escapeHtml(datos.remision_no))
+    .replace(/Residuos Industriales Mexicanos SA de CV/gi, escapeHtml(datos.consignatario_nombre))
+    .replace(/Vista Boulevard 220 Col\. Linda Vista Guadalupe, N\.L\. C\.P\. 67130/gi, escapeHtml(datos.consignatario_direccion))
+    .replace(/Reciclados del puerto/gi, escapeHtml(datos.linea_transporte))
     .replace(/2WP009A/gi, escapeHtml(datos.placas_caja))
     .replace(/GABRIEL ENRIQUEZ/gi, escapeHtml(datos.conductor))
     .replace(/MARCOS RANGEL/gi, escapeHtml(datos.conductor))

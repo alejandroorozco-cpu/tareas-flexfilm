@@ -56,6 +56,24 @@ export interface ScrapCatalogoItem {
   valor: string;
 }
 
+export interface Consignatario {
+  id: number;
+  nombre: string;
+  direccion: string;
+}
+
+export interface LineaTransporte {
+  id: number;
+  nombre: string;
+}
+
+export interface ChoferPerfil {
+  id: number;
+  nombre: string;
+  consignatario_id: number | null;
+  linea_transporte_id: number | null;
+}
+
 export interface TicketHistorial {
   id: number;
   ticket_no: string;
@@ -81,6 +99,8 @@ export interface RemisionHistorial {
   creado_por: string | null;
   embarcador_nombre?: string | null;
   consignatario_nombre?: string | null;
+  consignatario_direccion?: string | null;
+  linea_transporte?: string | null;
   visto_bueno_seguridad?: string | null;
   visto_bueno_carga?: string | null;
   scrap_tickets: TicketHistorial[];
@@ -88,4 +108,4 @@ export interface RemisionHistorial {
 
 export type VistaScrap = "formulario" | "historial" | "catalogo" | "reportes" | "configuracion";
 
-export type CampoTransporte = "caja_no" | "placas_caja" | "conductor";
+export type CampoTransporte = "caja_no" | "placas_caja" | "conductor" | "consignatario" | "linea_transporte";

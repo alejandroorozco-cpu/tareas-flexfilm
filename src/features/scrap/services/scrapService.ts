@@ -1,6 +1,16 @@
 // src/features/scrap/services/scrapService.ts
 import { supabase } from "@/lib/supabase";
-import type { Material, TicketLinea, ScrapCorreo, RemisionHistorial, CampoTransporte, ScrapCatalogoItem } from "../types";
+import type {
+  Material,
+  TicketLinea,
+  ScrapCorreo,
+  RemisionHistorial,
+  CampoTransporte,
+  ScrapCatalogoItem,
+  Consignatario,
+  LineaTransporte,
+  ChoferPerfil,
+} from "../types";
 
 export async function listarMateriales(): Promise<Material[]> {
   const { data, error } = await supabase.from("scrap_materiales").select("*").order("nombre_comun");
@@ -41,6 +51,8 @@ export interface GuardarRemisionPayload {
   creadoPor?: string;
   embarcadorNombre?: string;
   consignatarioNombre?: string;
+  consignatarioDireccion?: string;
+  lineaTransporte?: string;
   vistoBuenoSeguridad?: string;
   vistoBuenoCarga?: string;
 }
@@ -62,6 +74,8 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
     creadoPor,
     embarcadorNombre,
     consignatarioNombre,
+    consignatarioDireccion,
+    lineaTransporte,
     vistoBuenoSeguridad,
     vistoBuenoCarga,
   } = payload;
@@ -74,6 +88,8 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
     p_creado_por: creadoPor || null,
     p_embarcador_nombre: embarcadorNombre || null,
     p_consignatario_nombre: consignatarioNombre || null,
+    p_consignatario_direccion: consignatarioDireccion || null,
+    p_linea_transporte: lineaTransporte || null,
     p_visto_bueno_seguridad: vistoBuenoSeguridad || null,
     p_visto_bueno_carga: vistoBuenoCarga || null,
     p_lineas: lineas.map((l) => ({
@@ -94,19 +110,81 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
   return data as RespuestaRemisionRPC;
 }
 
-// --- CATÁLOGOS DE TRANSPORTE PERSISTENTES ---
+// --- CATÁLOGOS DE TRANSPORTE, CONSIGNATARIOS Y PERFILES DE CHOFER ---
 export async function listarCatalogosTransporte(): Promise<ScrapCatalogoItem[]> {
   const { data, error } = await supabase.from("scrap_catalogos").select("id, tipo, valor").order("valor");
   if (error) throw error;
   return (data as ScrapCatalogoItem[]) || [];
 }
 
-export async function agregarCatalogoTransporte(tipo: CampoTransporte, valor: string) {
+export async function agregarCatalogoTransporte(tipo: "caja_no" | "placas_caja" | "conductor", valor: string) {
   const valorLimpio = valor.trim().toUpperCase();
   const { error } = await supabase
     .from("scrap_catalogos")
     .upsert({ tipo, valor: valorLimpio }, { onConflict: "tipo,valor" });
   if (error) throw error;
+}
+
+export async function listarConsignatarios(): Promise<Consignatario[]> {
+  const { data, error } = await supabase.from("scrap_consignatarios").select("*").order("nombre");
+  if (error) throw error;
+  return (data as Consignatario[]) || [];
+}
+
+export async function crearConsignatario(nombre: string, direccion: string): Promise<Consignatario> {
+  const { data, error } = await supabase
+    .from("scrap_consignatarios")
+    .upsert({ nombre: nombre.trim(), direccion: direccion.trim() }, { onConflict: "nombre" })
+    .select()
+    .single();
+  if (error) throw error;
+  return data as Consignatario;
+}
+
+export async function listarLineasTransporte(): Promise<LineaTransporte[]> {
+  const { data, error } = await supabase.from("scrap_lineas_transporte").select("*").order("nombre");
+  if (error) throw error;
+  return (data as LineaTransporte[]) || [];
+}
+
+export async function crearLineaTransporte(nombre: string): Promise<LineaTransporte> {
+  const { data, error } = await supabase
+    .from("scrap_lineas_transporte")
+    .upsert({ nombre: nombre.trim() }, { onConflict: "nombre" })
+    .select()
+    .single();
+  if (error) throw error;
+  return data as LineaTransporte;
+}
+
+export async function listarChoferesPerfil(): Promise<ChoferPerfil[]> {
+  const { data, error } = await supabase.from("scrap_choferes_perfil").select("*").order("nombre");
+  if (error) throw error;
+  return (data as ChoferPerfil[]) || [];
+}
+
+export async function guardarChoferPerfil(
+  nombre: string,
+  consignatarioId: number | null,
+  lineaTransporteId: number | null
+): Promise<ChoferPerfil> {
+  const nombreLimpio = nombre.trim().toUpperCase();
+  await agregarCatalogoTransporte("conductor", nombreLimpio);
+
+  const { data, error } = await supabase
+    .from("scrap_choferes_perfil")
+    .upsert(
+      {
+        nombre: nombreLimpio,
+        consignatario_id: consignatarioId,
+        linea_transporte_id: lineaTransporteId,
+      },
+      { onConflict: "nombre" }
+    )
+    .select()
+    .single();
+  if (error) throw error;
+  return data as ChoferPerfil;
 }
 
 // --- HISTORIAL DE REMISIONES (CRUD) ---
@@ -126,6 +204,8 @@ export async function listarRemisionesHistorial(limite = 150): Promise<RemisionH
       creado_por,
       embarcador_nombre,
       consignatario_nombre,
+      consignatario_direccion,
+      linea_transporte,
       visto_bueno_seguridad,
       visto_bueno_carga,
       scrap_tickets (

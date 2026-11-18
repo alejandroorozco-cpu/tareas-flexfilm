@@ -70,8 +70,10 @@ export function useImpresionRemision() {
         creadoPor,
         embarcadorNombre: datos.embarcador_nombre,
         consignatarioNombre: datos.consignatario_nombre,
+        consignatarioDireccion: datos.consignatario_direccion,
+        lineaTransporte: datos.linea_transporte,
         vistoBuenoSeguridad: datos.visto_bueno_seguridad,
-        vistoBuenoCarga: datos.visto_bueno_carga,
+        vistoBuenoCarga: datos.conductor,
       });
 
       datosOficiales = {

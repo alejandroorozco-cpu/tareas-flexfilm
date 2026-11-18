@@ -1,27 +1,47 @@
 // src/features/scrap/hooks/useCatalogos.ts
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import type { CampoTransporte } from "../types";
+import type { CampoTransporte, Consignatario, LineaTransporte, ChoferPerfil } from "../types";
 import { CAJAS_INICIALES, PLACAS_INICIALES, CONDUCTORES_INICIALES } from "../constants";
-import { listarCatalogosTransporte, agregarCatalogoTransporte } from "../services/scrapService";
+import {
+  listarCatalogosTransporte,
+  agregarCatalogoTransporte,
+  listarConsignatarios,
+  crearConsignatario,
+  listarLineasTransporte,
+  crearLineaTransporte,
+  listarChoferesPerfil,
+  guardarChoferPerfil,
+} from "../services/scrapService";
 
 export function useCatalogos() {
   const [cajas, setCajas] = useState<string[]>(CAJAS_INICIALES);
   const [placas, setPlacas] = useState<string[]>(PLACAS_INICIALES);
   const [conductores, setConductores] = useState<string[]>(CONDUCTORES_INICIALES);
+  const [consignatarios, setConsignatarios] = useState<Consignatario[]>([]);
+  const [lineasTransporte, setLineasTransporte] = useState<LineaTransporte[]>([]);
+  const [perfilesChofer, setPerfilesChofer] = useState<ChoferPerfil[]>([]);
 
   const cargarCatalogos = useCallback(async () => {
     try {
-      const items = await listarCatalogosTransporte();
-      if (items.length > 0) {
-        const cajasDB = items.filter((i) => i.tipo === "caja_no").map((i) => i.valor);
-        const placasDB = items.filter((i) => i.tipo === "placas_caja").map((i) => i.valor);
-        const conductoresDB = items.filter((i) => i.tipo === "conductor").map((i) => i.valor);
+      const [items, consigDB, lineasDB, perfilesDB] = await Promise.all([
+        listarCatalogosTransporte(),
+        listarConsignatarios(),
+        listarLineasTransporte(),
+        listarChoferesPerfil(),
+      ]);
 
-        if (cajasDB.length > 0) setCajas(Array.from(new Set([...CAJAS_INICIALES, ...cajasDB])));
-        if (placasDB.length > 0) setPlacas(Array.from(new Set([...PLACAS_INICIALES, ...placasDB])));
-        if (conductoresDB.length > 0) setConductores(Array.from(new Set([...CONDUCTORES_INICIALES, ...conductoresDB])));
-      }
+      const cajasDB = items.filter((i) => i.tipo === "caja_no").map((i) => i.valor);
+      const placasDB = items.filter((i) => i.tipo === "placas_caja").map((i) => i.valor);
+      const conductoresDB = items.filter((i) => i.tipo === "conductor").map((i) => i.valor);
+      const nombresPerfiles = perfilesDB.map((p) => p.nombre);
+
+      setCajas(Array.from(new Set([...CAJAS_INICIALES, ...cajasDB])));
+      setPlacas(Array.from(new Set([...PLACAS_INICIALES, ...placasDB])));
+      setConductores(Array.from(new Set([...CONDUCTORES_INICIALES, ...conductoresDB, ...nombresPerfiles])));
+      setConsignatarios(consigDB);
+      setLineasTransporte(lineasDB);
+      setPerfilesChofer(perfilesDB);
     } catch {
       // Mantiene valores iniciales como respaldo si falla la red
     }
@@ -31,27 +51,65 @@ export function useCatalogos() {
     cargarCatalogos();
   }, [cargarCatalogos]);
 
-  async function agregarOpcion(campo: CampoTransporte, valor: string, setDato: (val: string) => void) {
-    const valorLimpio = valor.trim().toUpperCase();
+  async function agregarOpcion(
+    campo: CampoTransporte,
+    valor: string,
+    extra?: { direccion?: string; consignatarioId?: number | null; lineaTransporteId?: number | null },
+    onSeleccionar?: (val: string, extraRes?: any) => void
+  ) {
+    const valorLimpio = valor.trim();
     if (!valorLimpio) return;
 
     try {
-      await agregarCatalogoTransporte(campo, valorLimpio);
+      if (campo === "caja_no" || campo === "placas_caja") {
+        const upper = valorLimpio.toUpperCase();
+        await agregarCatalogoTransporte(campo, upper);
+        if (campo === "caja_no" && !cajas.includes(upper)) setCajas((prev) => [...prev, upper]);
+        if (campo === "placas_caja" && !placas.includes(upper)) setPlacas((prev) => [...prev, upper]);
+        if (onSeleccionar) onSeleccionar(upper);
+      } else if (campo === "conductor") {
+        const upper = valorLimpio.toUpperCase();
+        const perfil = await guardarChoferPerfil(
+          upper,
+          extra?.consignatarioId ?? null,
+          extra?.lineaTransporteId ?? null
+        );
+        if (!conductores.includes(upper)) setConductores((prev) => [...prev, upper]);
+        setPerfilesChofer((prev) => [...prev.filter((p) => p.nombre !== upper), perfil]);
+        if (onSeleccionar) onSeleccionar(upper, perfil);
+      } else if (campo === "consignatario") {
+        const nuevo = await crearConsignatario(valorLimpio, extra?.direccion || "");
+        setConsignatarios((prev) => [...prev.filter((c) => c.nombre !== nuevo.nombre), nuevo]);
+        if (onSeleccionar) onSeleccionar(nuevo.nombre, nuevo);
+      } else if (campo === "linea_transporte") {
+        const nueva = await crearLineaTransporte(valorLimpio);
+        setLineasTransporte((prev) => [...prev.filter((l) => l.nombre !== nueva.nombre), nueva]);
+        if (onSeleccionar) onSeleccionar(nueva.nombre, nueva);
+      }
 
-      if (campo === "caja_no" && !cajas.includes(valorLimpio)) {
-        setCajas((prev) => [...prev, valorLimpio]);
-      }
-      if (campo === "placas_caja" && !placas.includes(valorLimpio)) {
-        setPlacas((prev) => [...prev, valorLimpio]);
-      }
-      if (campo === "conductor" && !conductores.includes(valorLimpio)) {
-        setConductores((prev) => [...prev, valorLimpio]);
-      }
-
-      setDato(valorLimpio);
-      toast.success("Opción guardada permanentemente");
+      toast.success("Registro guardado en catálogo");
     } catch (e: any) {
-      toast.error("Error al guardar opción: " + e.message);
+      toast.error("Error al guardar: " + e.message);
+    }
+  }
+
+  async function vincularChoferConDestino(
+    nombreChofer: string,
+    consignatarioNombre: string,
+    lineaNombre: string
+  ) {
+    const upper = nombreChofer.trim().toUpperCase();
+    if (!upper) return;
+
+    const consig = consignatarios.find((c) => c.nombre === consignatarioNombre);
+    const linea = lineasTransporte.find((l) => l.nombre === lineaNombre);
+
+    try {
+      const perfil = await guardarChoferPerfil(upper, consig?.id ?? null, linea?.id ?? null);
+      setPerfilesChofer((prev) => [...prev.filter((p) => p.nombre !== upper), perfil]);
+      toast.success(`Ruta por defecto guardada para ${upper}`);
+    } catch (e: any) {
+      toast.error("No se pudo vincular chofer: " + e.message);
     }
   }
 
@@ -59,6 +117,10 @@ export function useCatalogos() {
     cajas,
     placas,
     conductores,
+    consignatarios,
+    lineasTransporte,
+    perfilesChofer,
     agregarOpcion,
+    vincularChoferConDestino,
   };
 }

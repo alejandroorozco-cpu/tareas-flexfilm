@@ -54,8 +54,10 @@ export function VistaHistorial() {
         observaciones: rem.observaciones || "",
         embarcador_nombre: rem.embarcador_nombre || base.embarcador_nombre,
         consignatario_nombre: rem.consignatario_nombre || base.consignatario_nombre,
+        consignatario_direccion: rem.consignatario_direccion || base.consignatario_direccion,
+        linea_transporte: rem.linea_transporte || base.linea_transporte,
         visto_bueno_seguridad: rem.visto_bueno_seguridad || base.visto_bueno_seguridad,
-        visto_bueno_carga: rem.visto_bueno_carga || base.visto_bueno_carga,
+        visto_bueno_carga: rem.conductor || rem.visto_bueno_carga || base.visto_bueno_carga,
       };
 
       const lineas: TicketLinea[] = (rem.scrap_tickets || []).map((t) => ({
@@ -101,7 +103,8 @@ export function VistaHistorial() {
     const coincideRem =
       r.remision_no?.toLowerCase().includes(q) ||
       r.conductor?.toLowerCase().includes(q) ||
-      r.placas_caja?.toLowerCase().includes(q);
+      r.placas_caja?.toLowerCase().includes(q) ||
+      r.consignatario_nombre?.toLowerCase().includes(q);
     const coincideTicket = r.scrap_tickets?.some(
       (t) => t.ticket_no?.toLowerCase().includes(q) || t.codigo?.toLowerCase().includes(q)
     );
@@ -125,7 +128,7 @@ export function VistaHistorial() {
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por folio, ticket, código o conductor..."
+            placeholder="Buscar por folio, ticket, código, consignatario o conductor..."
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
           />
         </div>
@@ -142,7 +145,7 @@ export function VistaHistorial() {
                 <th className="px-4 py-3 w-10"></th>
                 <th className="px-4 py-3">Folio</th>
                 <th className="px-4 py-3">Fecha</th>
-                <th className="px-4 py-3">Conductor / Placas</th>
+                <th className="px-4 py-3">Conductor / Destino</th>
                 <th className="px-4 py-3 text-center">Tickets</th>
                 <th className="px-4 py-3 text-right">P. Neto</th>
                 <th className="px-4 py-3 text-right">P. Bruto</th>
@@ -186,7 +189,7 @@ export function VistaHistorial() {
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-800 text-xs">{rem.conductor || "-"}</div>
                           <div className="text-[11px] text-slate-500">
-                            Caja: {rem.caja_no || "-"} | Placas: {rem.placas_caja || "-"}
+                            {rem.consignatario_nombre || "Residuos Industriales Mexicanos"} • Caja: {rem.caja_no || "-"}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-center">
@@ -233,15 +236,14 @@ export function VistaHistorial() {
                         <tr className="bg-slate-50/80">
                           <td colSpan={8} className="px-8 py-4">
                             <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-                              <div className="flex justify-between items-center text-xs text-slate-500">
+                              <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-slate-500">
+                                <span>
+                                  <strong>Línea:</strong> {rem.linea_transporte || "Reciclados del puerto"} |{" "}
+                                  <strong>Placas:</strong> {rem.placas_caja || "-"}
+                                </span>
                                 <span>
                                   <strong>Creado por:</strong> {rem.creado_por || "No registrado"}
                                 </span>
-                                {rem.observaciones && (
-                                  <span>
-                                    <strong>Observaciones:</strong> {rem.observaciones}
-                                  </span>
-                                )}
                               </div>
                               <table className="w-full text-xs text-left border-t border-slate-100">
                                 <thead>
