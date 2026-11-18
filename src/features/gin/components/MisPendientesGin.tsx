@@ -1,11 +1,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Clock, ExternalLink, FileText, Image as ImageIcon, RefreshCw } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Edit3,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  RefreshCw,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useUsuarios } from "@/hooks/useUsuarios";
+import { apiGin } from "../utils/ginApi";
 import {
   cerrarPendienteGinPorPen,
+  editarPendienteGinPorPen,
+  eliminarPendienteGinPorPen,
   listarPendientesGinAgrupados,
+  obtenerMotivosGinSupabase,
+  reasignarPendienteGinPorPen,
+  type GinMotivoConfig,
   type GinPendienteAgrupado,
 } from "../services/ginService";
 
@@ -13,7 +29,38 @@ export function MisPendientesGin() {
   const { usuario } = useAuthStore();
   const { usuarios } = useUsuarios();
   const esComprador = usuario?.rol === "comprador";
+  const esAdminOSup = usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  const [pendientes, setPendientes] = useState<GinPendienteAgrupado[]>([]);
+  const [motivosList, setMotivosList] = useState<GinMotivoConfig[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [filtroEstatus, setFiltroEstatus] = useState<"Pendiente" | "Cerrado" | "todos">("Pendiente");
+  const [busqueda, setBusqueda] = useState("");
   const [compradorSimuladoUid, setCompradorSimuladoUid] = useState("");
+
+  // Modal Cierre
+  const [seleccionadoCierre, setSeleccionadoCierre] = useState<GinPendienteAgrupado | null>(null);
+  const [ginsInput, setGinsInput] = useState("");
+  const [comentariosCierre, setComentariosCierre] = useState("");
+  const [guardandoCierre, setGuardandoCierre] = useState(false);
+
+  // Modal Reasignación
+  const [seleccionadoReasignar, setSeleccionadoReasignar] = useState<GinPendienteAgrupado | null>(null);
+  const [nuevoCompradorUid, setNuevoCompradorUid] = useState("");
+  const [notaReasignacion, setNotaReasignacion] = useState("");
+  const [guardandoReasignar, setGuardandoReasignar] = useState(false);
+
+  // Modal Edición (CRUD Update)
+  const [seleccionadoEditar, setSeleccionadoEditar] = useState<GinPendienteAgrupado | null>(null);
+  const [editForm, setEditForm] = useState({
+    po: "",
+    proveedor: "",
+    factura: "",
+    fecha_factura: "",
+    motivo: "",
+    comentarios_almacen: "",
+  });
+  const [guardandoEditar, setGuardandoEditar] = useState(false);
 
   const listaCompradores = useMemo(
     () =>
@@ -27,15 +74,6 @@ export function MisPendientesGin() {
     () => listaCompradores.find((c) => c.uid === compradorSimuladoUid) || null,
     [listaCompradores, compradorSimuladoUid]
   );
-
-  const [pendientes, setPendientes] = useState<GinPendienteAgrupado[]>([]);
-  const [cargando, setCargando] = useState(true);
-  const [filtroEstatus, setFiltroEstatus] = useState<"Pendiente" | "Cerrado" | "todos">("Pendiente");
-  const [busqueda, setBusqueda] = useState("");
-  const [seleccionado, setSeleccionado] = useState<GinPendienteAgrupado | null>(null);
-  const [ginsInput, setGinsInput] = useState("");
-  const [comentariosCierre, setComentariosCierre] = useState("");
-  const [guardandoCierre, setGuardandoCierre] = useState(false);
 
   const cargar = async () => {
     if (!usuario) return;
@@ -59,6 +97,14 @@ export function MisPendientesGin() {
     cargar();
   }, [usuario?.uid, usuario?.rol, compradorSimulado?.uid]);
 
+  useEffect(() => {
+    if (esAdminOSup) {
+      obtenerMotivosGinSupabase()
+        .then(setMotivosList)
+        .catch(() => {});
+    }
+  }, [esAdminOSup]);
+
   const filtrados = pendientes.filter((p) => {
     if (filtroEstatus !== "todos" && p.estatus !== filtroEstatus) return false;
     if (!busqueda.trim()) return true;
@@ -73,19 +119,19 @@ export function MisPendientesGin() {
   });
 
   const handleCerrar = async () => {
-    if (!seleccionado) return;
+    if (!seleccionadoCierre) return;
     if (!ginsInput.trim()) {
       toast.error("Ingresa el número de GINS para cerrar el pendiente");
       return;
     }
     setGuardandoCierre(true);
     try {
-      await cerrarPendienteGinPorPen(seleccionado.pen, {
+      await cerrarPendienteGinPorPen(seleccionadoCierre.pen, {
         gins: ginsInput.trim().toUpperCase(),
         comentarios_comprador: comentariosCierre.trim(),
       });
-      toast.success(`Pendiente ${seleccionado.pen} cerrado correctamente`);
-      setSeleccionado(null);
+      toast.success(`Pendiente ${seleccionadoCierre.pen} cerrado correctamente`);
+      setSeleccionadoCierre(null);
       setGinsInput("");
       setComentariosCierre("");
       await cargar();
@@ -93,6 +139,111 @@ export function MisPendientesGin() {
       toast.error("Error al cerrar: " + (e as Error).message);
     } finally {
       setGuardandoCierre(false);
+    }
+  };
+
+  const handleReasignar = async () => {
+    if (!seleccionadoReasignar) return;
+    const destino = listaCompradores.find((c) => c.uid === nuevoCompradorUid);
+    if (!destino) {
+      toast.error("Selecciona el comprador destino");
+      return;
+    }
+    setGuardandoReasignar(true);
+    try {
+      await reasignarPendienteGinPorPen(seleccionadoReasignar.pen, {
+        nuevoCompradorUid: destino.uid,
+        nuevoCompradorNombre: destino.nombre,
+        nuevoCompradorEmail: destino.email || "",
+        notaReasignacion: notaReasignacion.trim(),
+        reabrir: true,
+      });
+
+      // Notificar por correo al nuevo comprador
+      try {
+        await apiGin("sendGINNotificationEmail", {
+          folio: seleccionadoReasignar.pen,
+          poNumber: seleccionadoReasignar.po,
+          vendorName: seleccionadoReasignar.proveedor,
+          invoice: seleccionadoReasignar.factura,
+          invoiceReceivedDate: seleccionadoReasignar.fecha_factura || "",
+          reason: seleccionadoReasignar.motivo,
+          buyerName: destino.nombre,
+          buyerEmail: destino.email || "",
+          reportedBy: usuario?.nombre || "Sistema",
+          comentarios: `Reasignado por ${usuario?.nombre || "usuario"}. ${notaReasignacion.trim()}`,
+          items: seleccionadoReasignar.partidas.map((pt) => ({
+            ITEM_CODE: pt.codigo,
+            DESCRIPTION: pt.descripcion_material,
+            QUANTITY: String(pt.cantidad),
+            UBICACION: pt.ubicacion,
+            COMENTARIOS: pt.comentarios_especificos,
+          })),
+          facturaUrls: seleccionadoReasignar.foto_factura_urls,
+          materialUrls: seleccionadoReasignar.imagen_material_urls,
+        });
+      } catch {
+        // No bloquear si el correo falla
+      }
+
+      toast.success(`${seleccionadoReasignar.pen} reasignado a ${destino.nombre}`);
+      setSeleccionadoReasignar(null);
+      setNuevoCompradorUid("");
+      setNotaReasignacion("");
+      await cargar();
+    } catch (e) {
+      toast.error("Error al reasignar: " + (e as Error).message);
+    } finally {
+      setGuardandoReasignar(false);
+    }
+  };
+
+  const abrirEditar = (p: GinPendienteAgrupado) => {
+    setSeleccionadoEditar(p);
+    setEditForm({
+      po: p.po,
+      proveedor: p.proveedor,
+      factura: p.factura,
+      fecha_factura: p.fecha_factura || "",
+      motivo: p.motivo,
+      comentarios_almacen: p.comentarios_almacen,
+    });
+  };
+
+  const handleGuardarEdicion = async () => {
+    if (!seleccionadoEditar) return;
+    if (!editForm.factura.trim()) {
+      toast.error("La factura es obligatoria");
+      return;
+    }
+    setGuardandoEditar(true);
+    try {
+      await editarPendienteGinPorPen(seleccionadoEditar.pen, {
+        po: editForm.po.trim(),
+        proveedor: editForm.proveedor.trim(),
+        factura: editForm.factura.trim(),
+        fecha_factura: editForm.fecha_factura,
+        motivo: editForm.motivo,
+        comentarios_almacen: editForm.comentarios_almacen.trim(),
+      });
+      toast.success(`${seleccionadoEditar.pen} actualizado`);
+      setSeleccionadoEditar(null);
+      await cargar();
+    } catch (e) {
+      toast.error("Error al actualizar: " + (e as Error).message);
+    } finally {
+      setGuardandoEditar(false);
+    }
+  };
+
+  const handleEliminar = async (pen: string) => {
+    if (!window.confirm(`¿Eliminar definitivamente el registro ${pen} y todas sus partidas?`)) return;
+    try {
+      await eliminarPendienteGinPorPen(pen);
+      toast.success(`Registro ${pen} eliminado`);
+      await cargar();
+    } catch (e) {
+      toast.error("Error al eliminar: " + (e as Error).message);
     }
   };
 
@@ -106,7 +257,7 @@ export function MisPendientesGin() {
           <p className="text-xs text-slate-500">
             {esComprador
               ? `Pendientes asignados a ${usuario?.nombre}`
-              : "Todos los registros históricos y activos en Supabase"}
+              : "Gestión CRUD completa y atómica en Supabase"}
           </p>
         </div>
 
@@ -197,18 +348,53 @@ export function MisPendientesGin() {
                   </span>
                 </div>
 
-                {p.estatus === "Pendiente" && (
+                {/* Botones de acción CRUD */}
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => {
-                      setSeleccionado(p);
-                      setGinsInput("");
-                      setComentariosCierre("");
+                      setSeleccionadoReasignar(p);
+                      setNuevoCompradorUid("");
+                      setNotaReasignacion("");
                     }}
-                    className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold"
+                    title="Reasignar este pendiente a otro comprador"
                   >
-                    Cerrar Pendiente
+                    <UserCheck className="w-3.5 h-3.5" /> Reasignar
                   </button>
-                )}
+
+                  {esAdminOSup && (
+                    <>
+                      <button
+                        onClick={() => abrirEditar(p)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                        title="Editar datos del pendiente"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Editar
+                      </button>
+
+                      <button
+                        onClick={() => handleEliminar(p.pen)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold"
+                        title="Eliminar registro"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+
+                  {p.estatus === "Pendiente" && (
+                    <button
+                      onClick={() => {
+                        setSeleccionadoCierre(p);
+                        setGinsInput("");
+                        setComentariosCierre("");
+                      }}
+                      className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold"
+                    >
+                      Cerrar Pendiente
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
@@ -244,7 +430,7 @@ export function MisPendientesGin() {
 
               {p.comentarios_comprador && (
                 <div className="bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-xs text-green-900">
-                  <strong>Comentarios del comprador:</strong> {p.comentarios_comprador}
+                  <strong>Notas / Comentarios del comprador:</strong> {p.comentarios_comprador}
                 </div>
               )}
 
@@ -277,7 +463,6 @@ export function MisPendientesGin() {
                 </div>
               )}
 
-              {/* Evidencias */}
               {(p.foto_factura_urls.length > 0 || p.imagen_material_urls.length > 0) && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   {p.foto_factura_urls.map((f, i) => (
@@ -313,27 +498,17 @@ export function MisPendientesGin() {
         </div>
       )}
 
-      {/* Modal para cerrar pendiente */}
-      {seleccionado && (
+      {/* Modal 1: Cerrar Pendiente */}
+      {seleccionadoCierre && (
         <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl">
             <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-              <h3 className="font-bold text-slate-800">
-                Cerrar {seleccionado.pen}
-              </h3>
-              <button
-                onClick={() => setSeleccionado(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
-              >
-                ✕
-              </button>
+              <h3 className="font-bold text-slate-800">Cerrar {seleccionadoCierre.pen}</h3>
+              <button onClick={() => setSeleccionadoCierre(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
             </div>
-
             <div className="space-y-3 text-sm">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Número de GINS *
-                </label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Número de GINS *</label>
                 <input
                   type="text"
                   value={ginsInput}
@@ -342,11 +517,8 @@ export function MisPendientesGin() {
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase outline-none focus:border-violet-500"
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Comentarios del comprador
-                </label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Comentarios del comprador</label>
                 <textarea
                   rows={3}
                   value={comentariosCierre}
@@ -356,20 +528,134 @@ export function MisPendientesGin() {
                 />
               </div>
             </div>
-
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => setSeleccionado(null)}
-                className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleCerrar}
-                disabled={guardandoCierre}
-                className="px-4 py-2 bg-green-600 text-white rounded-lg text-xs font-bold disabled:opacity-50"
-              >
+              <button onClick={() => setSeleccionadoCierre(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600">Cancelar</button>
+              <button onClick={handleCerrar} disabled={guardandoCierre} className="px-4 py-2 bg-green-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
                 {guardandoCierre ? "Guardando…" : "Confirmar Cierre"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Reasignar Pendiente a otro Comprador */}
+      {seleccionadoReasignar && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-bold text-slate-800">Reasignar {seleccionadoReasignar.pen}</h3>
+              <button onClick={() => setSeleccionadoReasignar(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Comprador actual: <strong>{seleccionadoReasignar.comprador_nombre}</strong>. Al reasignar, el pendiente pasará a estatus <strong>Pendiente</strong> en la bandeja del nuevo comprador.
+            </p>
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nuevo Comprador *</label>
+                <select
+                  value={nuevoCompradorUid}
+                  onChange={(e) => setNuevoCompradorUid(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-violet-500"
+                >
+                  <option value="">Seleccione comprador…</option>
+                  {listaCompradores.map((c) => (
+                    <option key={c.uid} value={c.uid}>{c.nombre}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Motivo de reasignación (opcional)</label>
+                <input
+                  type="text"
+                  value={notaReasignacion}
+                  onChange={(e) => setNotaReasignacion(e.target.value)}
+                  placeholder="Ej. Esta PO corresponde a Ximena"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-violet-500"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setSeleccionadoReasignar(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600">Cancelar</button>
+              <button onClick={handleReasignar} disabled={guardandoReasignar} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                {guardandoReasignar ? "Reasignando…" : "Confirmar Reasignación"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Editar Datos del Pendiente (CRUD Update) */}
+      {seleccionadoEditar && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-bold text-slate-800">Editar {seleccionadoEditar.pen}</h3>
+              <button onClick={() => setSeleccionadoEditar(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">PO</label>
+                <input
+                  type="text"
+                  value={editForm.po}
+                  onChange={(e) => setEditForm({ ...editForm, po: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Factura *</label>
+                <input
+                  type="text"
+                  value={editForm.factura}
+                  onChange={(e) => setEditForm({ ...editForm, factura: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Proveedor</label>
+                <input
+                  type="text"
+                  value={editForm.proveedor}
+                  onChange={(e) => setEditForm({ ...editForm, proveedor: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha Factura</label>
+                <input
+                  type="date"
+                  value={editForm.fecha_factura}
+                  onChange={(e) => setEditForm({ ...editForm, fecha_factura: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Motivo</label>
+                <select
+                  value={editForm.motivo}
+                  onChange={(e) => setEditForm({ ...editForm, motivo: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"
+                >
+                  <option value={editForm.motivo}>{editForm.motivo}</option>
+                  {motivosList.map((m) => (
+                    <option key={m.id} value={m.motivo}>{m.motivo}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Comentarios de almacén</label>
+                <textarea
+                  rows={2}
+                  value={editForm.comentarios_almacen}
+                  onChange={(e) => setEditForm({ ...editForm, comentarios_almacen: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setSeleccionadoEditar(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600">Cancelar</button>
+              <button onClick={handleGuardarEdicion} disabled={guardandoEditar} className="px-4 py-2 bg-violet-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                {guardandoEditar ? "Guardando…" : "Guardar Cambios"}
               </button>
             </div>
           </div>

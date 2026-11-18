@@ -83,6 +83,53 @@ export interface GinMotivoConfig {
   gerente_almacen_emails: string | null;
 }
 
+export function normalizarTextoGin(txt: string): string {
+  return (txt || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Empata el nombre de comprador que viene en la PO (ej. "ESCAMILLA, XIMENA" o "Ximena Escamilla")
+ * contra la lista de usuarios con rol 'comprador' de Firebase.
+ */
+export function empataCompradorPorNombre<T extends { uid: string; nombre: string }>(
+  buyerNamePO: string,
+  compradores: T[]
+): T | null {
+  const normPO = normalizarTextoGin(buyerNamePO);
+  if (!normPO) return null;
+
+  // 1. Coincidencia exacta normalizada
+  const exacto = compradores.find((c) => normalizarTextoGin(c.nombre) === normPO);
+  if (exacto) return exacto;
+
+  // 2. Coincidencia por conjunto de palabras (maneja "APELLIDO, NOMBRE" vs "NOMBRE APELLIDO")
+  const tokensPO = normPO.split(" ").filter((t) => t.length >= 2);
+  if (tokensPO.length === 0) return null;
+
+  let mejorMatch: T | null = null;
+  let mejorScore = 0;
+
+  for (const comp of compradores) {
+    const tokensComp = normalizarTextoGin(comp.nombre).split(" ").filter((t) => t.length >= 2);
+    const coincidencias = tokensPO.filter((t) => tokensComp.includes(t)).length;
+    if (coincidencias >= 2 && coincidencias > mejorScore) {
+      mejorScore = coincidencias;
+      mejorMatch = comp;
+    } else if (tokensPO.length === 1 && tokensComp.includes(tokensPO[0]) && mejorScore === 0) {
+      mejorScore = 1;
+      mejorMatch = comp;
+    }
+  }
+
+  return mejorMatch;
+}
+
 export async function obtenerMotivosGinSupabase(): Promise<GinMotivoConfig[]> {
   const { data, error } = await supabase
     .from("gin_motivos")
@@ -92,26 +139,6 @@ export async function obtenerMotivosGinSupabase(): Promise<GinMotivoConfig[]> {
 
   if (error) throw new Error(error.message);
   return (data || []) as GinMotivoConfig[];
-}
-
-export async function generarSiguientePen(): Promise<string> {
-  const { data, error } = await supabase
-    .from("gin_pendientes")
-    .select("pen")
-    .order("id", { ascending: false })
-    .limit(50);
-
-  if (error) throw new Error(error.message);
-
-  let maxNum = 0;
-  for (const row of data || []) {
-    const match = (row.pen || "").match(/^PEN-(\d+)$/i);
-    if (match) {
-      const n = parseInt(match[1], 10);
-      if (n > maxNum) maxNum = n;
-    }
-  }
-  return "PEN-" + String(maxNum + 1).padStart(4, "0");
 }
 
 export interface CrearGinInput {
@@ -133,81 +160,32 @@ export interface CrearGinInput {
   imagen_material_urls: GinArchivoLink[];
 }
 
-export async function crearPendienteGinSupabase(
-  datos: CrearGinInput
-): Promise<string> {
-  const pen = await generarSiguientePen();
-  const ahoraIso = new Date().toISOString();
+// CREATE ATÓMICO vía RPC
+export async function crearPendienteGinSupabase(datos: CrearGinInput): Promise<string> {
+  const { data, error } = await supabase.rpc("gin_crear_pendiente_atomico", {
+    p_po: datos.po,
+    p_proveedor: datos.proveedor,
+    p_org_code: datos.org_code,
+    p_factura: datos.factura,
+    p_fecha_factura: datos.fecha_factura || null,
+    p_motivo: datos.motivo,
+    p_unidad: datos.unidad,
+    p_comprador_uid: datos.comprador_uid,
+    p_comprador_nombre: datos.comprador_nombre,
+    p_comprador_email: datos.comprador_email,
+    p_elaborado_por_uid: datos.elaborado_por_uid,
+    p_elaborado_por_nombre: datos.elaborado_por_nombre,
+    p_comentarios_almacen: datos.comentarios_almacen,
+    p_items: datos.items,
+    p_foto_factura_urls: datos.foto_factura_urls,
+    p_imagen_material_urls: datos.imagen_material_urls,
+  });
 
-  const filasAInsertar =
-    datos.items.length > 0
-      ? datos.items.map((it) => ({
-          pen,
-          fecha_inicio: ahoraIso,
-          factura: datos.factura,
-          proveedor: datos.proveedor,
-          po: datos.po,
-          codigo: it.ITEM_CODE,
-          descripcion_material: it.DESCRIPTION,
-          cantidad: parseFloat(it.QUANTITY) || 0,
-          unidad: datos.unidad,
-          ubicacion: it.UBICACION,
-          comentarios_especificos: it.COMENTARIOS,
-          motivo: datos.motivo,
-          fecha_factura: datos.fecha_factura || null,
-          estatus: "Pendiente",
-          comprador_uid: datos.comprador_uid,
-          comprador_nombre: datos.comprador_nombre,
-          comprador_email: datos.comprador_email,
-          comentarios_almacen: datos.comentarios_almacen,
-          foto_factura_urls: datos.foto_factura_urls,
-          imagen_material_urls: datos.imagen_material_urls,
-          elaborado_por_uid: datos.elaborado_por_uid,
-          elaborado_por_nombre: datos.elaborado_por_nombre,
-          org_code: datos.org_code,
-        }))
-      : [
-          {
-            pen,
-            fecha_inicio: ahoraIso,
-            factura: datos.factura,
-            proveedor: datos.proveedor,
-            po: datos.po,
-            codigo: "",
-            descripcion_material: "",
-            cantidad: 0,
-            unidad: datos.unidad,
-            ubicacion: "",
-            comentarios_especificos: "",
-            motivo: datos.motivo,
-            fecha_factura: datos.fecha_factura || null,
-            estatus: "Pendiente",
-            comprador_uid: datos.comprador_uid,
-            comprador_nombre: datos.comprador_nombre,
-            comprador_email: datos.comprador_email,
-            comentarios_almacen: datos.comentarios_almacen,
-            foto_factura_urls: datos.foto_factura_urls,
-            imagen_material_urls: datos.imagen_material_urls,
-            elaborado_por_uid: datos.elaborado_por_uid,
-            elaborado_por_nombre: datos.elaborado_por_nombre,
-            org_code: datos.org_code,
-          },
-        ];
-
-  const { error } = await supabase.from("gin_pendientes").insert(filasAInsertar);
   if (error) throw new Error(error.message);
-
-  return pen;
+  return data as string;
 }
 
-function normalizarTexto(txt: string): string {
-  return (txt || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-}
-
+// READ agrupado por PEN
 export async function listarPendientesGinAgrupados(filtros?: {
   compradorUid?: string;
   compradorNombre?: string;
@@ -222,13 +200,28 @@ export async function listarPendientesGinAgrupados(filtros?: {
   let filas = (data || []) as GinPendienteRow[];
 
   if (filtros?.compradorUid || filtros?.compradorNombre) {
-    const nombreBuscado = normalizarTexto(filtros.compradorNombre || "");
+    const nombreBuscado = normalizarTextoGin(filtros.compradorNombre || "");
+    const tokensBuscados = nombreBuscado.split(" ").filter((t) => t.length >= 2);
+
     filas = filas.filter((r) => {
+      // 1. Coincidencia directa por UID de Firebase (registros nuevos o reasignados)
       if (filtros.compradorUid && r.comprador_uid === filtros.compradorUid) return true;
-      if (nombreBuscado && normalizarTexto(r.comprador_nombre) === nombreBuscado) return true;
+
+      // 2. Coincidencia normalizada por nombre (soporta "Ximena Escamilla" vs "Ximena Escamilla Moran" y tildes)
+      const normFila = normalizarTextoGin(r.comprador_nombre);
+      if (!normFila || tokensBuscados.length === 0) return false;
+      if (normFila === nombreBuscado) return true;
+
+      const tokensFila = normFila.split(" ").filter((t) => t.length >= 2);
+      if (tokensFila.length >= 2 && tokensBuscados.length >= 2) {
+        const minTokens = tokensFila.length <= tokensBuscados.length ? tokensFila : tokensBuscados;
+        const maxTokens = tokensFila.length <= tokensBuscados.length ? tokensBuscados : tokensFila;
+        return minTokens.every((t) => maxTokens.includes(t));
+      }
       return false;
     });
   }
+
   const mapa = new Map<string, GinPendienteAgrupado>();
 
   for (const r of filas) {
@@ -274,6 +267,55 @@ export async function listarPendientesGinAgrupados(filtros?: {
   return Array.from(mapa.values());
 }
 
+// UPDATE ATÓMICO: Reasignar comprador (y reabrir si estaba cerrado)
+export async function reasignarPendienteGinPorPen(
+  pen: string,
+  datos: {
+    nuevoCompradorUid: string;
+    nuevoCompradorNombre: string;
+    nuevoCompradorEmail: string;
+    notaReasignacion: string;
+    reabrir?: boolean;
+  }
+): Promise<void> {
+  const { error } = await supabase.rpc("gin_reasignar_pendiente_atomico", {
+    p_pen: pen,
+    p_nuevo_comprador_uid: datos.nuevoCompradorUid,
+    p_nuevo_comprador_nombre: datos.nuevoCompradorNombre,
+    p_nuevo_comprador_email: datos.nuevoCompradorEmail,
+    p_nota_reasignacion: datos.notaReasignacion,
+    p_reabrir: datos.reabrir ?? true,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+// UPDATE ATÓMICO: Editar datos de un pendiente
+export async function editarPendienteGinPorPen(
+  pen: string,
+  datos: {
+    po: string;
+    proveedor: string;
+    factura: string;
+    fecha_factura: string;
+    motivo: string;
+    comentarios_almacen: string;
+  }
+): Promise<void> {
+  const { error } = await supabase.rpc("gin_editar_pendiente_atomico", {
+    p_pen: pen,
+    p_po: datos.po,
+    p_proveedor: datos.proveedor,
+    p_factura: datos.factura,
+    p_fecha_factura: datos.fecha_factura || null,
+    p_motivo: datos.motivo,
+    p_comentarios_almacen: datos.comentarios_almacen,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+// UPDATE ATÓMICO: Cerrar pendiente
 export async function cerrarPendienteGinPorPen(
   pen: string,
   datos: {
@@ -281,15 +323,20 @@ export async function cerrarPendienteGinPorPen(
     comentarios_comprador: string;
   }
 ): Promise<void> {
-  const { error } = await supabase
-    .from("gin_pendientes")
-    .update({
-      estatus: "Cerrado",
-      gins: datos.gins,
-      comentarios_comprador: datos.comentarios_comprador,
-      fecha_cierre: new Date().toISOString(),
-    })
-    .eq("pen", pen);
+  const { error } = await supabase.rpc("gin_cerrar_pendiente_atomico", {
+    p_pen: pen,
+    p_gins: datos.gins,
+    p_comentarios_comprador: datos.comentarios_comprador,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+// DELETE ATÓMICO: Eliminar pendiente completo
+export async function eliminarPendienteGinPorPen(pen: string): Promise<void> {
+  const { error } = await supabase.rpc("gin_eliminar_pendiente_atomico", {
+    p_pen: pen,
+  });
 
   if (error) throw new Error(error.message);
 }

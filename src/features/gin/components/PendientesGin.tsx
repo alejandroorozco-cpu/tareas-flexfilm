@@ -8,6 +8,7 @@ import { buscarGINPOEnCache, preloadPOIndexGin, type GinPOItem } from "../utils/
 import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
 import {
   crearPendienteGinSupabase,
+  empataCompradorPorNombre,
   obtenerMotivosGinSupabase,
   type GinMotivoConfig,
 } from "../services/ginService";
@@ -91,9 +92,13 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
     setOrg(data.orgCode || "");
 
     if (data.buyerName && compradoresFirebase.length > 0) {
-      const target = data.buyerName.trim().toLowerCase();
-      const match = compradoresFirebase.find((c) => c.nombre.trim().toLowerCase() === target);
-      if (match) setBuyerUid(match.uid);
+      const match = empataCompradorPorNombre(data.buyerName, compradoresFirebase);
+      if (match) {
+        setBuyerUid(match.uid);
+      } else {
+        setBuyerUid("");
+        toast.warning(`Comprador en PO ("${data.buyerName}") no coincide exacto; selecciónalo manualmente.`);
+      }
     }
 
     const msg = data.items.length + " items" + (fromCache ? " — caché local" : "");
@@ -361,7 +366,9 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
                 {motivosList.map((m) => <option key={m.id} value={m.motivo}>{m.motivo}</option>)}
               </select></div>
             <div><label className={LBL}>Unidad</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="PZA, KG…" className={INP} /></div>
-            <div><label className={LBL}>Comprador/Expeditor *</label>
+            <div><label className={LBL}>
+                Comprador/Expeditor * {ginPOData?.buyerName ? <span className="text-[10px] text-violet-600 font-normal">(PO: {ginPOData.buyerName})</span> : null}
+              </label>
               <select value={buyerUid} onChange={(e) => setBuyerUid(e.target.value)} disabled={cargandoUsuarios} className={INP + " bg-white disabled:bg-slate-100"}>
                 <option value="">{cargandoUsuarios ? "Cargando compradores…" : "Seleccione…"}</option>
                 {compradoresFirebase.map((c) => (
