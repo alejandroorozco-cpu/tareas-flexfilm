@@ -21,14 +21,39 @@ function escapeHtml(str: string | number | undefined | null): string {
 
 export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): string {
   const { datos, lineas, pesoNetoTotal, pesoBrutoTotal } = params;
-  let html = htmlBase;
 
-  html = html.replace(/05\/11\/2026/g, escapeHtml(datos.fecha));
-  html = html.replace(/03051126/g, escapeHtml(datos.remision_no));
-  html = html.replace(/2WP009A/gi, escapeHtml(datos.placas_caja));
-  html = html.replace(/GABRIEL ENRIQUEZ/gi, escapeHtml(datos.conductor));
-  html = html.replace(/1,680\.00/g, pesoNetoTotal.toFixed(2));
-  html = html.replace(/8,040\.00/g, pesoBrutoTotal.toFixed(2));
+  const camposSeguro = {
+    fecha: datos.fecha,
+    remision_no: datos.remision_no,
+    caja_no: datos.caja_no,
+    sello_no: datos.sello_no,
+    placas_caja: datos.placas_caja,
+    conductor: datos.conductor,
+    observaciones: datos.observaciones,
+    peso_neto_total: pesoNetoTotal.toFixed(2),
+    peso_bruto_total: pesoBrutoTotal.toFixed(2),
+  };
+
+  // Soporte para marcadores explícitos {{CAMPO}} si la plantilla se actualiza
+  let html = htmlBase
+    .replace(/\{\{FECHA\}\}/g, escapeHtml(datos.fecha))
+    .replace(/\{\{FOLIO\}\}/g, escapeHtml(datos.remision_no))
+    .replace(/\{\{CAJA\}\}/g, escapeHtml(datos.caja_no))
+    .replace(/\{\{SELLO\}\}/g, escapeHtml(datos.sello_no))
+    .replace(/\{\{PLACAS\}\}/g, escapeHtml(datos.placas_caja))
+    .replace(/\{\{CONDUCTOR\}\}/g, escapeHtml(datos.conductor))
+    .replace(/\{\{OBSERVACIONES\}\}/g, escapeHtml(datos.observaciones))
+    .replace(/\{\{PESO_NETO\}\}/g, pesoNetoTotal.toFixed(2))
+    .replace(/\{\{PESO_BRUTO\}\}/g, pesoBrutoTotal.toFixed(2));
+
+  // Compatibilidad controlada con textos base de /remision_template.html
+  html = html
+    .replace(/05\/11\/2026/g, escapeHtml(datos.fecha))
+    .replace(/03051126/g, escapeHtml(datos.remision_no))
+    .replace(/2WP009A/gi, escapeHtml(datos.placas_caja))
+    .replace(/GABRIEL ENRIQUEZ/gi, escapeHtml(datos.conductor))
+    .replace(/1,680\.00/g, pesoNetoTotal.toFixed(2))
+    .replace(/8,040\.00/g, pesoBrutoTotal.toFixed(2));
 
   const filasHtml = lineas
     .map(
@@ -100,14 +125,20 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
       }
     </style>
     <script>
-      function inyectarTickets() {
+      function inyectarDatos() {
+        var campos = ${JSON.stringify(camposSeguro)};
+        Object.keys(campos).forEach(function(key) {
+          var nodos = document.querySelectorAll('[data-field="' + key + '"]');
+          nodos.forEach(function(n) { n.textContent = campos[key] || ""; });
+        });
+
         var el = document.querySelector('.box-body');
         if (el) {
           el.innerHTML = ${JSON.stringify(tablaSanitizada)};
         }
       }
-      inyectarTickets();
-      document.addEventListener('DOMContentLoaded', inyectarTickets);
+      inyectarDatos();
+      document.addEventListener('DOMContentLoaded', inyectarDatos);
     <\/script>
   `;
 
@@ -149,16 +180,22 @@ export async function imprimirRemision(params: ImprimirRemisionParams): Promise<
 }
 
 export async function generarPDFCloudinary(params: ImprimirRemisionParams): Promise<string> {
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME as string | undefined;
+  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET as string | undefined;
+
+  if (!cloudName || !uploadPreset) {
+    throw new Error("Faltan variables de entorno de Cloudinary en .env");
+  }
+
   const response = await fetch("/remision_template.html");
   if (!response.ok) throw new Error("No se pudo cargar remision_template.html");
   const html = generarHTML(params, await response.text());
 
   const pdfBlob = await generarPdfRemisionHtml(html);
 
-  const cloudName = "n6ucwaf4";
   const formData = new FormData();
   formData.append("file", pdfBlob, `remision_${params.datos.remision_no}.pdf`);
-  formData.append("upload_preset", "montacargas_unsigned");
+  formData.append("upload_preset", uploadPreset);
 
   const uploadRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`, {
     method: "POST",

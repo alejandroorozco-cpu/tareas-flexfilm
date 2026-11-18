@@ -20,16 +20,12 @@ export async function eliminarMaterialPorId(id: number) {
   return supabase.from("scrap_materiales").delete().eq("id", id);
 }
 
-export async function calcularFolioDelDia(fechaBase: Date): Promise<string> {
-  const dia = String(fechaBase.getDate()).padStart(2, "0");
-  const mes = String(fechaBase.getMonth() + 1).padStart(2, "0");
-  const anio = String(fechaBase.getFullYear()).slice(-2);
-  const fechaStr = `${dia}${mes}${anio}`;
-
-  const inicioDia = new Date(fechaBase.getFullYear(), fechaBase.getMonth(), fechaBase.getDate()).toISOString();
-  const { count } = await supabase.from("scrap_remisiones").select("*", { count: "exact", head: true }).gte("creado_en", inicioDia);
-  const consecutivo = String((count || 0) + 1).padStart(2, "0");
-  return `${consecutivo}${fechaStr}`;
+export async function calcularFolioDelDia(_fechaBase?: Date): Promise<string> {
+  const { data, error } = await supabase.rpc("obtener_proximo_folio_scrap");
+  if (error) {
+    throw new Error(error.message || "Error al calcular el folio del día");
+  }
+  return String(data || "");
 }
 
 export interface GuardarRemisionPayload {
@@ -112,12 +108,10 @@ export async function listarRemisionesHistorial(limite = 100): Promise<RemisionH
   return (data as RemisionHistorial[]) || [];
 }
 
+// Eliminación atómica en 1 sola llamada HTTP gracias a ON DELETE CASCADE en PostgreSQL
 export async function eliminarRemisionPorId(id: number): Promise<void> {
-  const { error: errTickets } = await supabase.from("scrap_tickets").delete().eq("remision_id", id);
-  if (errTickets) throw errTickets;
-
-  const { error: errRem } = await supabase.from("scrap_remisiones").delete().eq("id", id);
-  if (errRem) throw errRem;
+  const { error } = await supabase.from("scrap_remisiones").delete().eq("id", id);
+  if (error) throw error;
 }
 
 // --- CORREOS ---

@@ -5,7 +5,7 @@ import type { DatosRemision, TicketLinea } from "../types";
 import { guardarRemisionYtickets, listarCorreos } from "../services/scrapService";
 import { imprimirRemision, generarPDFCloudinary } from "../services/remisionTemplate";
 
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxkfG0UyXePxdd8u2UVLBmzdZObrv_R61CVndSFtqJJ4Z7qgQxEo_7flL-V7gbf6dY5/exec";
+const APPS_SCRIPT_URL = import.meta.env.VITE_SCRAP_APPS_SCRIPT_URL as string | undefined;
 
 export function useImpresionRemision() {
   const [imprimiendo, setImprimiendo] = useState(false);
@@ -44,7 +44,6 @@ export function useImpresionRemision() {
     let datosOficiales: DatosRemision;
 
     try {
-      // 1. Transacción atómica en Supabase (genera folio definitivo y congela precios)
       const remisionGuardada = await guardarRemisionYtickets({
         lineas,
         pesoNetoTotal,
@@ -63,7 +62,6 @@ export function useImpresionRemision() {
 
       toast.success(`Remisión ${datosOficiales.remision_no} guardada correctamente`);
 
-      // Limpiamos el formulario y recargamos folio de inmediato para evitar duplicados
       if (onExito) onExito();
     } catch (e: any) {
       toast.error("No se pudo guardar la remisión: " + e.message);
@@ -71,7 +69,6 @@ export function useImpresionRemision() {
       return;
     }
 
-    // 2. Efectos secundarios (Impresión y Notificación por correo) aislados del guardado
     try {
       await imprimirRemision({
         datos: datosOficiales,
@@ -84,6 +81,10 @@ export function useImpresionRemision() {
       const correosDestino = correosDB.map((c) => c.correo);
 
       if (correosDestino.length > 0) {
+        if (!APPS_SCRIPT_URL) {
+          throw new Error("Falta configurar VITE_SCRAP_APPS_SCRIPT_URL en .env");
+        }
+
         toast.loading("Generando PDF 1:1 en Cloudinary...", { id: "pdf" });
         const pdfUrl = await generarPDFCloudinary({
           datos: datosOficiales,
@@ -100,6 +101,7 @@ export function useImpresionRemision() {
         formData.append("datosRemision", JSON.stringify(datosOficiales));
         formData.append("lineas", JSON.stringify(lineas));
         formData.append("pdfUrl", pdfUrl);
+        if (creadoPor) formData.append("usuario", creadoPor);
 
         const mailRes = await fetch(APPS_SCRIPT_URL, {
           method: "POST",
