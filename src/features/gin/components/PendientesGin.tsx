@@ -24,6 +24,13 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
   const { usuario } = useAuthStore();
   const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
 
+  const compradorPrueba = useMemo(() => ({
+    uid: usuario?.uid || "test-alejandro-orozco",
+    nombre: "Alejandro Orozco (Pruebas)",
+    email: usuario?.email || "alejandro.orozco@flexfilm.com",
+    rol: "comprador" as const,
+  }), [usuario?.uid, usuario?.email]);
+
   const compradoresFirebase = useMemo(() => {
     return Object.values(usuarios)
       .filter((u) => u.rol === "comprador")
