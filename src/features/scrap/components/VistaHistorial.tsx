@@ -1,0 +1,287 @@
+// src/features/scrap/components/VistaHistorial.tsx
+import { useState, useEffect, useCallback } from "react";
+import { Search, Printer, Trash2, ChevronDown, ChevronUp, Loader2, FileText } from "lucide-react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import type { RemisionHistorial, TicketLinea } from "../types";
+import { crearDatosIniciales } from "../constants";
+import { listarRemisionesHistorial, eliminarRemisionPorId } from "../services/scrapService";
+import { imprimirRemision } from "../services/remisionTemplate";
+import { ModalConfirmar } from "./ModalConfirmar";
+
+export function VistaHistorial() {
+  const { usuario } = useAuthStore();
+  const esAdmin = usuario?.rol === "admin";
+
+  const [remisiones, setRemisiones] = useState<RemisionHistorial[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [busqueda, setBusqueda] = useState("");
+  const [expandidoId, setExpandidoId] = useState<number | null>(null);
+  const [reimprimiendoId, setReimprimiendoId] = useState<number | null>(null);
+  const [idAEliminar, setIdAEliminar] = useState<number | null>(null);
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    try {
+      const data = await listarRemisionesHistorial(150);
+      setRemisiones(data);
+    } catch (e: any) {
+      toast.error("Error al cargar historial: " + e.message);
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  async function handleReimprimir(rem: RemisionHistorial) {
+    setReimprimiendoId(rem.id);
+    try {
+      const base = crearDatosIniciales();
+      const fechaFormateada = new Date(rem.creado_en).toLocaleDateString("es-MX");
+
+      const datos = {
+        ...base,
+        fecha: fechaFormateada,
+        remision_no: rem.remision_no,
+        caja_no: rem.caja_no || "",
+        placas_caja: rem.placas_caja || "",
+        conductor: rem.conductor || "",
+        observaciones: rem.observaciones || "",
+      };
+
+      const lineas: TicketLinea[] = (rem.scrap_tickets || []).map((t) => ({
+        id_temp: String(t.id),
+        ticket_no: t.ticket_no,
+        codigo: t.codigo,
+        descripcion: t.descripcion,
+        cantidad: String(t.cantidad || 0),
+        unidad: t.unidad || "KG",
+        peso_neto: String(t.peso_neto || 0),
+        peso_bruto: String(t.peso_bruto || 0),
+      }));
+
+      await imprimirRemision({
+        datos,
+        lineas,
+        pesoNetoTotal: Number(rem.peso_neto_total) || 0,
+        pesoBrutoTotal: Number(rem.peso_bruto_total) || 0,
+      });
+    } catch (e: any) {
+      toast.error("Error al reimprimir: " + e.message);
+    } finally {
+      setReimprimiendoId(null);
+    }
+  }
+
+  async function confirmarEliminacion() {
+    if (idAEliminar === null) return;
+    try {
+      await eliminarRemisionPorId(idAEliminar);
+      toast.success("Remisión eliminada correctamente");
+      setIdAEliminar(null);
+      cargar();
+    } catch (e: any) {
+      toast.error("No se pudo eliminar: " + e.message);
+      setIdAEliminar(null);
+    }
+  }
+
+  const filtradas = remisiones.filter((r) => {
+    const q = busqueda.trim().toLowerCase();
+    if (!q) return true;
+    const coincideRem =
+      r.remision_no?.toLowerCase().includes(q) ||
+      r.conductor?.toLowerCase().includes(q) ||
+      r.placas_caja?.toLowerCase().includes(q);
+    const coincideTicket = r.scrap_tickets?.some(
+      (t) => t.ticket_no?.toLowerCase().includes(q) || t.codigo?.toLowerCase().includes(q)
+    );
+    return coincideRem || coincideTicket;
+  });
+
+  if (cargando) {
+    return (
+      <div className="flex justify-center items-center h-64 text-slate-400">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Barra de búsqueda */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 justify-between items-center">
+        <div className="relative w-full sm:w-96">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por folio, ticket, código o conductor..."
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+          />
+        </div>
+        <span className="text-xs font-semibold text-slate-500">
+          Mostrando {filtradas.length} de {remisiones.length} remisiones
+        </span>
+      </div>
+
+      {/* Tabla principal */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3 w-10"></th>
+                <th className="px-4 py-3">Folio</th>
+                <th className="px-4 py-3">Fecha</th>
+                <th className="px-4 py-3">Conductor / Placas</th>
+                <th className="px-4 py-3 text-center">Tickets</th>
+                <th className="px-4 py-3 text-right">P. Neto</th>
+                <th className="px-4 py-3 text-right">P. Bruto</th>
+                <th className="px-4 py-3 text-center">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtradas.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                    No se encontraron remisiones.
+                  </td>
+                </tr>
+              ) : (
+                filtradas.map((rem) => {
+                  const abierto = expandidoId === rem.id;
+                  return (
+                    <>
+                      <tr key={rem.id} className="hover:bg-slate-50 transition-colors">
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setExpandidoId(abierto ? null : rem.id)}
+                            className="p-1 text-slate-500 hover:text-slate-900 rounded"
+                            title="Ver tickets"
+                          >
+                            {abierto ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </button>
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold text-brand">{rem.remision_no}</td>
+                        <td className="px-4 py-3 text-slate-600 text-xs">
+                          {new Date(rem.creado_en).toLocaleDateString("es-MX")}{" "}
+                          <span className="text-slate-400">
+                            {new Date(rem.creado_en).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800 text-xs">{rem.conductor || "-"}</div>
+                          <div className="text-[11px] text-slate-500">
+                            Caja: {rem.caja_no || "-"} | Placas: {rem.placas_caja || "-"}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                            <FileText className="w-3 h-3" /> {rem.scrap_tickets?.length || 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-slate-800">
+                          {Number(rem.peso_neto_total || 0).toFixed(2)} Kg
+                        </td>
+                        <td className="px-4 py-3 text-right text-slate-600">
+                          {Number(rem.peso_bruto_total || 0).toFixed(2)} Kg
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleReimprimir(rem)}
+                              disabled={reimprimiendoId === rem.id}
+                              className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors disabled:opacity-50"
+                              title="Reimprimir remisión"
+                            >
+                              {reimprimiendoId === rem.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Printer className="w-4 h-4" />
+                              )}
+                            </button>
+                            {esAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setIdAEliminar(rem.id)}
+                                className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors"
+                                title="Eliminar remisión (Solo Admin)"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+
+                      {/* Detalle expandible de tickets */}
+                      {abierto && (
+                        <tr key={`${rem.id}-detalle`} className="bg-slate-50/80">
+                          <td colSpan={8} className="px-8 py-4">
+                            <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                              <div className="flex justify-between items-center text-xs text-slate-500">
+                                <span>
+                                  <strong>Creado por:</strong> {rem.creado_por || "No registrado"}
+                                </span>
+                                {rem.observaciones && (
+                                  <span>
+                                    <strong>Observaciones:</strong> {rem.observaciones}
+                                  </span>
+                                )}
+                              </div>
+                              <table className="w-full text-xs text-left border-t border-slate-100">
+                                <thead>
+                                  <tr className="text-slate-400 uppercase">
+                                    <th className="py-1.5">Ticket</th>
+                                    <th className="py-1.5">Código</th>
+                                    <th className="py-1.5">Descripción</th>
+                                    <th className="py-1.5 text-right">Cantidad</th>
+                                    <th className="py-1.5 text-right">P. Neto</th>
+                                    <th className="py-1.5 text-right">P. Bruto</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {rem.scrap_tickets?.map((t) => (
+                                    <tr key={t.id}>
+                                      <td className="py-1.5 font-mono font-semibold">{t.ticket_no}</td>
+                                      <td className="py-1.5 font-mono text-brand">{t.codigo}</td>
+                                      <td className="py-1.5">{t.descripcion}</td>
+                                      <td className="py-1.5 text-right">
+                                        {t.cantidad} {t.unidad}
+                                      </td>
+                                      <td className="py-1.5 text-right font-semibold">{Number(t.peso_neto).toFixed(2)} Kg</td>
+                                      <td className="py-1.5 text-right">{Number(t.peso_bruto).toFixed(2)} Kg</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <ModalConfirmar
+        abierto={idAEliminar !== null}
+        titulo="Eliminar Remisión"
+        mensaje="¿Estás seguro de eliminar esta remisión y todos sus tickets asociados? Esta acción no se puede deshacer."
+        onConfirmar={confirmarEliminacion}
+        onCancelar={() => setIdAEliminar(null)}
+      />
+    </div>
+  );
+}

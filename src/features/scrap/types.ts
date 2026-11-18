@@ -1,4 +1,4 @@
-﻿// src/features/scrap/types.ts
+// src/features/scrap/types.ts
 export interface Material {
   id: number;
   codigo: string;
@@ -45,12 +45,37 @@ export interface NuevoMaterialForm {
   precio: string;
 }
 
-// NUEVOS TIPOS
 export interface ScrapCorreo {
   id: number;
   correo: string;
 }
 
-export type VistaScrap = "formulario" | "catalogo" | "reportes" | "configuracion";
+export interface TicketHistorial {
+  id: number;
+  ticket_no: string;
+  codigo: string;
+  descripcion: string;
+  cantidad: number;
+  unidad: string;
+  peso_neto: number;
+  peso_bruto: number;
+  precio_unitario?: number;
+}
+
+export interface RemisionHistorial {
+  id: number;
+  remision_no: string;
+  creado_en: string;
+  caja_no: string;
+  placas_caja: string;
+  conductor: string;
+  observaciones: string;
+  peso_neto_total: number;
+  peso_bruto_total: number;
+  creado_por: string | null;
+  scrap_tickets: TicketHistorial[];
+}
+
+export type VistaScrap = "formulario" | "historial" | "catalogo" | "reportes" | "configuracion";
 
 export type CampoTransporte = "caja_no" | "placas_caja" | "conductor";

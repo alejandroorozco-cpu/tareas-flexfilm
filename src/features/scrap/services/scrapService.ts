@@ -1,6 +1,6 @@
 // src/features/scrap/services/scrapService.ts
 import { supabase } from "@/lib/supabase";
-import type { Material, TicketLinea, ScrapCorreo } from "../types";
+import type { Material, TicketLinea, ScrapCorreo, RemisionHistorial } from "../types";
 
 export async function listarMateriales(): Promise<Material[]> {
   const { data } = await supabase.from("scrap_materiales").select("*").order("nombre_comun");
@@ -78,7 +78,49 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
   return data as RespuestaRemisionRPC;
 }
 
-// --- NUEVAS FUNCIONES PARA CORREOS ---
+// --- HISTORIAL DE REMISIONES (CRUD) ---
+export async function listarRemisionesHistorial(limite = 100): Promise<RemisionHistorial[]> {
+  const { data, error } = await supabase
+    .from("scrap_remisiones")
+    .select(`
+      id,
+      remision_no,
+      creado_en,
+      caja_no,
+      placas_caja,
+      conductor,
+      observaciones,
+      peso_neto_total,
+      peso_bruto_total,
+      creado_por,
+      scrap_tickets (
+        id,
+        ticket_no,
+        codigo,
+        descripcion,
+        cantidad,
+        unidad,
+        peso_neto,
+        peso_bruto,
+        precio_unitario
+      )
+    `)
+    .order("creado_en", { ascending: false })
+    .limit(limite);
+
+  if (error) throw error;
+  return (data as RemisionHistorial[]) || [];
+}
+
+export async function eliminarRemisionPorId(id: number): Promise<void> {
+  const { error: errTickets } = await supabase.from("scrap_tickets").delete().eq("remision_id", id);
+  if (errTickets) throw errTickets;
+
+  const { error: errRem } = await supabase.from("scrap_remisiones").delete().eq("id", id);
+  if (errRem) throw errRem;
+}
+
+// --- CORREOS ---
 export async function listarCorreos(): Promise<ScrapCorreo[]> {
   const { data } = await supabase.from("scrap_correos").select("*").order("correo");
   return (data as ScrapCorreo[]) || [];

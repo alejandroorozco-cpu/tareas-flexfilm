@@ -1,6 +1,6 @@
-﻿// src/features/scrap/PaginaScrap.tsx
+// src/features/scrap/PaginaScrap.tsx
 import { useState, useEffect } from "react";
-import { Trash2, FileText, Settings2, BarChart3, Mail } from "lucide-react";
+import { Trash2, FileText, History, Settings2, BarChart3, Mail } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 
 import { useMateriales } from "./hooks/useMateriales";
@@ -12,6 +12,7 @@ import { crearDatosIniciales, crearLineaVacia } from "./constants";
 import type { DatosRemision, TicketLinea, CampoTransporte, VistaScrap } from "./types";
 
 import { VistaFormulario } from "./components/VistaFormulario";
+import { VistaHistorial } from "./components/VistaHistorial";
 import { VistaCatalogo } from "./components/VistaCatalogo";
 import { VistaReportes } from "./components/VistaReportes";
 import { VistaConfiguracion } from "./components/VistaConfiguracion";
@@ -129,6 +130,9 @@ export function PaginaScrap() {
           <button onClick={() => setVista("formulario")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "formulario" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
             <FileText className="w-4 h-4 inline mr-2"/> Remisión
           </button>
+          <button onClick={() => setVista("historial")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "historial" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
+            <History className="w-4 h-4 inline mr-2"/> Historial
+          </button>
           <button onClick={() => setVista("catalogo")} className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors whitespace-nowrap ${vista === "catalogo" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"}`}>
             <Settings2 className="w-4 h-4 inline mr-2"/> Catálogo
           </button>
@@ -152,6 +156,8 @@ export function PaginaScrap() {
           onAbrirModal={handleAbrirModalOpcion} onGuardarEImprimir={handleGuardarEImprimir}
         />
       )}
+
+      {vista === "historial" && <VistaHistorial />}
 
       {vista === "catalogo" && (
         <VistaCatalogo
