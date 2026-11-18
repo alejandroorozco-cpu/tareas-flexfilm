@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  Printer,
   RefreshCw,
   Trash2,
   UserCheck,
@@ -14,6 +15,7 @@ import {
 import { useAuthStore } from "@/store/authStore";
 import { useUsuarios } from "@/hooks/useUsuarios";
 import { apiGin } from "../utils/ginApi";
+import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
 import {
   cerrarPendienteGinPorPen,
   editarPendienteGinPorPen,
@@ -236,6 +238,28 @@ export function MisPendientesGin() {
     }
   };
 
+  const handleReimprimirEtiqueta = (p: GinPendienteAgrupado) => {
+    try {
+      const fechaEtiqueta = p.fecha_factura || (p.fecha_inicio ? p.fecha_inicio.slice(0, 10) : "");
+      imprimirEtiquetaProvisionalGIN({
+        id: p.pen,
+        po: p.po,
+        proveedor: p.proveedor,
+        factura: p.factura,
+        fecha: fechaEtiqueta,
+        motivo: p.motivo,
+        comprador: p.comprador_nombre,
+        items: p.partidas.map((pt) => ({
+          ITEM_CODE: pt.codigo,
+          DESCRIPTION: pt.descripcion_material,
+          QUANTITY: pt.cantidad,
+        })),
+      });
+    } catch (e) {
+      toast.error("Error generando etiqueta: " + (e as Error).message);
+    }
+  };
+
   const handleEliminar = async (pen: string) => {
     if (!window.confirm(`¿Eliminar definitivamente el registro ${pen} y todas sus partidas?`)) return;
     try {
@@ -350,6 +374,14 @@ export function MisPendientesGin() {
 
                 {/* Botones de acción CRUD */}
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => handleReimprimirEtiqueta(p)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold"
+                    title="Reimprimir etiqueta provisional GIN"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Etiqueta
+                  </button>
+
                   <button
                     onClick={() => {
                       setSeleccionadoReasignar(p);
