@@ -1,15 +1,15 @@
-const GAS_URL = "https://script.google.com/macros/s/AKfycbxmz8gpFIDlcogZpVRhk2LJLfpeJubkIiCjE4mmxse-M8SPfZ-fG2182wCM3hq-WIuxaA/exec";
+import { supabase } from "../../../lib/supabase";
 
 export async function apiGin<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
-  const body = { ...payload, action };
-  const response = await fetch(GAS_URL, {
-    method: "POST",
-    redirect: "follow",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(body),
+  const { data, error } = await supabase.functions.invoke("send-gin-email", {
+    body: { ...payload, action },
   });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const text = await response.text();
-  try { return JSON.parse(text) as T; }
-  catch { throw new Error("Respuesta inválida del servidor"); }
+
+  if (error) {
+    throw new Error(error.message || "Error invocando send-gin-email");
+  }
+  if (data && typeof data === "object" && "success" in data && data.success === false) {
+    throw new Error((data as { message?: string }).message || "Error en servidor GIN");
+  }
+  return data as T;
 }

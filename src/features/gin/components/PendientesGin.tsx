@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
 import { useUsuarios } from "@/hooks/useUsuarios";
-import { subirDocumento } from "@/lib/cloudinaryDoc";
 import { apiGin } from "../utils/ginApi";
 import { buscarGINPOEnCache, preloadPOIndexGin, type GinPOItem } from "../utils/ginCache";
 import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
@@ -24,16 +23,9 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
   const { usuario } = useAuthStore();
   const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
 
-  const compradorPrueba = useMemo(() => ({
-    uid: usuario?.uid || "test-alejandro-orozco",
-    nombre: "Alejandro Orozco (Pruebas)",
-    email: usuario?.email || "alejandro.orozco@flexfilm.com",
-    rol: "comprador" as const,
-  }), [usuario?.uid, usuario?.email]);
-
   const compradoresFirebase = useMemo(() => {
     return Object.values(usuarios)
-      .filter((u) => u.rol === "comprador")
+      .filter((u) => u.rol === "comprador" || u.rol === "admin")
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
   }, [usuarios]);
 
@@ -171,13 +163,31 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
     else setMaterialFiles((prev) => prev.concat(nuevos));
   };
 
-  const subirListaCloudinary = async (lista: ArchivoGin[]) => {
-    const subidos: { name: string; url: string }[] = [];
-    for (const item of lista) {
-      const res = await subirDocumento(item.file, "gin");
-      subidos.push({ name: item.file.name, url: res.url });
+  const fileToBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Error leyendo archivo: " + file.name));
+      reader.readAsDataURL(file);
+    });
+
+  const subirListaDrive = async (tipo: "factura" | "material", lista: ArchivoGin[]) => {
+    if (lista.length === 0) return [];
+    const filesPayload = await Promise.all(
+      lista.map(async (item) => ({
+        name: item.file.name,
+        mimeType: item.file.type || "application/octet-stream",
+        data: await fileToBase64(item.file),
+      }))
+    );
+    const res = await apiGin<{ success: boolean; files?: { name: string; url: string }[]; message?: string }>(
+      "uploadGINFiles",
+      { tipo, files: filesPayload }
+    );
+    if (!res.success) {
+      throw new Error(res.message || `Error subiendo ${tipo} a Google Drive`);
     }
-    return subidos;
+    return res.files || [];
   };
 
   const submitGIN = async () => {
@@ -189,9 +199,9 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
     const itemsSel = getSelectedItems();
     setEnviando(true);
     try {
-      // 1. Subir evidencias a Cloudinary
-      const facturaUrls = await subirListaCloudinary(facturaFiles);
-      const materialUrls = await subirListaCloudinary(materialFiles);
+      // 1. Subir evidencias a Google Drive (carpetas originales FACTURA y MATERIAL)
+      const facturaUrls = await subirListaDrive("factura", facturaFiles);
+      const materialUrls = await subirListaDrive("material", materialFiles);
 
       // 2. Guardar en Supabase con consecutivo PEN-XXXX
       const penGenerado = await crearPendienteGinSupabase({
@@ -379,7 +389,7 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
               <select value={buyerUid} onChange={(e) => setBuyerUid(e.target.value)} disabled={cargandoUsuarios} className={INP + " bg-white disabled:bg-slate-100"}>
                 <option value="">{cargandoUsuarios ? "Cargando compradores…" : "Seleccione…"}</option>
                 {compradoresFirebase.map((c) => (
-                  <option key={c.uid} value={c.uid}>{c.nombre}</option>
+                  <option key={c.uid} value={c.uid}>{c.nombre} {c.email ? `(${c.email})` : "⚠️ SIN CORREO"}</option>
                 ))}
               </select></div>
             <div><label className={LBL}>Elaborado por *</label>

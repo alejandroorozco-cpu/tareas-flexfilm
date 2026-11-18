@@ -65,7 +65,7 @@ export function MisPendientesGin() {
   const listaCompradores = useMemo(
     () =>
       Object.values(usuarios)
-        .filter((u) => u.rol === "comprador")
+        .filter((u) => u.rol === "comprador" || u.rol === "admin")
         .sort((a, b) => a.nombre.localeCompare(b.nombre)),
     [usuarios]
   );
