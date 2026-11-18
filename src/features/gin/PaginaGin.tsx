@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/authStore";
 import { PendientesGin } from "./components/PendientesGin";
 import { MisPendientesGin } from "./components/MisPendientesGin";
+import { DashboardGin } from "./components/DashboardGin";
 
 export function PaginaGin() {
   const { usuario } = useAuthStore();
   const esComprador = usuario?.rol === "comprador";
-  const [tab, setTab] = useState<"bandeja" | "nuevo">(esComprador ? "bandeja" : "nuevo");
+  const [tab, setTab] = useState<"bandeja" | "nuevo" | "dashboard">(esComprador ? "bandeja" : "nuevo");
 
   useEffect(() => {
     if (usuario?.rol === "comprador") {
@@ -33,6 +34,17 @@ export function PaginaGin() {
               {esComprador ? "Mis Pendientes" : "Bandeja de Pendientes"}
             </button>
             <button
+              onClick={() => setTab("dashboard")}
+              className={
+                "px-3.5 py-1.5 rounded-md transition " +
+                (tab === "dashboard"
+                  ? "bg-white text-violet-700 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900")
+              }
+            >
+              📊 Dashboard
+            </button>
+            <button
               onClick={() => setTab("nuevo")}
               className={
                 "px-3.5 py-1.5 rounded-md transition " +
@@ -49,6 +61,8 @@ export function PaginaGin() {
 
       {tab === "bandeja" ? (
         <MisPendientesGin />
+      ) : tab === "dashboard" ? (
+        <DashboardGin />
       ) : (
         <PendientesGin onRegistrado={() => setTab("bandeja")} />
       )}
