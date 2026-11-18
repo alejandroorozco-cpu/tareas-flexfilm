@@ -14,6 +14,7 @@ import { ReporteDiario } from "./ReporteDiario";
 import { PanelHistorial } from "./PanelHistorial";
 import { EscanerInteligente } from "./EscanerInteligente";
 import { Cuarentena } from "./Cuarentena";
+import { ModalDetalleCodigo } from "./ModalDetalleCodigo";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
@@ -48,6 +49,7 @@ export function ControlStock() {
   const photosInputRef = useRef<HTMLInputElement>(null);
 
   const [changesOpen, setChangesOpen] = useState(false);
+  const [detalleCodigo, setDetalleCodigo] = useState<string | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const { usuario } = useAuthStore();
@@ -863,7 +865,7 @@ export function ControlStock() {
                             <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">{item.locator}</span>
                           </td>
                           <td className="p-2 text-slate-500 text-[10px]">{item.orgCode}</td>
-                          <td className="p-2 font-bold text-blue-600">{item.code}</td>
+                          <td className="p-2 font-bold text-blue-600"><button type="button" onClick={() => setDetalleCodigo(item.code)} title="Ver ubicaciones, responsables e historial" className="hover:underline hover:text-blue-800 cursor-pointer text-left">{item.code}</button></td>
                           <td className="p-2 text-[11px]">{item.descripcion}</td>
                           <td className="p-2">{item.cantidadERP}</td>
                           <td className="p-2">
@@ -1240,6 +1242,8 @@ export function ControlStock() {
       )}
 
       <PanelHistorial abierto={historialOpen} onCerrar={() => setHistorialOpen(false)} />
+
+      <ModalDetalleCodigo code={detalleCodigo} onClose={() => setDetalleCodigo(null)} />
 
       {loading && (
         <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center">

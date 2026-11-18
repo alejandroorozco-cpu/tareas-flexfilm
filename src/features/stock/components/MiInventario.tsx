@@ -6,6 +6,7 @@ import { api } from "../utils/apiClient";
 import { stockSupabaseService } from "../utils/stockSupabaseService";
 import { compressImageFile } from "../utils/fotoStock";
 import { EscanerInteligente } from "./EscanerInteligente";
+import { ModalDetalleCodigo } from "./ModalDetalleCodigo";
 
 interface Props {
   usuarioId: string;
@@ -27,6 +28,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
   const [editing, setEditing] = useState<Record<number, any>>({});
   const [pendingUpdates, setPendingUpdates] = useState<Record<number, any>>({});
   const [changesOpen, setChangesOpen] = useState(false);
+  const [detalleCodigo, setDetalleCodigo] = useState<string | null>(null);
 
   // Paginación
   const [pagina, setPagina] = useState(0);
@@ -703,7 +705,7 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
                   <tr key={t.id} className="border-b border-slate-100 hover:bg-blue-50 transition-colors">
                     <td className="p-2 font-bold text-slate-700">{t.locator_sugerido}</td>
                     <td className="p-2 text-slate-500">{t.organization_code}</td>
-                    <td className="p-2 font-mono text-blue-600">{t.item_code}</td>
+                    <td className="p-2 font-mono text-blue-600 font-bold"><button type="button" onClick={() => setDetalleCodigo(t.item_code)} title="Ver ubicaciones, responsables e historial" className="hover:underline hover:text-blue-800 cursor-pointer text-left">{t.item_code}</button></td>
                     <td className="p-2 text-slate-600 max-w-[200px] truncate" title={desc}>
                       {desc}
                     </td>
@@ -1106,6 +1108,8 @@ export function MiInventario({ usuarioId, usuarioEmail, refreshTrigger = 0, onDa
           </div>
         </div>
       )}
+
+      <ModalDetalleCodigo code={detalleCodigo} onClose={() => setDetalleCodigo(null)} />
 
       {scannerOpen && (
         <EscanerInteligente
