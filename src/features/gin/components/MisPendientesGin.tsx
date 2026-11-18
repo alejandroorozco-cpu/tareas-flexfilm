@@ -278,11 +278,11 @@ export function MisPendientesGin() {
           <h2 className="text-lg font-bold text-slate-800">
             {esComprador ? "Mis Pendientes GIN" : "Bandeja General de Pendientes GIN"}
           </h2>
-          <p className="text-xs text-slate-500">
-            {esComprador
-              ? `Pendientes asignados a ${usuario?.nombre}`
-              : "Gestión CRUD completa y atómica en Supabase"}
-          </p>
+          {esComprador && (
+            <p className="text-xs text-slate-500">
+              Pendientes asignados a {usuario?.nombre}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
