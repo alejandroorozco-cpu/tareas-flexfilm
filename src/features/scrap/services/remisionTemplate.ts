@@ -9,33 +9,79 @@ export interface ImprimirRemisionParams {
   pesoBrutoTotal: number;
 }
 
+function escapeHtml(str: string | number | undefined | null): string {
+  if (str === undefined || str === null) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
 export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): string {
   const { datos, lineas, pesoNetoTotal, pesoBrutoTotal } = params;
   let html = htmlBase;
 
-  html = html.replace(/05\/11\/2026/g, datos.fecha);
-  html = html.replace(/03051126/g, datos.remision_no);
-  html = html.replace(/2WP009A/gi, datos.placas_caja);
-  html = html.replace(/GABRIEL ENRIQUEZ/gi, datos.conductor);
+  html = html.replace(/05\/11\/2026/g, escapeHtml(datos.fecha));
+  html = html.replace(/03051126/g, escapeHtml(datos.remision_no));
+  html = html.replace(/2WP009A/gi, escapeHtml(datos.placas_caja));
+  html = html.replace(/GABRIEL ENRIQUEZ/gi, escapeHtml(datos.conductor));
   html = html.replace(/1,680\.00/g, pesoNetoTotal.toFixed(2));
   html = html.replace(/8,040\.00/g, pesoBrutoTotal.toFixed(2));
 
+  const filasHtml = lineas
+    .map(
+      (t) => `
+      <tr>
+        <td>${escapeHtml(t.ticket_no || "-")}</td>
+        <td>${escapeHtml(t.codigo || "-")}</td>
+        <td>${escapeHtml(t.descripcion || "-")}</td>
+        <td style="text-align:right;">${escapeHtml(t.cantidad || 0)} ${escapeHtml(t.unidad || "")}</td>
+        <td style="text-align:right;">${Number(t.peso_neto || 0).toFixed(2)}</td>
+        <td style="text-align:right;">${Number(t.peso_bruto || 0).toFixed(2)}</td>
+      </tr>`
+    )
+    .join("");
+
+  const obsHtml = datos.observaciones?.trim()
+    ? `<div style="margin-top:8px; font-size:11px;"><strong>Observaciones:</strong> ${escapeHtml(datos.observaciones)}</div>`
+    : "";
+
+  const tablaSanitizada = `
+    <table class="scrap-table">
+      <thead>
+        <tr>
+          <th>Ticket</th>
+          <th>Código</th>
+          <th>Descripción</th>
+          <th>Cantidad</th>
+          <th>P. Neto (Kg)</th>
+          <th>P. Bruto (Kg)</th>
+        </tr>
+      </thead>
+      <tbody>${filasHtml}</tbody>
+    </table>
+    <div style="margin-top:6px; font-size:11px;">
+      <strong>Caja No.:</strong> ${escapeHtml(datos.caja_no || "-")}
+      ${datos.sello_no ? ` | <strong>Sello:</strong> ${escapeHtml(datos.sello_no)}` : ""}
+    </div>
+    ${obsHtml}
+  `;
+
   const scriptInyeccion = `
     <style>
-      /* 1. Ocultar barra de herramientas */
       .no-print, div:has(> button) { display: none !important; }
       body > div:first-child { display: none !important; }
 
-      /* 2. Forzar a la caja a no tener altura fija ni fondo gris */
       .box-body { 
         background-color: #ffffff !important;
         height: auto !important; 
         min-height: 100px !important;
         display: block !important;
-        padding: 0 !important;
+        padding: 4px !important;
       }
 
-      /* 3. Tabla limpia para los tickets */
       .scrap-table {
         width: 100%;
         border-collapse: collapse;
@@ -55,34 +101,16 @@ export function generarHTML(params: ImprimirRemisionParams, htmlBase: string): s
     </style>
     <script>
       function inyectarTickets() {
-        var tickets = ${JSON.stringify(lineas)};
-        var html = '<table class="scrap-table">';
-        html += '<thead><tr><th>Ticket</th><th>Código</th><th>Descripción</th><th>Cantidad</th><th>P. Neto</th><th>P. Bruto</th></tr></thead>';
-        html += '<tbody>';
-        
-        tickets.forEach(function(t) {
-          html += '<tr>';
-          html += '<td>' + (t.ticket_no || '-') + '</td>';
-          html += '<td>' + (t.codigo || '-') + '</td>';
-          html += '<td>' + (t.descripcion || '-') + '</td>';
-          html += '<td>' + (t.cantidad || 0) + ' ' + (t.unidad || '') + '</td>';
-          html += '<td>' + (t.peso_neto || 0) + '</td>';
-          html += '<td>' + (t.peso_bruto || 0) + '</td>';
-          html += '</tr>';
-        });
-        
-        html += '</tbody></table>';
-
         var el = document.querySelector('.box-body');
-        if(el) {
-          el.innerHTML = html;
+        if (el) {
+          el.innerHTML = ${JSON.stringify(tablaSanitizada)};
         }
       }
-      
       inyectarTickets();
       document.addEventListener('DOMContentLoaded', inyectarTickets);
     <\/script>
   `;
+
   return html.replace("</body>", scriptInyeccion + "</body>");
 }
 
@@ -92,16 +120,30 @@ export async function imprimirRemision(params: ImprimirRemisionParams): Promise<
   const html = generarHTML(params, await response.text());
 
   const iframe = document.createElement("iframe");
-  iframe.style.position = "fixed"; iframe.style.width = "0"; iframe.style.height = "0"; iframe.style.border = "none";
+  iframe.style.position = "fixed";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "none";
   document.body.appendChild(iframe);
+
   const doc = iframe.contentWindow?.document;
-  if (!doc) { document.body.removeChild(iframe); throw new Error("No se pudo crear el iframe"); }
-  doc.open(); doc.write(html); doc.close();
+  if (!doc) {
+    document.body.removeChild(iframe);
+    throw new Error("No se pudo crear el iframe");
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
 
   await new Promise<void>((resolve) => {
     setTimeout(() => {
-      iframe.contentWindow?.focus(); iframe.contentWindow?.print();
-      setTimeout(() => { if (document.body.contains(iframe)) document.body.removeChild(iframe); resolve(); }, 3000);
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      setTimeout(() => {
+        if (document.body.contains(iframe)) document.body.removeChild(iframe);
+        resolve();
+      }, 3000);
     }, 800);
   });
 }

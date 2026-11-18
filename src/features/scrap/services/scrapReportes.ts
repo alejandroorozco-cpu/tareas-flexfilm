@@ -1,4 +1,4 @@
-﻿// src/features/scrap/services/scrapReportes.ts
+// src/features/scrap/services/scrapReportes.ts
 import { supabase } from "@/lib/supabase";
 
 export interface ReporteSemana {
@@ -36,14 +36,14 @@ export async function obtenerDatosReporte() {
   const fechaLimite = new Date();
   fechaLimite.setDate(fechaLimite.getDate() - 30);
 
-  // 1. Traer Materiales para tener los precios
+  // 1. Traer Materiales como respaldo solo para registros históricos anteriores a precio_unitario
   const { data: materiales } = await supabase.from("scrap_materiales").select("codigo, precio");
   const preciosMap: Record<string, number> = {};
   materiales?.forEach((m) => {
     preciosMap[m.codigo] = Number(m.precio) || 0;
   });
 
-  // 2. Traer Tickets con Remisiones
+  // 2. Traer Tickets con Remisiones y su precio_unitario congelado
   const { data, error } = await supabase
     .from("scrap_tickets")
     .select(`
@@ -53,6 +53,7 @@ export async function obtenerDatosReporte() {
       cantidad,
       peso_neto,
       peso_bruto,
+      precio_unitario,
       scrap_remisiones!inner ( 
         remision_no,
         creado_en,
@@ -76,13 +77,15 @@ export async function obtenerDatosReporte() {
   data.forEach((row: any) => {
     const remision = row.scrap_remisiones;
     const fecha = new Date(remision.creado_en);
-    
-    // Calculo de dinero
-    const precio = preciosMap[row.codigo] || 0;
-    const pesoNeto = Number(row.peso_neto) || 0;
-    const totalIngreso = pesoNeto * precio;
 
-    // -- Llenar Remisiones --
+    // Priorizar el precio congelado al momento de generar el ticket
+    const precioCongelado = row.precio_unitario !== null && row.precio_unitario !== undefined
+      ? Number(row.precio_unitario)
+      : (preciosMap[row.codigo] || 0);
+
+    const pesoNeto = Number(row.peso_neto) || 0;
+    const totalIngreso = pesoNeto * precioCongelado;
+
     if (!remisionesMap[remision.remision_no]) {
       remisionesMap[remision.remision_no] = {
         remision_no: remision.remision_no,
@@ -94,7 +97,6 @@ export async function obtenerDatosReporte() {
       };
     }
 
-    // -- Llenar Tickets Excel --
     ticketsExcel.push({
       remision_no: remision.remision_no,
       ticket_no: row.ticket_no,
@@ -102,11 +104,10 @@ export async function obtenerDatosReporte() {
       descripcion: row.descripcion,
       cantidad: Number(row.cantidad) || 0,
       peso_neto: pesoNeto,
-      precio_unitario: precio,
+      precio_unitario: precioCongelado,
       total_ingreso: totalIngreso,
     });
 
-    // -- Agrupar Semanas --
     const dia = String(fecha.getDate()).padStart(2, "0");
     const mes = fecha.toLocaleString("es-MX", { month: "short" });
     const keySemana = `${dia} ${mes}`;
@@ -117,7 +118,6 @@ export async function obtenerDatosReporte() {
     semanasMap[keySemana].peso_neto += pesoNeto;
     semanasMap[keySemana].ingresos += totalIngreso;
 
-    // -- Agrupar Codigos (ahora por Ingreso) --
     const cod = row.codigo || "SIN CÓDIGO";
     if (!codigosMap[cod]) {
       codigosMap[cod] = { codigo: cod, ingresos: 0 };
