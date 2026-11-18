@@ -1,5 +1,5 @@
 // src/features/scrap/components/VistaHistorial.tsx
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Fragment } from "react";
 import { Search, Printer, Trash2, ChevronDown, ChevronUp, Loader2, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
@@ -40,7 +40,9 @@ export function VistaHistorial() {
     setReimprimiendoId(rem.id);
     try {
       const base = crearDatosIniciales();
-      const fechaFormateada = new Date(rem.creado_en).toLocaleDateString("es-MX");
+      const fechaFormateada = new Date(rem.creado_en).toLocaleDateString("es-MX", {
+        timeZone: "America/Mexico_City",
+      });
 
       const datos = {
         ...base,
@@ -50,6 +52,10 @@ export function VistaHistorial() {
         placas_caja: rem.placas_caja || "",
         conductor: rem.conductor || "",
         observaciones: rem.observaciones || "",
+        embarcador_nombre: rem.embarcador_nombre || base.embarcador_nombre,
+        consignatario_nombre: rem.consignatario_nombre || base.consignatario_nombre,
+        visto_bueno_seguridad: rem.visto_bueno_seguridad || base.visto_bueno_seguridad,
+        visto_bueno_carga: rem.visto_bueno_carga || base.visto_bueno_carga,
       };
 
       const lineas: TicketLinea[] = (rem.scrap_tickets || []).map((t) => ({
@@ -112,7 +118,6 @@ export function VistaHistorial() {
 
   return (
     <div className="space-y-4">
-      {/* Barra de búsqueda */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 justify-between items-center">
         <div className="relative w-full sm:w-96">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -129,7 +134,6 @@ export function VistaHistorial() {
         </span>
       </div>
 
-      {/* Tabla principal */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
@@ -156,8 +160,8 @@ export function VistaHistorial() {
                 filtradas.map((rem) => {
                   const abierto = expandidoId === rem.id;
                   return (
-                    <>
-                      <tr key={rem.id} className="hover:bg-slate-50 transition-colors">
+                    <Fragment key={rem.id}>
+                      <tr className="hover:bg-slate-50 transition-colors">
                         <td className="px-4 py-3 text-center">
                           <button
                             type="button"
@@ -170,9 +174,13 @@ export function VistaHistorial() {
                         </td>
                         <td className="px-4 py-3 font-mono font-bold text-brand">{rem.remision_no}</td>
                         <td className="px-4 py-3 text-slate-600 text-xs">
-                          {new Date(rem.creado_en).toLocaleDateString("es-MX")}{" "}
+                          {new Date(rem.creado_en).toLocaleDateString("es-MX", { timeZone: "America/Mexico_City" })}{" "}
                           <span className="text-slate-400">
-                            {new Date(rem.creado_en).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}
+                            {new Date(rem.creado_en).toLocaleTimeString("es-MX", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              timeZone: "America/Mexico_City",
+                            })}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -221,9 +229,8 @@ export function VistaHistorial() {
                         </td>
                       </tr>
 
-                      {/* Detalle expandible de tickets */}
                       {abierto && (
-                        <tr key={`${rem.id}-detalle`} className="bg-slate-50/80">
+                        <tr className="bg-slate-50/80">
                           <td colSpan={8} className="px-8 py-4">
                             <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
                               <div className="flex justify-between items-center text-xs text-slate-500">
@@ -266,7 +273,7 @@ export function VistaHistorial() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   );
                 })
               )}

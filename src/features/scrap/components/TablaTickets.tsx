@@ -1,4 +1,4 @@
-﻿// src/features/scrap/components/TablaTickets.tsx
+// src/features/scrap/components/TablaTickets.tsx
 import { Plus, Trash2 } from "lucide-react";
 import type { Material, TicketLinea } from "../types";
 
@@ -10,6 +10,12 @@ interface Props {
   onAgregarLinea: () => void;
   onEliminarLinea: (index: number) => void;
   onLineaChange: (index: number, field: keyof TicketLinea, value: string) => void;
+}
+
+function bloquearTeclasInvalidas(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (["-", "+", "e", "E"].includes(e.key)) {
+    e.preventDefault();
+  }
 }
 
 export function TablaTickets({
@@ -69,6 +75,9 @@ export function TablaTickets({
               <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Cantidad</label>
               <input
                 type="number"
+                min="0"
+                step="any"
+                onKeyDown={bloquearTeclasInvalidas}
                 value={linea.cantidad}
                 onChange={(e) => onLineaChange(index, "cantidad", e.target.value)}
                 placeholder="0"
@@ -77,9 +86,12 @@ export function TablaTickets({
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Peso Neto (Kg)</label>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Peso Neto (Kg) *</label>
               <input
                 type="number"
+                min="0"
+                step="any"
+                onKeyDown={bloquearTeclasInvalidas}
                 value={linea.peso_neto}
                 onChange={(e) => onLineaChange(index, "peso_neto", e.target.value)}
                 placeholder="0"
@@ -88,9 +100,12 @@ export function TablaTickets({
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Peso Bruto (Kg)</label>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Peso Bruto (Kg) *</label>
               <input
                 type="number"
+                min="0"
+                step="any"
+                onKeyDown={bloquearTeclasInvalidas}
                 value={linea.peso_bruto}
                 onChange={(e) => onLineaChange(index, "peso_bruto", e.target.value)}
                 placeholder="0"
@@ -113,7 +128,6 @@ export function TablaTickets({
         ))}
       </div>
 
-      {/* Totales */}
       <div className="flex justify-end gap-6 mt-4 pr-2">
         <div className="text-right">
           <p className="text-xs text-slate-500 font-semibold">Peso Neto Total</p>

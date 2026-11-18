@@ -23,19 +23,34 @@ export function useImpresionRemision() {
       return;
     }
 
+    const ticketsVistos = new Set<string>();
+
     for (const l of lineas) {
-      if (!l.codigo.trim() || !l.ticket_no.trim()) {
+      const ticketLimpio = l.ticket_no.trim().toUpperCase();
+      if (!l.codigo.trim() || !ticketLimpio) {
         toast.error("Todos los tickets deben tener Código y No. de Ticket");
         return;
       }
-      const pNeto = Number(l.peso_neto) || 0;
-      const pBruto = Number(l.peso_bruto) || 0;
-      if (pNeto <= 0) {
-        toast.error(`El peso neto del ticket ${l.ticket_no} debe ser mayor a 0`);
+      if (ticketsVistos.has(ticketLimpio)) {
+        toast.error(`El ticket ${ticketLimpio} está duplicado en esta remisión`);
         return;
       }
-      if (pBruto < pNeto) {
-        toast.error(`El peso bruto no puede ser menor al peso neto en el ticket ${l.ticket_no}`);
+      ticketsVistos.add(ticketLimpio);
+
+      const pNeto = Number(l.peso_neto);
+      const pBruto = Number(l.peso_bruto);
+      const cant = Number(l.cantidad || 0);
+
+      if (Number.isNaN(cant) || cant < 0) {
+        toast.error(`La cantidad del ticket ${ticketLimpio} no puede ser negativa`);
+        return;
+      }
+      if (Number.isNaN(pNeto) || pNeto <= 0) {
+        toast.error(`El peso neto del ticket ${ticketLimpio} debe ser mayor a 0`);
+        return;
+      }
+      if (Number.isNaN(pBruto) || pBruto < pNeto) {
+        toast.error(`El peso bruto no puede ser menor al peso neto en el ticket ${ticketLimpio}`);
         return;
       }
     }
@@ -53,6 +68,10 @@ export function useImpresionRemision() {
         conductor: datos.conductor,
         observaciones: datos.observaciones,
         creadoPor,
+        embarcadorNombre: datos.embarcador_nombre,
+        consignatarioNombre: datos.consignatario_nombre,
+        vistoBuenoSeguridad: datos.visto_bueno_seguridad,
+        vistoBuenoCarga: datos.visto_bueno_carga,
       });
 
       datosOficiales = {

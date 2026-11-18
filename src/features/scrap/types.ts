@@ -50,6 +50,12 @@ export interface ScrapCorreo {
   correo: string;
 }
 
+export interface ScrapCatalogoItem {
+  id: number;
+  tipo: CampoTransporte;
+  valor: string;
+}
+
 export interface TicketHistorial {
   id: number;
   ticket_no: string;
@@ -73,6 +79,10 @@ export interface RemisionHistorial {
   peso_neto_total: number;
   peso_bruto_total: number;
   creado_por: string | null;
+  embarcador_nombre?: string | null;
+  consignatario_nombre?: string | null;
+  visto_bueno_seguridad?: string | null;
+  visto_bueno_carga?: string | null;
   scrap_tickets: TicketHistorial[];
 }
 

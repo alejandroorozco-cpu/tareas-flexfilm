@@ -1,4 +1,4 @@
-﻿// src/features/scrap/components/VistaReportes.tsx
+// src/features/scrap/components/VistaReportes.tsx
 import { useState, useEffect } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
 import ReactECharts from "echarts-for-react";
 import { 
   obtenerDatosReporte, 
-  type ReporteSemana, 
+  type ReporteDiario, 
   type ReporteCodigo,
   type RemisionExcel,
   type TicketExcel
@@ -14,7 +14,7 @@ import {
 
 export function VistaReportes() {
   const [cargando, setCargando] = useState(true);
-  const [datosSemanas, setDatosSemanas] = useState<ReporteSemana[]>([]);
+  const [datosDiarios, setDatosDiarios] = useState<ReporteDiario[]>([]);
   const [datosCodigos, setDatosCodigos] = useState<ReporteCodigo[]>([]);
   const [remisiones, setRemisiones] = useState<RemisionExcel[]>([]);
   const [tickets, setTickets] = useState<TicketExcel[]>([]);
@@ -23,12 +23,12 @@ export function VistaReportes() {
     async function cargar() {
       try {
         const data = await obtenerDatosReporte();
-        setDatosSemanas(data.semanas);
+        setDatosDiarios(data.diario);
         setDatosCodigos(data.codigos);
         setRemisiones(data.excelData.remisiones);
         setTickets(data.excelData.tickets);
-      } catch {
-        toast.error("Error al cargar datos del reporte");
+      } catch (e: any) {
+        toast.error("Error al cargar datos del reporte: " + (e.message || ""));
       } finally {
         setCargando(false);
       }
@@ -44,13 +44,13 @@ export function VistaReportes() {
 
     const wsRemisiones = XLSX.utils.json_to_sheet(remisiones);
     const wsTickets = XLSX.utils.json_to_sheet(tickets);
-    const wsSemanas = XLSX.utils.json_to_sheet(datosSemanas);
+    const wsDiario = XLSX.utils.json_to_sheet(datosDiarios);
     const wsCodigos = XLSX.utils.json_to_sheet(datosCodigos);
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, wsRemisiones, "Remisiones");
     XLSX.utils.book_append_sheet(wb, wsTickets, "Tickets Detalle");
-    XLSX.utils.book_append_sheet(wb, wsSemanas, "Resumen Semanas");
+    XLSX.utils.book_append_sheet(wb, wsDiario, "Resumen Diario");
     XLSX.utils.book_append_sheet(wb, wsCodigos, "Top Materiales");
 
     XLSX.writeFile(wb, `Reporte_Scrap_Completo_${new Date().toISOString().split("T")[0]}.xlsx`);
@@ -65,7 +65,6 @@ export function VistaReportes() {
     );
   }
 
-  // Grafico de Barras (Dinero por Semana)
   const optionBar = {
     tooltip: { 
       trigger: "axis",
@@ -74,7 +73,7 @@ export function VistaReportes() {
     grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
     xAxis: {
       type: "category",
-      data: datosSemanas.map((d) => d.semana),
+      data: datosDiarios.map((d) => d.dia),
       axisLine: { lineStyle: { color: "#cbd5e1" } },
       axisLabel: { color: "#64748b" },
     },
@@ -87,13 +86,12 @@ export function VistaReportes() {
       {
         name: "Ingreso Estimado",
         type: "bar",
-        data: datosSemanas.map((d) => d.ingresos),
-        itemStyle: { color: "#16a34a", borderRadius: [4, 4, 0, 0] }, // Verde dinero
+        data: datosDiarios.map((d) => d.ingresos),
+        itemStyle: { color: "#16a34a", borderRadius: [4, 4, 0, 0] },
       },
     ],
   };
 
-  // Grafico de Dona (Ingresos por Material)
   const optionPie = {
     tooltip: { 
       trigger: "item", 
@@ -124,7 +122,7 @@ export function VistaReportes() {
       <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Resumen Financiero (Últimos 30 días)</h2>
-          <p className="text-sm text-slate-500">Ingresos calculados en base al catálogo de precios</p>
+          <p className="text-sm text-slate-500">Ingresos calculados con precio histórico congelado por ticket</p>
         </div>
         <button
           onClick={exportarExcel}
@@ -135,19 +133,15 @@ export function VistaReportes() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Grafico de Barras */}
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Ingresos por Día / Semana</h3>
+          <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Ingresos por Día</h3>
           <ReactECharts option={optionBar} style={{ height: "300px", width: "100%" }} />
         </div>
 
-        {/* Grafico de Dona */}
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Top 5 Materiales por Ganancia</h3>
           <ReactECharts option={optionPie} style={{ height: "300px", width: "100%" }} />
         </div>
-        
       </div>
     </div>
   );

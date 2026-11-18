@@ -1,4 +1,4 @@
-﻿// src/features/scrap/hooks/useMateriales.ts
+// src/features/scrap/hooks/useMateriales.ts
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import type { Material, NuevoMaterialForm } from "../types";
@@ -13,7 +13,6 @@ export function useMateriales() {
   const [materiales, setMateriales] = useState<Material[]>([]);
   const [cargandoMateriales, setCargandoMateriales] = useState(true);
 
-  // Estados del formulario de catálogo
   const [nuevoMaterial, setNuevoMaterial] = useState<NuevoMaterialForm>({
     codigo: "",
     nombre_comun: "",
@@ -28,8 +27,8 @@ export function useMateriales() {
     try {
       const data = await listarMateriales();
       setMateriales(data);
-    } catch {
-      toast.error("Error al cargar materiales");
+    } catch (e: any) {
+      toast.error("Error al cargar materiales: " + (e.message || ""));
     } finally {
       setCargandoMateriales(false);
     }
@@ -40,16 +39,22 @@ export function useMateriales() {
   }, [cargarMateriales]);
 
   async function agregarMaterial() {
-    if (!nuevoMaterial.codigo || !nuevoMaterial.nombre_comun) {
+    if (!nuevoMaterial.codigo.trim() || !nuevoMaterial.nombre_comun.trim()) {
       toast.error("Código y Nombre son obligatorios");
       return;
     }
+    const precioNum = Number(nuevoMaterial.precio);
+    if (Number.isNaN(precioNum) || precioNum < 0) {
+      toast.error("El precio debe ser un número válido mayor o igual a 0");
+      return;
+    }
+
     try {
       const { error } = await crearMaterial({
         codigo: nuevoMaterial.codigo.toUpperCase().trim(),
         nombre_comun: nuevoMaterial.nombre_comun.trim(),
         unidad: nuevoMaterial.unidad,
-        precio: Number(nuevoMaterial.precio) || 0,
+        precio: precioNum,
       });
       if (error) throw error;
       toast.success("Material agregado");
@@ -62,13 +67,23 @@ export function useMateriales() {
 
   async function guardarEdicion() {
     if (!editForm) return;
+    if (!editForm.codigo.trim() || !editForm.nombre_comun.trim()) {
+      toast.error("Código y Nombre son obligatorios");
+      return;
+    }
+    const precioNum = Number(editForm.precio);
+    if (Number.isNaN(precioNum) || precioNum < 0) {
+      toast.error("El precio debe ser un número válido mayor o igual a 0");
+      return;
+    }
+
     try {
       const { error } = await actualizarMaterial({
         id: editForm.id,
         codigo: editForm.codigo.toUpperCase().trim(),
         nombre_comun: editForm.nombre_comun.trim(),
         unidad: editForm.unidad,
-        precio: Number(editForm.precio) || 0,
+        precio: precioNum,
       });
       if (error) throw error;
       toast.success("Actualizado");

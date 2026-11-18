@@ -1,8 +1,8 @@
 // src/features/scrap/services/scrapReportes.ts
 import { supabase } from "@/lib/supabase";
 
-export interface ReporteSemana {
-  semana: string;
+export interface ReporteDiario {
+  dia: string;
   peso_neto: number;
   ingresos: number;
 }
@@ -33,17 +33,34 @@ export interface TicketExcel {
 }
 
 export async function obtenerDatosReporte() {
+  // 1. Obtener agregados calculados directamente en PostgreSQL (sin límite de 1,000 filas)
+  const { data: agregados, error: rpcError } = await supabase.rpc("obtener_agregados_reporte_scrap", {
+    p_dias: 30,
+  });
+
+  if (rpcError) throw rpcError;
+
+  const diario: ReporteDiario[] = (agregados?.diario || []).map((d: any) => ({
+    dia: d.dia,
+    peso_neto: Number(d.peso_neto) || 0,
+    ingresos: Number(d.ingresos) || 0,
+  }));
+
+  const codigos: ReporteCodigo[] = (agregados?.codigos || []).map((c: any) => ({
+    codigo: c.codigo,
+    ingresos: Number(c.ingresos) || 0,
+  }));
+
+  // 2. Obtener detalle paginado hasta 5,000 registros para exportación Excel
   const fechaLimite = new Date();
   fechaLimite.setDate(fechaLimite.getDate() - 30);
 
-  // 1. Traer Materiales como respaldo solo para registros históricos anteriores a precio_unitario
   const { data: materiales } = await supabase.from("scrap_materiales").select("codigo, precio");
   const preciosMap: Record<string, number> = {};
   materiales?.forEach((m) => {
     preciosMap[m.codigo] = Number(m.precio) || 0;
   });
 
-  // 2. Traer Tickets con Remisiones y su precio_unitario congelado
   const { data, error } = await supabase
     .from("scrap_tickets")
     .select(`
@@ -52,7 +69,6 @@ export async function obtenerDatosReporte() {
       descripcion,
       cantidad,
       peso_neto,
-      peso_bruto,
       precio_unitario,
       scrap_remisiones!inner ( 
         remision_no,
@@ -64,24 +80,22 @@ export async function obtenerDatosReporte() {
       )
     `)
     .gte("scrap_remisiones.creado_en", fechaLimite.toISOString())
-    .order("creado_en", { referencedTable: "scrap_remisiones", ascending: false });
+    .order("creado_en", { referencedTable: "scrap_remisiones", ascending: false })
+    .range(0, 4999);
 
   if (error) throw error;
 
   const remisionesMap: Record<string, RemisionExcel> = {};
   const ticketsExcel: TicketExcel[] = [];
 
-  const semanasMap: Record<string, ReporteSemana> = {};
-  const codigosMap: Record<string, ReporteCodigo> = {};
-
   data.forEach((row: any) => {
     const remision = row.scrap_remisiones;
     const fecha = new Date(remision.creado_en);
 
-    // Priorizar el precio congelado al momento de generar el ticket
-    const precioCongelado = row.precio_unitario !== null && row.precio_unitario !== undefined
-      ? Number(row.precio_unitario)
-      : (preciosMap[row.codigo] || 0);
+    const precioCongelado =
+      row.precio_unitario !== null && row.precio_unitario !== undefined && Number(row.precio_unitario) > 0
+        ? Number(row.precio_unitario)
+        : preciosMap[row.codigo] || 0;
 
     const pesoNeto = Number(row.peso_neto) || 0;
     const totalIngreso = pesoNeto * precioCongelado;
@@ -89,7 +103,10 @@ export async function obtenerDatosReporte() {
     if (!remisionesMap[remision.remision_no]) {
       remisionesMap[remision.remision_no] = {
         remision_no: remision.remision_no,
-        fecha: fecha.toLocaleDateString("es-MX") + " " + fecha.toLocaleTimeString("es-MX"),
+        fecha:
+          fecha.toLocaleDateString("es-MX", { timeZone: "America/Mexico_City" }) +
+          " " +
+          fecha.toLocaleTimeString("es-MX", { timeZone: "America/Mexico_City" }),
         caja_no: remision.caja_no || "",
         placas_caja: remision.placas_caja || "",
         conductor: remision.conductor || "",
@@ -107,30 +124,14 @@ export async function obtenerDatosReporte() {
       precio_unitario: precioCongelado,
       total_ingreso: totalIngreso,
     });
-
-    const dia = String(fecha.getDate()).padStart(2, "0");
-    const mes = fecha.toLocaleString("es-MX", { month: "short" });
-    const keySemana = `${dia} ${mes}`;
-
-    if (!semanasMap[keySemana]) {
-      semanasMap[keySemana] = { semana: keySemana, peso_neto: 0, ingresos: 0 };
-    }
-    semanasMap[keySemana].peso_neto += pesoNeto;
-    semanasMap[keySemana].ingresos += totalIngreso;
-
-    const cod = row.codigo || "SIN CÓDIGO";
-    if (!codigosMap[cod]) {
-      codigosMap[cod] = { codigo: cod, ingresos: 0 };
-    }
-    codigosMap[cod].ingresos += totalIngreso;
   });
 
   return {
-    semanas: Object.values(semanasMap).reverse(),
-    codigos: Object.values(codigosMap).sort((a, b) => b.ingresos - a.ingresos).slice(0, 5),
+    diario,
+    codigos,
     excelData: {
       remisiones: Object.values(remisionesMap),
       tickets: ticketsExcel,
-    }
+    },
   };
 }
