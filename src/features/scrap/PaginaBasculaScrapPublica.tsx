@@ -19,13 +19,12 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Consignatario, PlanDiarioItem, RemisionHistorial, TicketBascula } from "./types";
+import type { Consignatario, PlanDiarioItem, TicketBascula } from "./types";
 import {
   listarConsignatarios,
   crearTicketsBasculaLote,
   listarTodosTicketsBascula,
   listarPlanDiario,
-  listarRemisionesHistorial,
   actualizarTicketBasculaPendiente,
 } from "./services/scrapService";
 
@@ -125,10 +124,11 @@ export function PaginaBasculaScrapPublica() {
   const [enviando, setEnviando] = useState(false);
   const [enviadoOk, setEnviadoOk] = useState(false);
 
-  // Estados historial y gráficas
-  const [historialTickets, setHistorialTickets] = useState<(TicketBascula & { corregido_en_remision?: boolean; peso_neto_original?: number })[]>([]);
+  // Estados historial y plan del día
+  const [historialTickets, setHistorialTickets] = useState<
+    (TicketBascula & { corregido_en_remision?: boolean; peso_neto_original?: number })[]
+  >([]);
   const [planesRecientes, setPlanesRecientes] = useState<PlanDiarioItem[]>([]);
-  const [remisionesRecientes, setRemisionesRecientes] = useState<RemisionHistorial[]>([]);
   const [cargandoDatos, setCargandoDatos] = useState(false);
   const [busquedaHistorial, setBusquedaHistorial] = useState("");
   const [fechaDashboard, setFechaDashboard] = useState<string>(hoyISO());
@@ -150,14 +150,12 @@ export function PaginaBasculaScrapPublica() {
       hace20.setDate(hace20.getDate() - 20);
       const desde = hace20.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 
-      const [hist, planes, rems] = await Promise.all([
+      const [hist, planes] = await Promise.all([
         listarTodosTicketsBascula(250),
         listarPlanDiario(desde),
-        listarRemisionesHistorial(200),
       ]);
       setHistorialTickets(hist);
       setPlanesRecientes(planes);
-      setRemisionesRecientes(rems);
     } catch {
       // silencioso
     } finally {
@@ -258,84 +256,10 @@ export function PaginaBasculaScrapPublica() {
     }
   };
 
-  // --- CÁLCULOS PARA GRÁFICAS DE CUMPLIMIENTO Y KG RETIRADOS ---
   const planesDelDiaSeleccionado = useMemo(
     () => planesRecientes.filter((p) => p.fecha_plan === fechaDashboard),
     [planesRecientes, fechaDashboard]
   );
-
-  const serieUltimos10Dias = useMemo(() => {
-    const dias: {
-      fecha: string;
-      etiqueta: string;
-      unidadesPedidas: number;
-      unidadesCumplidas: number;
-      kgRetirados: number;
-      pctCumplimiento: number;
-    }[] = [];
-
-    for (let i = 9; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const iso = d.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
-      const etiqueta = d.toLocaleDateString("es-MX", { day: "2-digit", month: "short", timeZone: "America/Mexico_City" });
-
-      const planesDia = planesRecientes.filter((p) => p.fecha_plan === iso && p.estado !== "CANCELADO");
-      const unidadesPedidas = planesDia.reduce((s, p) => s + (Number(p.cantidad_unidades) || 1), 0);
-      const unidadesCumplidas = planesDia.reduce((s, p) => {
-        const u = Number(p.cantidad_unidades) || 1;
-        if (p.estado === "CUMPLIDO") return s + u;
-        if (p.estado === "PARCIAL") return s + u * 0.5;
-        return s;
-      }, 0);
-
-      // Kg retirados: remisiones del día + tickets pendientes del día aún sin remisionar
-      const kgRemisiones = remisionesRecientes
-        .filter((r) => new Date(r.creado_en).toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }) === iso)
-        .reduce((s, r) => s + (Number(r.peso_neto_total) || 0), 0);
-
-      const kgTicketsPendientes = historialTickets
-        .filter((t) => t.fecha_pesaje === iso && t.estado === "PENDIENTE")
-        .reduce((s, t) => s + (Number(t.peso_neto) || 0), 0);
-
-      const kgRetirados = kgRemisiones + kgTicketsPendientes;
-      const pctCumplimiento =
-        unidadesPedidas > 0 ? Math.round((unidadesCumplidas / unidadesPedidas) * 100) : kgRetirados > 0 ? 100 : 0;
-
-      dias.push({
-        fecha: iso,
-        etiqueta,
-        unidadesPedidas,
-        unidadesCumplidas,
-        kgRetirados,
-        pctCumplimiento,
-      });
-    }
-    return dias;
-  }, [planesRecientes, remisionesRecientes, historialTickets]);
-
-  const maxKgSerie = useMemo(
-    () => Math.max(1000, ...serieUltimos10Dias.map((d) => d.kgRetirados)),
-    [serieUltimos10Dias]
-  );
-
-  const resumenKpis = useMemo(() => {
-    const pedidasHoy = planesDelDiaSeleccionado
-      .filter((p) => p.estado !== "CANCELADO")
-      .reduce((s, p) => s + (Number(p.cantidad_unidades) || 1), 0);
-    const cumplidasHoy = planesDelDiaSeleccionado.reduce((s, p) => {
-      const u = Number(p.cantidad_unidades) || 1;
-      if (p.estado === "CUMPLIDO") return s + u;
-      if (p.estado === "PARCIAL") return s + u * 0.5;
-      return s;
-    }, 0);
-    const pctHoy = pedidasHoy > 0 ? Math.round((cumplidasHoy / pedidasHoy) * 100) : 0;
-
-    const kgTotal10d = serieUltimos10Dias.reduce((s, d) => s + d.kgRetirados, 0);
-    const kgHoy = serieUltimos10Dias.find((d) => d.fecha === fechaDashboard)?.kgRetirados || 0;
-
-    return { pedidasHoy, cumplidasHoy, pctHoy, kgTotal10d, kgHoy };
-  }, [planesDelDiaSeleccionado, serieUltimos10Dias, fechaDashboard]);
 
   const historialFiltrado = useMemo(() => {
     const q = busquedaHistorial.trim().toLowerCase();
@@ -359,9 +283,9 @@ export function PaginaBasculaScrapPublica() {
               <Scale className="w-7 h-7" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-bold">Portal de Báscula y Cumplimiento — Scrap FlexFilm</h1>
+              <h1 className="text-lg sm:text-xl font-bold">Portal de Báscula y Plan Diario — Scrap FlexFilm</h1>
               <p className="text-xs text-slate-300">
-                Captura de tickets con foto, avance diario del plan de retiro y consulta de historial.
+                Captura de tickets con foto, detalle del plan de retiro del día y consulta de historial.
               </p>
             </div>
           </div>
@@ -390,7 +314,7 @@ export function PaginaBasculaScrapPublica() {
                 tab === "cumplimiento" ? "bg-amber-600 text-white shadow" : "text-slate-300 hover:text-white"
               }`}
             >
-              <BarChart3 className="w-4 h-4" /> Cumplimiento
+              <BarChart3 className="w-4 h-4" /> Plan del Día
             </button>
 
             <button
@@ -637,190 +561,74 @@ export function PaginaBasculaScrapPublica() {
         )}
 
         {/* =========================================================
-            PESTAÑA 2: GRÁFICAS DE CUMPLIMIENTO DIARIO Y KG RETIRADOS
+            PESTAÑA 2: ÚNICAMENTE DETALLE DEL PLAN PARA LA FECHA
            ========================================================= */}
         {tab === "cumplimiento" && (
-          <div className="space-y-4">
-            {/* Selector de Fecha + KPIs */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Tablero de Cumplimiento Diario</h2>
-                  <p className="text-xs text-slate-500">Avance de unidades solicitadas vs. cumplidas y kilogramos retirados.</p>
-                </div>
-                <input
-                  type="date"
-                  value={fechaDashboard}
-                  onChange={(e) => setFechaDashboard(e.target.value)}
-                  className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg font-bold"
-                />
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-amber-600" />
+                <h3 className="text-sm font-bold text-slate-800">Detalle del Plan para {fechaDashboard}</h3>
+                <span className="text-xs font-bold text-slate-500">({planesDelDiaSeleccionado.length} partida(s))</span>
               </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Unidades Pedidas ({fechaDashboard})</div>
-                  <div className="text-2xl font-extrabold text-slate-900 mt-1">
-                    {resumenKpis.cumplidasHoy} <span className="text-sm font-semibold text-slate-400">/ {resumenKpis.pedidasHoy}</span>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <div className="text-[11px] font-bold text-emerald-700 uppercase">% Cumplimiento Día</div>
-                  <div className="text-2xl font-extrabold text-emerald-700 mt-1">{resumenKpis.pctHoy}%</div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
-                  <div className="text-[11px] font-bold text-blue-700 uppercase">Kg Retirados ({fechaDashboard})</div>
-                  <div className="text-xl font-extrabold text-blue-800 mt-1">
-                    {resumenKpis.kgHoy.toLocaleString("es-MX", { maximumFractionDigits: 0 })} Kg
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <div className="text-[11px] font-bold text-amber-700 uppercase">Kg Últimos 10 Días</div>
-                  <div className="text-xl font-extrabold text-amber-800 mt-1">
-                    {resumenKpis.kgTotal10d.toLocaleString("es-MX", { maximumFractionDigits: 0 })} Kg
-                  </div>
-                </div>
-              </div>
+              <input
+                type="date"
+                value={fechaDashboard}
+                onChange={(e) => setFechaDashboard(e.target.value)}
+                className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg font-bold bg-white"
+              />
             </div>
 
-            {/* Gráficas lado a lado */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* GRÁFICA 1: % CUMPLIMIENTO DIARIO (10 DÍAS) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 className="text-sm font-bold text-slate-800 mb-1">📊 Cumplimiento Diario del Plan (Últimos 10 días)</h3>
-                <p className="text-[11px] text-slate-500 mb-4">Porcentaje de unidades cumplidas respecto a las programadas por día.</p>
-
-                <div className="h-44 flex items-end gap-2 pt-4 border-b border-slate-200 px-1">
-                  {serieUltimos10Dias.map((d) => {
-                    const color =
-                      d.unidadesPedidas === 0 && d.kgRetirados === 0
-                        ? "bg-slate-200"
-                        : d.pctCumplimiento >= 90
-                        ? "bg-emerald-500"
-                        : d.pctCumplimiento >= 60
-                        ? "bg-amber-500"
-                        : "bg-red-500";
-                    return (
-                      <div key={d.fecha} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                        <span className="text-[10px] font-extrabold text-slate-700">
-                          {d.unidadesPedidas > 0 ? `${d.pctCumplimiento}%` : "—"}
+            {cargandoDatos ? (
+              <div className="p-8 text-center text-slate-400">Cargando avance...</div>
+            ) : planesDelDiaSeleccionado.length === 0 ? (
+              <div className="p-8 text-center text-slate-400 text-sm">
+                No hay unidades programadas para {fechaDashboard}.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {planesDelDiaSeleccionado.map((p) => (
+                  <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 bg-slate-900 text-white text-xs font-extrabold rounded">
+                          {p.cantidad_unidades || 1} × {p.tipo_unidad || "UNIDAD"}
                         </span>
-                        <div className="w-full bg-slate-100 rounded-t-md h-28 flex items-end overflow-hidden">
-                          <div
-                            className={`w-full rounded-t-md transition-all ${color}`}
-                            style={{ height: `${Math.max(d.unidadesPedidas > 0 ? 8 : 2, d.pctCumplimiento)}%` }}
-                            title={`${d.fecha}: ${d.unidadesCumplidas}/${d.unidadesPedidas} unidades (${d.pctCumplimiento}%)`}
-                          />
-                        </div>
+                        <span className="font-bold text-sm text-slate-900">{p.material_descripcion}</span>
+                        {p.hora_objetivo && <span className="text-xs font-mono text-slate-500">⏰ {p.hora_objetivo}</span>}
                       </div>
-                    );
-                  })}
-                </div>
-                <div className="flex gap-2 mt-1.5 px-1">
-                  {serieUltimos10Dias.map((d) => (
-                    <div key={d.fecha} className="flex-1 text-center text-[10px] font-semibold text-slate-500">
-                      {d.etiqueta}
+                      <div className="text-xs text-slate-500 mt-1">
+                        Proveedor: <b>{p.consignatario_nombre}</b>
+                        {p.observaciones ? ` · ${p.observaciones}` : ""}
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </div>
 
-              {/* GRÁFICA 2: KG RETIRADOS POR DÍA (10 DÍAS) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 className="text-sm font-bold text-slate-800 mb-1">⚖️ Kilogramos Retirados por Día (Últimos 10 días)</h3>
-                <p className="text-[11px] text-slate-500 mb-4">Suma diaria de peso neto retirado (Kg).</p>
-
-                <div className="h-44 flex items-end gap-2 pt-4 border-b border-slate-200 px-1">
-                  {serieUltimos10Dias.map((d) => {
-                    const alturaPct = Math.round((d.kgRetirados / maxKgSerie) * 100);
-                    return (
-                      <div key={d.fecha} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                        <span className="text-[9px] font-extrabold text-blue-700">
-                          {d.kgRetirados > 0 ? `${(d.kgRetirados / 1000).toFixed(1)}t` : "0"}
+                    <div className="shrink-0">
+                      {p.estado === "CUMPLIDO" && (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+                          ✅ Cumplido {p.remision_no_cumplida ? `(${p.remision_no_cumplida})` : ""}
                         </span>
-                        <div className="w-full bg-slate-100 rounded-t-md h-28 flex items-end overflow-hidden">
-                          <div
-                            className="w-full bg-blue-600 rounded-t-md transition-all"
-                            style={{ height: `${Math.max(d.kgRetirados > 0 ? 8 : 2, alturaPct)}%` }}
-                            title={`${d.fecha}: ${d.kgRetirados.toLocaleString("es-MX")} Kg`}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="flex gap-2 mt-1.5 px-1">
-                  {serieUltimos10Dias.map((d) => (
-                    <div key={d.fecha} className="flex-1 text-center text-[10px] font-semibold text-slate-500">
-                      {d.etiqueta}
+                      )}
+                      {p.estado === "PARCIAL" && (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">
+                          ⚠️ Cumplimiento Parcial
+                        </span>
+                      )}
+                      {p.estado === "PROGRAMADO" && (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-blue-100 text-blue-800">
+                          ⏳ Pendiente de Retiro
+                        </span>
+                      )}
+                      {p.estado === "CANCELADO" && (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-red-100 text-red-800">
+                          ❌ No Cumplido / Cancelado
+                        </span>
+                      )}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
               </div>
-            </div>
-
-            {/* DETALLE DE LO QUE SE CUMPLIÓ Y LO QUE NO EN LA FECHA SELECCIONADA */}
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-              <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-amber-600" /> Detalle del Plan para {fechaDashboard}
-                </h3>
-                <span className="text-xs font-bold text-slate-500">{planesDelDiaSeleccionado.length} partida(s)</span>
-              </div>
-
-              {cargandoDatos ? (
-                <div className="p-8 text-center text-slate-400">Cargando avance...</div>
-              ) : planesDelDiaSeleccionado.length === 0 ? (
-                <div className="p-8 text-center text-slate-400 text-sm">No hay unidades programadas para {fechaDashboard}.</div>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {planesDelDiaSeleccionado.map((p) => (
-                    <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2 py-0.5 bg-slate-900 text-white text-xs font-extrabold rounded">
-                            {p.cantidad_unidades || 1} × {p.tipo_unidad || "UNIDAD"}
-                          </span>
-                          <span className="font-bold text-sm text-slate-900">{p.material_descripcion}</span>
-                          {p.hora_objetivo && (
-                            <span className="text-xs font-mono text-slate-500">⏰ {p.hora_objetivo}</span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-500 mt-1">
-                          Proveedor: <b>{p.consignatario_nombre}</b>
-                          {p.observaciones ? ` · ${p.observaciones}` : ""}
-                        </div>
-                      </div>
-
-                      <div className="shrink-0">
-                        {p.estado === "CUMPLIDO" && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
-                            ✅ Cumplido {p.remision_no_cumplida ? `(${p.remision_no_cumplida})` : ""}
-                          </span>
-                        )}
-                        {p.estado === "PARCIAL" && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">
-                            ⚠️ Cumplimiento Parcial
-                          </span>
-                        )}
-                        {p.estado === "PROGRAMADO" && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-blue-100 text-blue-800">
-                            ⏳ Pendiente de Retiro
-                          </span>
-                        )}
-                        {p.estado === "CANCELADO" && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold bg-red-100 text-red-800">
-                            ❌ No Cumplido / Cancelado
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
           </div>
         )}
 
