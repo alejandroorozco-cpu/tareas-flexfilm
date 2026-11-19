@@ -79,8 +79,7 @@ export function ConsultaHistorial() {
         if (JSON.stringify(localRows) !== JSON.stringify(res.items)) {
           setResults(res.headers || [], res.items || []);
           showToast("Se detectaron cambios. Vista actualizada.", "info");
-          preloadEntradas(true);
-        }
+              }
       } else if (!background) {
         setResults(res.headers || [], res.items || []);
         showToast((res.items || []).length + " resultado(s)");
@@ -209,7 +208,6 @@ export function ConsultaHistorial() {
     setQueue([]);
     setGuardandoLote(false);
     showToast("✅ Lote: " + ok + " OK" + (err ? " · " + err + " err" : ""));
-    preloadEntradas(true);
     window.setTimeout(() => runConsulta(), 1400);
   };
 

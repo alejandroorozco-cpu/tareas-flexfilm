@@ -4,6 +4,7 @@ import {
   buscarPOEnCache, buscarUbicacionPorCodigo, normalizarItem,
   preloadEntradas, preloadInventario, preloadPOIndex,
 } from "../utils/cacheEntradas";
+import { resolverNombreUsuarioFirebase, suscribirUsuarioFirebase } from "../utils/authUsuariosEntradas";
 import { compressImageFile } from "../utils/fotoUtils";
 import { generarEtiquetaPDF, abrirPDFBase64 } from "../utils/generarEtiquetaPDF";
 import type { FilaGuardado, FormatoImpresion, ItemPO } from "../utils/types";
@@ -19,8 +20,7 @@ export function RegistroEntradas() {
   const [fechaFactura, setFechaFactura] = useState(() => new Date().toISOString().split("T")[0]);
   const [gateEntry, setGateEntry] = useState("");
   const [gin, setGin] = useState("");
-  const [elaboradoPor, setElaboradoPor] = useState("");
-  const [elaboradoPorOpciones, setElaboradoPorOpciones] = useState<string[]>([]);
+  const [elaboradoPor, setElaboradoPor] = useState(() => resolverNombreUsuarioFirebase());
   const [buyer, setBuyer] = useState("");
   const [supplier, setSupplier] = useState("");
   const [comentarios, setComentarios] = useState("");
@@ -51,9 +51,9 @@ export function RegistroEntradas() {
     preloadPOIndex();
     preloadEntradas();
     preloadInventario();
-    api<{ success: boolean; opciones?: string[] }>("getElaboradoPorOpciones", {})
-      .then((r) => { if (r.success && r.opciones) setElaboradoPorOpciones(r.opciones); })
-      .catch(() => undefined);
+    return suscribirUsuarioFirebase((nombre) => {
+      if (nombre) setElaboradoPor(nombre);
+    });
   }, []);
 
   const totales = useMemo(() => {
@@ -66,7 +66,7 @@ export function RegistroEntradas() {
 
   const applyPOResult = (
     items: ItemPO[], po: string, buyerV: string, supplierV: string,
-    currencyV: string, ops?: string[]
+    currencyV: string
   ) => {
     const norm = items.map((it) => {
       const loc = buscarUbicacionPorCodigo(it.code) || "";
@@ -78,7 +78,6 @@ export function RegistroEntradas() {
     setBuyer(buyerV);
     setSupplier(supplierV);
     setCurrency(currencyV || "MXN");
-    if (ops && ops.length) setElaboradoPorOpciones(ops);
   };
 
   const searchPO = async () => {
@@ -94,12 +93,12 @@ export function RegistroEntradas() {
     try {
       const res = await api<{
         success: boolean; message?: string; items?: ItemPO[];
-        buyer?: string; supplier?: string; currency?: string; elaboradoPorOpciones?: string[];
+        buyer?: string; supplier?: string; currency?: string;
       }>("getDataByPO", { poNumber: po });
       if (!res.items || !res.items.length) { showToast(res.message || "PO no encontrada", "error"); return; }
       applyPOResult(
         res.items.map(normalizarItem), po, res.buyer || "", res.supplier || "",
-        res.currency || "MXN", res.elaboradoPorOpciones
+        res.currency || "MXN"
       );
       showToast(res.items.length + " items encontrados");
     } catch (e) {
@@ -173,7 +172,8 @@ export function RegistroEntradas() {
     const geUP = gateEntry.toUpperCase();
     const ginUP = gin.toUpperCase();
     const comUP = comentarios.toUpperCase();
-    if (!facUP || !ginUP || !elaboradoPor) {
+    const elabUP = (elaboradoPor || resolverNombreUsuarioFirebase()).toUpperCase();
+    if (!facUP || !ginUP || !elabUP) {
       showToast("Faltan: Factura, GIN o Elaborado por", "error");
       return null;
     }
@@ -182,7 +182,7 @@ export function RegistroEntradas() {
       ubicacion: (curData[i].ubicacion || "").toUpperCase(),
       po: curData[i].po || curPO,
       factura: facUP, fechaFactura, gateEntry: geUP, gin: ginUP,
-      elaboradoPor, comentarios: comUP,
+      elaboradoPor: elabUP, comentarios: comUP,
     }));
   };
 
@@ -232,7 +232,8 @@ export function RegistroEntradas() {
 
   const resetEntradas = () => {
     setFactura(""); setFechaFactura(new Date().toISOString().split("T")[0]);
-    setGateEntry(""); setGin(""); setElaboradoPor(""); setElaboradoPorOpciones([]);
+    setGateEntry(""); setGin("");
+    setElaboradoPor((prev) => prev || resolverNombreUsuarioFirebase());
     setComentarios(""); setBuyer(""); setSupplier(""); setPoInput(""); setCurPO("");
     setCurData([]); setSelected([]); setCurrency("MXN"); setPdfFiles(null);
   };
@@ -268,10 +269,7 @@ export function RegistroEntradas() {
           <div><label className={LBL}>GIN *</label>
             <input value={gin} onChange={(e) => setGin(e.target.value)} className={INP + " uppercase"} /></div>
           <div><label className={LBL}>Elaborado por *</label>
-            <select value={elaboradoPor} onChange={(e) => setElaboradoPor(e.target.value)} className={INP + " bg-white"}>
-              <option value="">Seleccione…</option>
-              {elaboradoPorOpciones.map((op) => <option key={op} value={op}>{op}</option>)}
-            </select></div>
+            <input value={elaboradoPor} readOnly className={INP_RO + " uppercase"} /></div>
           <div><label className={LBL}>Comprador</label><input value={buyer} readOnly className={INP_RO} /></div>
           <div><label className={LBL}>Proveedor</label><input value={supplier} readOnly className={INP_RO} /></div>
         </div>
