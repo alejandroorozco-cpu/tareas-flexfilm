@@ -120,6 +120,8 @@ export interface PlanDiarioItem {
   placas_caja: string | null;
   conductor: string | null;
   material_descripcion: string;
+  familias_material: string[];
+  nivel_patio_pct: number;
   codigo_material: string | null;
   cantidad_estimada: number;
   unidad: string;
@@ -138,6 +140,8 @@ export interface NuevaLineaPlanInput {
   cantidad_unidades: number;
   tipo_unidad: string;
   material_descripcion: string;
+  familias_material: string[];
+  nivel_patio_pct: number;
   hora_objetivo: string;
   observaciones: string;
   fotos_evidencia: string[];

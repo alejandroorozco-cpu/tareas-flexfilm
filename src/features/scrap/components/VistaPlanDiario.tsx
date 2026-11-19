@@ -13,6 +13,8 @@ import {
   X,
   Check,
   Truck,
+  Sparkles,
+  Database,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -47,10 +49,30 @@ const TIPOS_UNIDAD_SUGERIDOS = [
   "ROLL-OFF / CONTENEDOR",
 ];
 
+const FAMILIAS_MATERIAL_ML = [
+  "CONTAMINADO",
+  "METALIZADO",
+  "PCR",
+  "TARIMAS",
+  "CARTÓN",
+  "NÚCLEO",
+  "FILM LIMPIO",
+  "OTRO",
+];
+
+const NIVELES_PATIO = [
+  { valor: 25, etiqueta: "25% (Bajo)" },
+  { valor: 50, etiqueta: "50% (Medio)" },
+  { valor: 75, etiqueta: "75% (Alto)" },
+  { valor: 100, etiqueta: "100% (Lleno)" },
+];
+
 interface LineaBorrador {
   id_temp: string;
   cantidad_unidades: string;
   tipo_unidad: string;
+  familias_material: string[];
+  nivel_patio_pct: number;
   material_descripcion: string;
   hora_objetivo: string;
   observaciones: string;
@@ -82,6 +104,8 @@ function crearLineaBorradorVacia(): LineaBorrador {
     id_temp: String(Date.now() + Math.random()),
     cantidad_unidades: "1",
     tipo_unidad: "GÓNDOLA",
+    familias_material: [],
+    nivel_patio_pct: 50,
     material_descripcion: "",
     hora_objetivo: "09:00",
     observaciones: "",
@@ -159,7 +183,6 @@ export function VistaPlanDiario({
   const [guardandoPlan, setGuardandoPlan] = useState(false);
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
 
-  // Encabezado del lote a programar
   const [consignatarioNombre, setConsignatarioNombre] = useState(
     consignatarios[0]?.nombre || "Residuos Industriales Mexicanos SA de CV"
   );
@@ -168,13 +191,14 @@ export function VistaPlanDiario({
   );
   const [lineasBorrador, setLineasBorrador] = useState<LineaBorrador[]>([crearLineaBorradorVacia()]);
 
-  // Estado para edición CRUD en línea de una partida ya guardada
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<{
     consignatario_nombre: string;
     linea_transporte: string;
     cantidad_unidades: string;
     tipo_unidad: string;
+    familias_material: string[];
+    nivel_patio_pct: number;
     material_descripcion: string;
     hora_objetivo: string;
     observaciones: string;
@@ -183,7 +207,6 @@ export function VistaPlanDiario({
   } | null>(null);
   const [subiendoFotoEdit, setSubiendoFotoEdit] = useState(false);
 
-  // Galería modal rápida para ver evidencias
   const [galeriaModal, setGaleriaModal] = useState<{ titulo: string; fotos: string[] } | null>(null);
 
   useEffect(() => {
@@ -195,15 +218,15 @@ export function VistaPlanDiario({
   const cargarTodo = async () => {
     setCargando(true);
     try {
-      const hace30 = new Date();
-      hace30.setDate(hace30.getDate() - 30);
-      const desde = hace30.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+      const hace60 = new Date();
+      hace60.setDate(hace60.getDate() - 60);
+      const desde = hace60.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 
       const [delDia, delMes, rems, basc] = await Promise.all([
         listarPlanDiario(fechaFiltro, fechaFiltro),
         listarPlanDiario(desde),
-        listarRemisionesHistorial(200),
-        listarTodosTicketsBascula(200),
+        listarRemisionesHistorial(250),
+        listarTodosTicketsBascula(250),
       ]);
       setPlanes(delDia);
       setTodosPlanesMes(delMes);
@@ -220,6 +243,67 @@ export function VistaPlanDiario({
     void cargarTodo();
   }, [fechaFiltro]);
 
+  // Motor Estadístico Base (Fase 2) + Diagnóstico de Madurez del Dataset ML
+  const estadisticasML = useMemo(() => {
+    const diasUnicos = new Set(todosPlanesMes.map((p) => p.fecha_plan)).size;
+    const registrosLimpios = todosPlanesMes.filter((p) => (p.familias_material || []).length > 0).length;
+    const progresoPct = Math.min(100, Math.round((diasUnicos / 60) * 100));
+
+    // Sugerencia para el día de la semana seleccionado (ej. todos los jueves anteriores)
+    const diaSemanaObjetivo = new Date(`${fechaFiltro}T12:00:00`).getDay();
+    const similaresMismoDia = todosPlanesMes.filter((p) => {
+      if (p.estado === "CANCELADO" || p.fecha_plan === fechaFiltro) return false;
+      const d = new Date(`${p.fecha_plan}T12:00:00`).getDay();
+      return d === diaSemanaObjetivo && p.consignatario_nombre === consignatarioNombre;
+    });
+
+    const grupos: Record<string, { tipo_unidad: string; familias: string[]; totalUnidades: number; dias: Set<string>; desc: string }> = {};
+    similaresMismoDia.forEach((p) => {
+      const key = `${p.tipo_unidad}__${(p.familias_material || []).join(",") || p.material_descripcion}`;
+      if (!grupos[key]) {
+        grupos[key] = {
+          tipo_unidad: p.tipo_unidad || "GÓNDOLA",
+          familias: p.familias_material || [],
+          totalUnidades: 0,
+          dias: new Set(),
+          desc: p.material_descripcion,
+        };
+      }
+      grupos[key].totalUnidades += Number(p.cantidad_unidades) || 1;
+      grupos[key].dias.add(p.fecha_plan);
+    });
+
+    const sugerencias = Object.values(grupos).map((g) => ({
+      cantidad_unidades: Math.max(1, Math.round(g.totalUnidades / Math.max(1, g.dias.size))),
+      tipo_unidad: g.tipo_unidad,
+      familias_material: g.familias,
+      material_descripcion: g.desc,
+    }));
+
+    return { diasUnicos, registrosLimpios, progresoPct, sugerencias };
+  }, [todosPlanesMes, fechaFiltro, consignatarioNombre]);
+
+  const aplicarSugerenciaInteligente = () => {
+    if (estadisticasML.sugerencias.length === 0) {
+      toast.info("Aún no hay suficientes días iguales anteriores para sugerir. Sigue capturando con etiquetas limpias.");
+      return;
+    }
+    const nuevas: LineaBorrador[] = estadisticasML.sugerencias.map((s) => ({
+      id_temp: String(Date.now() + Math.random()),
+      cantidad_unidades: String(s.cantidad_unidades),
+      tipo_unidad: s.tipo_unidad,
+      familias_material: s.familias_material,
+      nivel_patio_pct: 75,
+      material_descripcion: s.material_descripcion,
+      hora_objetivo: "09:00",
+      observaciones: "Sugerido por historial del mismo día de semana",
+      archivos: [],
+      previews: [],
+    }));
+    setLineasBorrador(nuevas);
+    toast.success(`✨ Se cargaron ${nuevas.length} línea(s) sugeridas según el historial`);
+  };
+
   const alertaHoraLimite = useMemo(() => {
     const ahora = new Date();
     const hora = ahora.getHours();
@@ -234,7 +318,6 @@ export function VistaPlanDiario({
     return null;
   }, [fechaFiltro, planes]);
 
-  // Manipulación de líneas múltiples (+)
   const agregarLineaBorrador = () => {
     setLineasBorrador((prev) => [...prev, crearLineaBorradorVacia()]);
   };
@@ -248,6 +331,28 @@ export function VistaPlanDiario({
     setLineasBorrador((prev) => {
       const copia = [...prev];
       copia[idx] = { ...copia[idx], [campo]: valor };
+      return copia;
+    });
+  };
+
+  const toggleFamiliaBorrador = (idx: number, familia: string) => {
+    setLineasBorrador((prev) => {
+      const copia = [...prev];
+      const actuales = copia[idx].familias_material;
+      const nuevas = actuales.includes(familia)
+        ? actuales.filter((f) => f !== familia)
+        : [...actuales, familia];
+
+      // Autocompletar descripción limpia si está vacía o coincidía con las etiquetas anteriores
+      const descAnteriorAuto = actuales.join(", ");
+      const descActual = copia[idx].material_descripcion.trim();
+      const nuevaDesc = descActual === "" || descActual === descAnteriorAuto ? nuevas.join(", ") : copia[idx].material_descripcion;
+
+      copia[idx] = {
+        ...copia[idx],
+        familias_material: nuevas,
+        material_descripcion: nuevaDesc,
+      };
       return copia;
     });
   };
@@ -279,7 +384,6 @@ export function VistaPlanDiario({
     });
   };
 
-  // Guardar Lote ACID
   const handleGuardarLotePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consignatarioNombre.trim()) {
@@ -295,6 +399,10 @@ export function VistaPlanDiario({
       }
       if (!l.tipo_unidad.trim()) {
         toast.error(`Selecciona el tipo de unidad en la línea #${i + 1}`);
+        return;
+      }
+      if (l.familias_material.length === 0) {
+        toast.error(`Marca al menos una etiqueta de Familia de Material en la línea #${i + 1} (para datos limpios ML)`);
         return;
       }
       if (!l.material_descripcion.trim()) {
@@ -321,6 +429,8 @@ export function VistaPlanDiario({
           cantidad_unidades: Number(l.cantidad_unidades),
           tipo_unidad: l.tipo_unidad.trim().toUpperCase(),
           material_descripcion: l.material_descripcion.trim(),
+          familias_material: l.familias_material,
+          nivel_patio_pct: l.nivel_patio_pct,
           hora_objetivo: l.hora_objetivo || "",
           observaciones: l.observaciones.trim(),
           fotos_evidencia: urlsSubidas,
@@ -337,7 +447,7 @@ export function VistaPlanDiario({
         partidas: partidasPreparadas,
       });
 
-      toast.success(`✅ Se guardaron ${partidasPreparadas.length} línea(s) en el plan del ${fechaFiltro}`);
+      toast.success(`✅ Se guardaron ${partidasPreparadas.length} línea(s) limpias en el plan del ${fechaFiltro}`);
       setLineasBorrador([crearLineaBorradorVacia()]);
       await cargarTodo();
     } catch (err: any) {
@@ -348,7 +458,6 @@ export function VistaPlanDiario({
     }
   };
 
-  // Edición CRUD de una fila existente
   const iniciarEdicion = (p: PlanDiarioItem) => {
     setEditandoId(p.id);
     setEditForm({
@@ -356,6 +465,8 @@ export function VistaPlanDiario({
       linea_transporte: p.linea_transporte || "",
       cantidad_unidades: String(p.cantidad_unidades || 1),
       tipo_unidad: p.tipo_unidad || "GÓNDOLA",
+      familias_material: p.familias_material || [],
+      nivel_patio_pct: p.nivel_patio_pct ?? 50,
       material_descripcion: p.material_descripcion,
       hora_objetivo: p.hora_objetivo || "09:00",
       observaciones: p.observaciones || "",
@@ -395,6 +506,8 @@ export function VistaPlanDiario({
         cantidadUnidades: Number(editForm.cantidad_unidades) || 1,
         tipoUnidad: editForm.tipo_unidad,
         materialDescripcion: editForm.material_descripcion,
+        familiasMaterial: editForm.familias_material,
+        nivelPatioPct: editForm.nivel_patio_pct,
         horaObjetivo: editForm.hora_objetivo || null,
         observaciones: editForm.observaciones || null,
         estado: editForm.estado,
@@ -451,7 +564,6 @@ export function VistaPlanDiario({
     }
   };
 
-  // Ranking de Cumplimiento por Proveedor (unidades programadas vs cumplidas)
   const rankingProveedores = useMemo(() => {
     const mapa: Record<
       string,
@@ -459,9 +571,6 @@ export function VistaPlanDiario({
         proveedor: string;
         unidadesProgramadas: number;
         unidadesCumplidas: number;
-        partidasProgramadas: number;
-        partidasCumplidas: number;
-        partidasParciales: number;
         kgReales: number;
         ticketsPesados: number;
       }
@@ -474,24 +583,18 @@ export function VistaPlanDiario({
           proveedor: key,
           unidadesProgramadas: 0,
           unidadesCumplidas: 0,
-          partidasProgramadas: 0,
-          partidasCumplidas: 0,
-          partidasParciales: 0,
           kgReales: 0,
           ticketsPesados: 0,
         };
       }
       const cantU = Number(p.cantidad_unidades) || 1;
       if (p.estado !== "CANCELADO") {
-        mapa[key].partidasProgramadas += 1;
         mapa[key].unidadesProgramadas += cantU;
       }
       if (p.estado === "CUMPLIDO") {
-        mapa[key].partidasCumplidas += 1;
         mapa[key].unidadesCumplidas += cantU;
       }
       if (p.estado === "PARCIAL") {
-        mapa[key].partidasParciales += 1;
         mapa[key].unidadesCumplidas += cantU * 0.5;
       }
     });
@@ -503,9 +606,6 @@ export function VistaPlanDiario({
           proveedor: key,
           unidadesProgramadas: 0,
           unidadesCumplidas: 0,
-          partidasProgramadas: 0,
-          partidasCumplidas: 0,
-          partidasParciales: 0,
           kgReales: 0,
           ticketsPesados: 0,
         };
@@ -540,6 +640,37 @@ export function VistaPlanDiario({
         </div>
       )}
 
+      {/* INDICADOR DE DATASET ML (ALIMENTACIÓN DE DATOS LIMPIOS) */}
+      <div className="bg-slate-900 text-white rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 bg-indigo-500/20 text-indigo-300 rounded-xl">
+            <Database className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+              Alimentación Dataset Machine Learning (Meta: 60 días limpios)
+            </div>
+            <div className="text-xs text-slate-300 mt-0.5">
+              Llevas <b>{estadisticasML.diasUnicos} día(s)</b> registrados ({estadisticasML.registrosLimpios} partidas normalizadas).
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="w-36 h-2.5 bg-slate-700 rounded-full overflow-hidden">
+            <div className="h-full bg-indigo-400 rounded-full" style={{ width: `${estadisticasML.progresoPct}%` }} />
+          </div>
+          <span className="text-xs font-extrabold text-indigo-300">{estadisticasML.progresoPct}%</span>
+          <button
+            type="button"
+            onClick={aplicarSugerenciaInteligente}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Sugerencia Base
+          </button>
+        </div>
+      </div>
+
       {/* CABECERA */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -549,7 +680,7 @@ export function VistaPlanDiario({
           <div>
             <h2 className="text-lg font-bold text-slate-900">Plan Diario de Unidades y Retiros (Corte 4:00 PM)</h2>
             <p className="text-xs text-slate-500">
-              Solicita góndolas o camionetas por material, adjunta fotos de evidencia y controla el cumplimiento real.
+              Solicita góndolas o camionetas con etiquetas limpias, nivel de patio y fotos de evidencia.
             </p>
           </div>
         </div>
@@ -591,7 +722,7 @@ export function VistaPlanDiario({
         </div>
       </div>
 
-      {/* FORMULARIO MULTI-LÍNEA CON BOTÓN "+" Y EVIDENCIAS */}
+      {/* FORMULARIO MULTI-LÍNEA CON DATOS LIMPIOS ML */}
       <form onSubmit={handleGuardarLotePlan} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
@@ -606,7 +737,6 @@ export function VistaPlanDiario({
           </button>
         </div>
 
-        {/* Proveedor y Línea de Transporte del Lote */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Proveedor / Consignatario *</label>
@@ -643,7 +773,6 @@ export function VistaPlanDiario({
           </div>
         </div>
 
-        {/* Filas dinámicas de solicitud de unidades */}
         <div className="space-y-3">
           {lineasBorrador.map((linea, idx) => (
             <div key={linea.id_temp} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
@@ -660,6 +789,33 @@ export function VistaPlanDiario({
                     <Trash2 className="w-3.5 h-3.5" /> Quitar línea
                   </button>
                 )}
+              </div>
+
+              {/* Etiquetas Limpias ML (Familias de Material) */}
+              <div>
+                <label className="block text-[11px] font-bold text-indigo-900 mb-1.5">
+                  Etiqueta(s) Normalizada(s) de Material * <span className="font-normal text-slate-500">(selecciona 1 o varias)</span>
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {FAMILIAS_MATERIAL_ML.map((fam) => {
+                    const activo = linea.familias_material.includes(fam);
+                    return (
+                      <button
+                        key={fam}
+                        type="button"
+                        onClick={() => toggleFamiliaBorrador(idx, fam)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                          activo
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                            : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                        }`}
+                      >
+                        {activo ? "✓ " : "+ "}
+                        {fam}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
@@ -691,19 +847,34 @@ export function VistaPlanDiario({
                   </datalist>
                 </div>
 
-                <div className="md:col-span-5">
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Material que va a retirar *</label>
+                <div className="md:col-span-3">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Detalle / Descripción *</label>
                   <input
                     type="text"
                     value={linea.material_descripcion}
                     onChange={(e) => actualizarLineaBorrador(idx, "material_descripcion", e.target.value)}
-                    placeholder="Ej. Contaminado, metalizado y PCR / Tarimas de venta..."
+                    placeholder="Ej. Contaminado, metalizado y PCR"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Llegada a Planta *</label>
+                  <label className="block text-[11px] font-bold text-indigo-900 mb-1">Nivel en Patio</label>
+                  <select
+                    value={linea.nivel_patio_pct}
+                    onChange={(e) => actualizarLineaBorrador(idx, "nivel_patio_pct", Number(e.target.value))}
+                    className="w-full px-2 py-2 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                  >
+                    {NIVELES_PATIO.map((n) => (
+                      <option key={n.valor} value={n.valor}>
+                        {n.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Llegada Planta *</label>
                   <input
                     type="time"
                     value={linea.hora_objetivo}
@@ -773,7 +944,7 @@ export function VistaPlanDiario({
         </div>
       </form>
 
-      {/* TABLA DEL PLAN DEL DÍA (CON CRUD COMPLETO Y EVIDENCIAS) */}
+      {/* TABLA DEL PLAN DEL DÍA */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
           <h3 className="text-sm font-bold text-slate-800">
@@ -804,7 +975,7 @@ export function VistaPlanDiario({
                   <th className="p-3">Llegada Planta</th>
                   <th className="p-3">Proveedor</th>
                   <th className="p-3">Unidades Solicitadas</th>
-                  <th className="p-3">Material a Retirar</th>
+                  <th className="p-3">Material / Etiquetas ML</th>
                   <th className="p-3 text-center">Evidencias</th>
                   <th className="p-3 text-center">Cumplimiento</th>
                   <th className="p-3 text-center">Acciones</th>
@@ -857,13 +1028,17 @@ export function VistaPlanDiario({
                             onChange={(e) => setEditForm({ ...editForm, material_descripcion: e.target.value })}
                             className="w-full px-2 py-1 border border-slate-300 rounded bg-white"
                           />
-                          <input
-                            type="text"
-                            value={editForm.observaciones}
-                            onChange={(e) => setEditForm({ ...editForm, observaciones: e.target.value })}
-                            placeholder="Notas..."
-                            className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-[11px]"
-                          />
+                          <select
+                            value={editForm.nivel_patio_pct}
+                            onChange={(e) => setEditForm({ ...editForm, nivel_patio_pct: Number(e.target.value) })}
+                            className="px-2 py-1 border border-slate-300 rounded bg-white text-[11px]"
+                          >
+                            {NIVELES_PATIO.map((n) => (
+                              <option key={n.valor} value={n.valor}>
+                                Patio: {n.etiqueta}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className="p-2 text-center">
                           <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold">
@@ -918,6 +1093,7 @@ export function VistaPlanDiario({
                   }
 
                   const fotos = p.fotos_evidencia || [];
+                  const fams = p.familias_material || [];
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50">
@@ -930,9 +1106,21 @@ export function VistaPlanDiario({
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 text-white font-extrabold">
                           {p.cantidad_unidades || 1} × {p.tipo_unidad || "UNIDAD"}
                         </span>
+                        <div className="text-[10px] text-indigo-700 font-bold mt-1">
+                          Patio: {p.nivel_patio_pct ?? 50}%
+                        </div>
                       </td>
                       <td className="p-3">
                         <div className="font-semibold text-slate-800">{p.material_descripcion}</div>
+                        {fams.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {fams.map((f) => (
+                              <span key={f} className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[10px] font-bold">
+                                {f}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {p.observaciones && <div className="text-[11px] text-slate-500 mt-0.5">{p.observaciones}</div>}
                       </td>
                       <td className="p-3 text-center">
@@ -979,6 +1167,8 @@ export function VistaPlanDiario({
                                     cantidadUnidades: p.cantidad_unidades || 1,
                                     tipoUnidad: p.tipo_unidad || "GÓNDOLA",
                                     materialDescripcion: p.material_descripcion,
+                                    familiasMaterial: p.familias_material || [],
+                                    nivelPatioPct: p.nivel_patio_pct ?? 50,
                                     horaObjetivo: p.hora_objetivo,
                                     observaciones: p.observaciones,
                                     estado: p.estado,
@@ -1056,12 +1246,12 @@ export function VistaPlanDiario({
         )}
       </div>
 
-      {/* RANKING DE CUMPLIMIENTO POR PROVEEDOR (UNIDADES PROGRAMADAS VS CUMPLIDAS) */}
+      {/* RANKING DE CUMPLIMIENTO POR PROVEEDOR */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
         <div className="flex items-center gap-2 mb-4">
           <Award className="w-5 h-5 text-emerald-600" />
           <div>
-            <h3 className="text-base font-bold text-slate-900">Control Real de Cumplimiento por Proveedor (Últimos 30 días)</h3>
+            <h3 className="text-base font-bold text-slate-900">Control Real de Cumplimiento por Proveedor (Últimos 60 días)</h3>
             <p className="text-xs text-slate-500">
               Mide unidades solicitadas vs. unidades cumplidas, tickets pesados en báscula y kilogramos retirados.
             </p>
@@ -1084,7 +1274,7 @@ export function VistaPlanDiario({
               {rankingProveedores.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-6 text-center text-slate-400">
-                    Aún no hay registros suficientes en los últimos 30 días.
+                    Aún no hay registros suficientes en los últimos 60 días.
                   </td>
                 </tr>
               ) : (

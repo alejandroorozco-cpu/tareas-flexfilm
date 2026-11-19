@@ -376,6 +376,8 @@ export async function actualizarItemPlanDiario(params: {
   cantidadUnidades: number;
   tipoUnidad: string;
   materialDescripcion: string;
+  familiasMaterial?: string[];
+  nivelPatioPct?: number;
   horaObjetivo: string | null;
   observaciones: string | null;
   estado: PlanDiarioItem["estado"];
@@ -392,6 +394,8 @@ export async function actualizarItemPlanDiario(params: {
     p_observaciones: params.observaciones,
     p_estado: params.estado,
     p_fotos_evidencia: params.fotosEvidencia,
+    p_familias_material: params.familiasMaterial || [],
+    p_nivel_patio_pct: params.nivelPatioPct ?? 50,
   });
   if (error) throw new Error(error.message || "Error al actualizar partida del plan");
 }
