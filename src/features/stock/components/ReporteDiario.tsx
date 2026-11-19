@@ -6,6 +6,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
 import { AlertTriangle, CheckCircle2, TrendingUp, Users, Target } from "lucide-react";
+import { ModalDetallePersona } from "./ModalDetallePersona";
 
 
 const COLORES_PASILLO = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#f97316"];
@@ -15,6 +16,7 @@ const META_DIARIA_EQUIPO = 280;
 
 export function ReporteDiario() {
   const [loading, setLoading] = useState(true);
+  const [personaSeleccionada, setPersonaSeleccionada] = useState<string | null>(null);
   const [kpis, setKpis] = useState({
     totalArticulos: 0,
     contadosTotal: 0,
@@ -131,6 +133,8 @@ export function ReporteDiario() {
   return (
     <div className="space-y-6">
       
+      <ModalDetallePersona personaQuery={personaSeleccionada} onClose={() => setPersonaSeleccionada(null)} />
+
       {/* HEADER */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex items-start justify-between flex-wrap gap-4">
         <div>
@@ -200,7 +204,7 @@ export function ReporteDiario() {
               <tbody className="divide-y divide-slate-100">
                 {Object.keys(porPersonaTotal).sort((a,b) => porPersonaTotal[b] - porPersonaTotal[a]).map(persona => (
                   <tr key={persona} className="hover:bg-slate-50">
-                    <td className="py-2 font-semibold capitalize text-slate-700">{persona}</td>
+                    <td className="py-2 font-semibold capitalize"><button type="button" onClick={() => setPersonaSeleccionada(persona)} title="Ver movimientos, transferencias y hallazgos" className="text-blue-700 hover:text-blue-900 hover:underline cursor-pointer capitalize text-left">{persona}</button></td>
                     <td className="py-2 text-center text-slate-600 font-medium">{porPersonaHoy[persona] || 0}</td>
                     <td className="py-2 text-right text-slate-800 font-bold">{porPersonaTotal[persona] || 0}</td>
                   </tr>

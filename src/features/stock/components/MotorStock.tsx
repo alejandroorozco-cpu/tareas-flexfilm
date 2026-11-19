@@ -1,5 +1,6 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../lib/supabase";
+import { ModalDetallePersona } from "./ModalDetallePersona";
 
 // Poner en false si el afinado debe ser SOLO con el botón manual.
 const AUTO_AFINAR = true;
@@ -61,6 +62,7 @@ export function MotorStock() {
   const [contadosHoyGlobal, setContadosHoyGlobal] = useState<number | null>(null);
   const [cargando, setCargando] = useState(false);
   const [mensaje, setMensaje] = useState("");
+  const [personaSeleccionada, setPersonaSeleccionada] = useState<string | null>(null);
   const autoHecho = useRef(false);
 
   async function cargarContadosRealesHoy() {
@@ -196,6 +198,8 @@ export function MotorStock() {
         <div className="mt-2 text-xs bg-blue-50 text-blue-800 rounded-lg px-3 py-2">{mensaje}</div>
       )}
 
+      <ModalDetallePersona personaQuery={personaSeleccionada} onClose={() => setPersonaSeleccionada(null)} />
+
       {estado && (
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
@@ -250,7 +254,7 @@ export function MotorStock() {
               <tbody>
                 {estado.por_persona.map((p) => (
                   <tr key={p.nombre} className="border-b last:border-0">
-                    <td className="py-1 pr-2 font-bold">{p.nombre}</td>
+                    <td className="py-1 pr-2 font-bold"><button type="button" onClick={() => setPersonaSeleccionada(p.nombre)} title="Ver movimientos, transferencias y hallazgos" className="text-blue-700 hover:text-blue-900 hover:underline cursor-pointer text-left">{p.nombre}</button></td>
                     <td className="py-1 pr-2">{p.piso}</td>
                     <td className="py-1 pr-2">{p.pendientes}</td>
                     <td className="py-1 pr-2">{p.contados_hoy}</td>
