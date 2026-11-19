@@ -9,6 +9,7 @@ import type {
   LineaTransporte,
   ChoferPerfil,
   PlanDiarioItem,
+  NuevaLineaPlanInput,
   TicketBascula,
 } from "../types";
 
@@ -320,14 +321,51 @@ export async function listarPlanDiario(fechaDesde?: string, fechaHasta?: string)
   return (data as PlanDiarioItem[]) || [];
 }
 
-export async function crearItemPlanDiario(item: Omit<PlanDiarioItem, "id" | "creado_en" | "correo_enviado" | "correo_enviado_en" | "remision_no_cumplida">) {
-  const { data, error } = await supabase
-    .from("scrap_plan_diario")
-    .insert([item])
-    .select()
-    .single();
-  if (error) throw error;
-  return data as PlanDiarioItem;
+export async function crearLotePlanDiario(params: {
+  fechaPlan: string;
+  consignatarioNombre: string;
+  lineaTransporte?: string;
+  observacionesGenerales?: string;
+  creadoPor?: string;
+  partidas: NuevaLineaPlanInput[];
+}) {
+  const { data, error } = await supabase.rpc("crear_lote_plan_diario_scrap", {
+    p_fecha_plan: params.fechaPlan,
+    p_consignatario_nombre: params.consignatarioNombre,
+    p_linea_transporte: params.lineaTransporte || null,
+    p_observaciones_generales: params.observacionesGenerales || null,
+    p_creado_por: params.creadoPor || null,
+    p_partidas: params.partidas,
+  });
+  if (error) throw new Error(error.message || "Error transaccional al crear el plan diario");
+  return data;
+}
+
+export async function actualizarItemPlanDiario(params: {
+  id: number;
+  consignatarioNombre: string;
+  lineaTransporte: string | null;
+  cantidadUnidades: number;
+  tipoUnidad: string;
+  materialDescripcion: string;
+  horaObjetivo: string | null;
+  observaciones: string | null;
+  estado: PlanDiarioItem["estado"];
+  fotosEvidencia: string[];
+}) {
+  const { error } = await supabase.rpc("actualizar_plan_diario_scrap", {
+    p_id: params.id,
+    p_consignatario_nombre: params.consignatarioNombre,
+    p_linea_transporte: params.lineaTransporte,
+    p_cantidad_unidades: params.cantidadUnidades,
+    p_tipo_unidad: params.tipoUnidad,
+    p_material_descripcion: params.materialDescripcion,
+    p_hora_objetivo: params.horaObjetivo,
+    p_observaciones: params.observaciones,
+    p_estado: params.estado,
+    p_fotos_evidencia: params.fotosEvidencia,
+  });
+  if (error) throw new Error(error.message || "Error al actualizar partida del plan");
 }
 
 export async function actualizarEstadoPlanDiario(

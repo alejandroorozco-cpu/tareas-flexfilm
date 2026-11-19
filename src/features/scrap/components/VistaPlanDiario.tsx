@@ -4,18 +4,29 @@ import {
   Plus,
   Send,
   Trash2,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
   Award,
   Loader2,
-  XCircle,
+  Camera,
+  Image as ImageIcon,
+  Pencil,
+  X,
+  Check,
+  Truck,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { PlanDiarioItem, Consignatario, LineaTransporte, RemisionHistorial, TicketBascula } from "../types";
+import type {
+  PlanDiarioItem,
+  Consignatario,
+  LineaTransporte,
+  RemisionHistorial,
+  TicketBascula,
+  NuevaLineaPlanInput,
+} from "../types";
 import {
   listarPlanDiario,
-  crearItemPlanDiario,
+  crearLotePlanDiario,
+  actualizarItemPlanDiario,
   actualizarEstadoPlanDiario,
   eliminarItemPlanDiario,
   listarCorreosPlan,
@@ -25,6 +36,27 @@ import {
 } from "../services/scrapService";
 
 const APPS_SCRIPT_URL = import.meta.env.VITE_SCRAP_APPS_SCRIPT_URL as string | undefined;
+
+const TIPOS_UNIDAD_SUGERIDOS = [
+  "GÓNDOLA",
+  "CAMIONETA CON REMOLQUE",
+  "CAJA SECA 53'",
+  "TORTON",
+  "RABÓN",
+  "PLATAFORMA",
+  "ROLL-OFF / CONTENEDOR",
+];
+
+interface LineaBorrador {
+  id_temp: string;
+  cantidad_unidades: string;
+  tipo_unidad: string;
+  material_descripcion: string;
+  hora_objetivo: string;
+  observaciones: string;
+  archivos: File[];
+  previews: string[];
+}
 
 interface Props {
   consignatarios: Consignatario[];
@@ -45,12 +77,77 @@ function hoyISO(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 }
 
+function crearLineaBorradorVacia(): LineaBorrador {
+  return {
+    id_temp: String(Date.now() + Math.random()),
+    cantidad_unidades: "1",
+    tipo_unidad: "GÓNDOLA",
+    material_descripcion: "",
+    hora_objetivo: "09:00",
+    observaciones: "",
+    archivos: [],
+    previews: [],
+  };
+}
+
+async function comprimirImagenEvidencia(file: File): Promise<Blob> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.src = ev.target?.result as string;
+      img.onload = () => {
+        const MAX = 1280;
+        let w = img.width;
+        let h = img.height;
+        if (w > MAX || h > MAX) {
+          if (w > h) {
+            h = Math.round((h * MAX) / w);
+            w = MAX;
+          } else {
+            w = Math.round((w * MAX) / h);
+            h = MAX;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((blob) => resolve(blob || file), "image/jpeg", 0.8);
+      };
+      img.onerror = () => resolve(file);
+    };
+    reader.onerror = () => resolve(file);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function subirFotoCloudinary(file: File): Promise<string> {
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME as string | undefined;
+  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET as string | undefined;
+
+  if (!cloudName || !uploadPreset) {
+    throw new Error("Falta configurar VITE_CLOUDINARY_CLOUD_NAME o VITE_CLOUDINARY_UPLOAD_PRESET");
+  }
+
+  const optimizada = await comprimirImagenEvidencia(file);
+  const formData = new FormData();
+  formData.append("file", optimizada, `plan_evidencia_${Date.now()}.jpg`);
+  formData.append("upload_preset", uploadPreset);
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) throw new Error("Error al subir foto de evidencia a Cloudinary");
+  const data = await res.json();
+  return data.secure_url as string;
+}
+
 export function VistaPlanDiario({
   consignatarios,
   lineasTransporte,
-  cajas,
-  placas,
-  conductores,
   usuarioEmail,
 }: Props) {
   const [fechaFiltro, setFechaFiltro] = useState<string>(mananaISO());
@@ -59,24 +156,39 @@ export function VistaPlanDiario({
   const [remisiones, setRemisiones] = useState<RemisionHistorial[]>([]);
   const [ticketsBascula, setTicketsBascula] = useState<TicketBascula[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [guardandoPlan, setGuardandoPlan] = useState(false);
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
 
-  const [form, setForm] = useState({
-    consignatario_nombre: consignatarios[0]?.nombre || "Residuos Industriales Mexicanos SA de CV",
-    linea_transporte: lineasTransporte[0]?.nombre || "Reciclados del puerto",
-    caja_no: cajas[0] || "1",
-    placas_caja: placas[0] || "",
-    conductor: conductores[0] || "",
-    material_descripcion: "",
-    cantidad_estimada: "",
-    unidad: "KG",
-    hora_objetivo: "10:00",
-    observaciones: "",
-  });
+  // Encabezado del lote a programar
+  const [consignatarioNombre, setConsignatarioNombre] = useState(
+    consignatarios[0]?.nombre || "Residuos Industriales Mexicanos SA de CV"
+  );
+  const [lineaTransporte, setLineaTransporte] = useState(
+    lineasTransporte[0]?.nombre || "Reciclados del puerto"
+  );
+  const [lineasBorrador, setLineasBorrador] = useState<LineaBorrador[]>([crearLineaBorradorVacia()]);
+
+  // Estado para edición CRUD en línea de una partida ya guardada
+  const [editandoId, setEditandoId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<{
+    consignatario_nombre: string;
+    linea_transporte: string;
+    cantidad_unidades: string;
+    tipo_unidad: string;
+    material_descripcion: string;
+    hora_objetivo: string;
+    observaciones: string;
+    estado: PlanDiarioItem["estado"];
+    fotos_evidencia: string[];
+  } | null>(null);
+  const [subiendoFotoEdit, setSubiendoFotoEdit] = useState(false);
+
+  // Galería modal rápida para ver evidencias
+  const [galeriaModal, setGaleriaModal] = useState<{ titulo: string; fotos: string[] } | null>(null);
 
   useEffect(() => {
-    if (consignatarios.length > 0 && !form.consignatario_nombre) {
-      setForm((p) => ({ ...p, consignatario_nombre: consignatarios[0].nombre }));
+    if (consignatarios.length > 0 && !consignatarioNombre) {
+      setConsignatarioNombre(consignatarios[0].nombre);
     }
   }, [consignatarios]);
 
@@ -108,7 +220,6 @@ export function VistaPlanDiario({
     void cargarTodo();
   }, [fechaFiltro]);
 
-  // Alerta de límite 4:00 PM cuando se planea para mañana
   const alertaHoraLimite = useMemo(() => {
     const ahora = new Date();
     const hora = ahora.getHours();
@@ -123,34 +234,178 @@ export function VistaPlanDiario({
     return null;
   }, [fechaFiltro, planes]);
 
-  const handleAgregarPlan = async (e: React.FormEvent) => {
+  // Manipulación de líneas múltiples (+)
+  const agregarLineaBorrador = () => {
+    setLineasBorrador((prev) => [...prev, crearLineaBorradorVacia()]);
+  };
+
+  const eliminarLineaBorrador = (idx: number) => {
+    if (lineasBorrador.length === 1) return;
+    setLineasBorrador((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const actualizarLineaBorrador = (idx: number, campo: keyof LineaBorrador, valor: any) => {
+    setLineasBorrador((prev) => {
+      const copia = [...prev];
+      copia[idx] = { ...copia[idx], [campo]: valor };
+      return copia;
+    });
+  };
+
+  const handleAgregarFotosBorrador = (idx: number, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const nuevosArchivos = Array.from(files);
+    const nuevasPreviews = nuevosArchivos.map((f) => URL.createObjectURL(f));
+    setLineasBorrador((prev) => {
+      const copia = [...prev];
+      copia[idx] = {
+        ...copia[idx],
+        archivos: [...copia[idx].archivos, ...nuevosArchivos],
+        previews: [...copia[idx].previews, ...nuevasPreviews],
+      };
+      return copia;
+    });
+  };
+
+  const quitarFotoBorrador = (idxLinea: number, idxFoto: number) => {
+    setLineasBorrador((prev) => {
+      const copia = [...prev];
+      copia[idxLinea] = {
+        ...copia[idxLinea],
+        archivos: copia[idxLinea].archivos.filter((_, i) => i !== idxFoto),
+        previews: copia[idxLinea].previews.filter((_, i) => i !== idxFoto),
+      };
+      return copia;
+    });
+  };
+
+  // Guardar Lote ACID
+  const handleGuardarLotePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.consignatario_nombre.trim() || !form.material_descripcion.trim()) {
-      toast.error("Selecciona un proveedor/consignatario y describe qué va a salir");
+    if (!consignatarioNombre.trim()) {
+      toast.error("Selecciona un proveedor / consignatario");
       return;
     }
+
+    for (let i = 0; i < lineasBorrador.length; i++) {
+      const l = lineasBorrador[i];
+      if (!Number(l.cantidad_unidades) || Number(l.cantidad_unidades) <= 0) {
+        toast.error(`Revisa la cantidad de unidades en la línea #${i + 1}`);
+        return;
+      }
+      if (!l.tipo_unidad.trim()) {
+        toast.error(`Selecciona el tipo de unidad en la línea #${i + 1}`);
+        return;
+      }
+      if (!l.material_descripcion.trim()) {
+        toast.error(`Describe el material que va a retirar en la línea #${i + 1}`);
+        return;
+      }
+    }
+
+    setGuardandoPlan(true);
     try {
-      await crearItemPlanDiario({
-        fecha_plan: fechaFiltro,
-        consignatario_nombre: form.consignatario_nombre.trim(),
-        linea_transporte: form.linea_transporte || null,
-        caja_no: form.caja_no || null,
-        placas_caja: form.placas_caja || null,
-        conductor: form.conductor || null,
-        material_descripcion: form.material_descripcion.trim(),
-        codigo_material: null,
-        cantidad_estimada: Number(form.cantidad_estimada) || 0,
-        unidad: form.unidad,
-        hora_objetivo: form.hora_objetivo || null,
-        observaciones: form.observaciones.trim() || null,
-        estado: "PROGRAMADO",
-        creado_por: usuarioEmail || null,
+      const partidasPreparadas: NuevaLineaPlanInput[] = [];
+
+      for (let i = 0; i < lineasBorrador.length; i++) {
+        const l = lineasBorrador[i];
+        const urlsSubidas: string[] = [];
+        if (l.archivos.length > 0) {
+          toast.loading(`Subiendo ${l.archivos.length} foto(s) de la línea #${i + 1}...`, { id: "upload-plan" });
+          for (const file of l.archivos) {
+            const url = await subirFotoCloudinary(file);
+            urlsSubidas.push(url);
+          }
+        }
+        partidasPreparadas.push({
+          cantidad_unidades: Number(l.cantidad_unidades),
+          tipo_unidad: l.tipo_unidad.trim().toUpperCase(),
+          material_descripcion: l.material_descripcion.trim(),
+          hora_objetivo: l.hora_objetivo || "",
+          observaciones: l.observaciones.trim(),
+          fotos_evidencia: urlsSubidas,
+        });
+      }
+
+      toast.dismiss("upload-plan");
+
+      await crearLotePlanDiario({
+        fechaPlan: fechaFiltro,
+        consignatarioNombre,
+        lineaTransporte,
+        creadoPor: usuarioEmail,
+        partidas: partidasPreparadas,
       });
-      toast.success("✅ Partida agregada al plan del " + fechaFiltro);
-      setForm((p) => ({ ...p, material_descripcion: "", cantidad_estimada: "", observaciones: "" }));
+
+      toast.success(`✅ Se guardaron ${partidasPreparadas.length} línea(s) en el plan del ${fechaFiltro}`);
+      setLineasBorrador([crearLineaBorradorVacia()]);
+      await cargarTodo();
+    } catch (err: any) {
+      toast.dismiss("upload-plan");
+      toast.error("No se pudo guardar el plan: " + err.message);
+    } finally {
+      setGuardandoPlan(false);
+    }
+  };
+
+  // Edición CRUD de una fila existente
+  const iniciarEdicion = (p: PlanDiarioItem) => {
+    setEditandoId(p.id);
+    setEditForm({
+      consignatario_nombre: p.consignatario_nombre,
+      linea_transporte: p.linea_transporte || "",
+      cantidad_unidades: String(p.cantidad_unidades || 1),
+      tipo_unidad: p.tipo_unidad || "GÓNDOLA",
+      material_descripcion: p.material_descripcion,
+      hora_objetivo: p.hora_objetivo || "09:00",
+      observaciones: p.observaciones || "",
+      estado: p.estado,
+      fotos_evidencia: p.fotos_evidencia || [],
+    });
+  };
+
+  const handleSubirFotoEnEdicion = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !editForm) return;
+    setSubiendoFotoEdit(true);
+    try {
+      const nuevasUrls: string[] = [];
+      for (const f of Array.from(files)) {
+        const url = await subirFotoCloudinary(f);
+        nuevasUrls.push(url);
+      }
+      setEditForm({
+        ...editForm,
+        fotos_evidencia: [...editForm.fotos_evidencia, ...nuevasUrls],
+      });
+      toast.success(`📸 ${nuevasUrls.length} foto(s) agregada(s)`);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSubiendoFotoEdit(false);
+    }
+  };
+
+  const guardarEdicionFila = async (id: number) => {
+    if (!editForm) return;
+    try {
+      await actualizarItemPlanDiario({
+        id,
+        consignatarioNombre: editForm.consignatario_nombre,
+        lineaTransporte: editForm.linea_transporte || null,
+        cantidadUnidades: Number(editForm.cantidad_unidades) || 1,
+        tipoUnidad: editForm.tipo_unidad,
+        materialDescripcion: editForm.material_descripcion,
+        horaObjetivo: editForm.hora_objetivo || null,
+        observaciones: editForm.observaciones || null,
+        estado: editForm.estado,
+        fotosEvidencia: editForm.fotos_evidencia,
+      });
+      toast.success("✅ Partida actualizada correctamente");
+      setEditandoId(null);
+      setEditForm(null);
       await cargarTodo();
     } catch (e: any) {
-      toast.error("Error al guardar: " + e.message);
+      toast.error(e.message);
     }
   };
 
@@ -163,7 +418,7 @@ export function VistaPlanDiario({
     try {
       const destinatarios = await listarCorreosPlan();
       if (destinatarios.length === 0) {
-        toast.error("Configura primero los destinatarios en la pestaña Configuración → Correos del Plan Diario");
+        toast.error("Configura primero los destinatarios en Configuración → Correos del Plan Diario");
         return;
       }
       if (!APPS_SCRIPT_URL) {
@@ -196,17 +451,17 @@ export function VistaPlanDiario({
     }
   };
 
-  // Cálculo de Cumplimiento por Proveedor (últimos 30 días)
+  // Ranking de Cumplimiento por Proveedor (unidades programadas vs cumplidas)
   const rankingProveedores = useMemo(() => {
     const mapa: Record<
       string,
       {
         proveedor: string;
-        programados: number;
-        cumplidos: number;
-        parciales: number;
-        cancelados: number;
-        kgEstimados: number;
+        unidadesProgramadas: number;
+        unidadesCumplidas: number;
+        partidasProgramadas: number;
+        partidasCumplidas: number;
+        partidasParciales: number;
         kgReales: number;
         ticketsPesados: number;
       }
@@ -217,23 +472,28 @@ export function VistaPlanDiario({
       if (!mapa[key]) {
         mapa[key] = {
           proveedor: key,
-          programados: 0,
-          cumplidos: 0,
-          parciales: 0,
-          cancelados: 0,
-          kgEstimados: 0,
+          unidadesProgramadas: 0,
+          unidadesCumplidas: 0,
+          partidasProgramadas: 0,
+          partidasCumplidas: 0,
+          partidasParciales: 0,
           kgReales: 0,
           ticketsPesados: 0,
         };
       }
+      const cantU = Number(p.cantidad_unidades) || 1;
       if (p.estado !== "CANCELADO") {
-        mapa[key].programados += 1;
-        mapa[key].kgEstimados += Number(p.cantidad_estimada) || 0;
-      } else {
-        mapa[key].cancelados += 1;
+        mapa[key].partidasProgramadas += 1;
+        mapa[key].unidadesProgramadas += cantU;
       }
-      if (p.estado === "CUMPLIDO") mapa[key].cumplidos += 1;
-      if (p.estado === "PARCIAL") mapa[key].parciales += 1;
+      if (p.estado === "CUMPLIDO") {
+        mapa[key].partidasCumplidas += 1;
+        mapa[key].unidadesCumplidas += cantU;
+      }
+      if (p.estado === "PARCIAL") {
+        mapa[key].partidasParciales += 1;
+        mapa[key].unidadesCumplidas += cantU * 0.5;
+      }
     });
 
     remisiones.forEach((r) => {
@@ -241,11 +501,11 @@ export function VistaPlanDiario({
       if (!mapa[key]) {
         mapa[key] = {
           proveedor: key,
-          programados: 0,
-          cumplidos: 0,
-          parciales: 0,
-          cancelados: 0,
-          kgEstimados: 0,
+          unidadesProgramadas: 0,
+          unidadesCumplidas: 0,
+          partidasProgramadas: 0,
+          partidasCumplidas: 0,
+          partidasParciales: 0,
           kgReales: 0,
           ticketsPesados: 0,
         };
@@ -260,16 +520,19 @@ export function VistaPlanDiario({
 
     return Object.values(mapa)
       .map((item) => {
-        const puntos = item.cumplidos + item.parciales * 0.5;
-        const pct = item.programados > 0 ? Math.round((puntos / item.programados) * 100) : item.kgReales > 0 ? 100 : 0;
+        const pct =
+          item.unidadesProgramadas > 0
+            ? Math.round((item.unidadesCumplidas / item.unidadesProgramadas) * 100)
+            : item.kgReales > 0
+            ? 100
+            : 0;
         return { ...item, pct };
       })
-      .sort((a, b) => b.programados - a.programados);
+      .sort((a, b) => b.unidadesProgramadas - a.unidadesProgramadas);
   }, [todosPlanesMes, remisiones, ticketsBascula]);
 
   return (
     <div className="space-y-6">
-      {/* ALERTA HORA LÍMITE 4 PM */}
       {alertaHoraLimite && (
         <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-xl flex items-center gap-3 text-amber-900 text-sm font-semibold">
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
@@ -277,16 +540,16 @@ export function VistaPlanDiario({
         </div>
       )}
 
-      {/* CABECERA Y SELECTOR DE FECHA */}
+      {/* CABECERA */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="p-3 bg-amber-100 text-amber-700 rounded-xl">
             <CalendarClock className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Plan Diario de Salidas (Corte 4:00 PM)</h2>
+            <h2 className="text-lg font-bold text-slate-900">Plan Diario de Unidades y Retiros (Corte 4:00 PM)</h2>
             <p className="text-xs text-slate-500">
-              Programa lo que saldrá al día siguiente, avisa por correo y mide el cumplimiento real del proveedor.
+              Solicita góndolas o camionetas por material, adjunta fotos de evidencia y controla el cumplimiento real.
             </p>
           </div>
         </div>
@@ -328,16 +591,29 @@ export function VistaPlanDiario({
         </div>
       </div>
 
-      {/* FORMULARIO PARA AGREGAR AL PLAN */}
-      <form onSubmit={handleAgregarPlan} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">➕ Programar Salida para {fechaFiltro}</h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Proveedor / Consignatario *</label>
+      {/* FORMULARIO MULTI-LÍNEA CON BOTÓN "+" Y EVIDENCIAS */}
+      <form onSubmit={handleGuardarLotePlan} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+            ➕ Programar Unidades para el {fechaFiltro}
+          </h3>
+          <button
+            type="button"
+            onClick={agregarLineaBorrador}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 shadow-xs"
+          >
+            <Plus className="w-4 h-4" /> Agregar otra línea
+          </button>
+        </div>
+
+        {/* Proveedor y Línea de Transporte del Lote */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Proveedor / Consignatario *</label>
             <select
-              value={form.consignatario_nombre}
-              onChange={(e) => setForm({ ...form, consignatario_nombre: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              value={consignatarioNombre}
+              onChange={(e) => setConsignatarioNombre(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-semibold"
             >
               {consignatarios.map((c) => (
                 <option key={c.id} value={c.nombre}>
@@ -351,10 +627,10 @@ export function VistaPlanDiario({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Línea Transporte</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Línea de Transporte</label>
             <select
-              value={form.linea_transporte}
-              onChange={(e) => setForm({ ...form, linea_transporte: e.target.value })}
+              value={lineaTransporte}
+              onChange={(e) => setLineaTransporte(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
             >
               {lineasTransporte.map((l) => (
@@ -365,95 +641,144 @@ export function VistaPlanDiario({
               {lineasTransporte.length === 0 && <option value="Reciclados del puerto">Reciclados del puerto</option>}
             </select>
           </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Hora Estimada</label>
-            <input
-              type="time"
-              value={form.hora_objetivo}
-              onChange={(e) => setForm({ ...form, hora_objetivo: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">¿Qué material / carga va a salir? *</label>
-            <input
-              type="text"
-              value={form.material_descripcion}
-              onChange={(e) => setForm({ ...form, material_descripcion: e.target.value })}
-              placeholder="Ej. 1 Caja de Film PET, tarimas de cartón y núcleo..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad Estimada</label>
-            <div className="flex gap-1">
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={form.cantidad_estimada}
-                onChange={(e) => setForm({ ...form, cantidad_estimada: e.target.value })}
-                placeholder="0"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-              />
-              <select
-                value={form.unidad}
-                onChange={(e) => setForm({ ...form, unidad: e.target.value })}
-                className="px-2 py-2 text-xs font-bold border border-slate-300 rounded-lg bg-slate-50"
-              >
-                <option value="KG">KG</option>
-                <option value="CAJAS">CAJAS</option>
-                <option value="TARIMAS">TARIMAS</option>
-                <option value="PIEZA">PIEZA</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Caja / Placas (opcional)</label>
-            <div className="flex gap-1">
-              <input
-                type="text"
-                value={form.caja_no}
-                onChange={(e) => setForm({ ...form, caja_no: e.target.value.toUpperCase() })}
-                placeholder="Caja"
-                className="w-1/2 px-2 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                value={form.placas_caja}
-                onChange={(e) => setForm({ ...form, placas_caja: e.target.value.toUpperCase() })}
-                placeholder="Placas"
-                className="w-1/2 px-2 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-          </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 justify-between items-center pt-1">
-          <input
-            type="text"
-            value={form.observaciones}
-            onChange={(e) => setForm({ ...form, observaciones: e.target.value })}
-            placeholder="Notas para el proveedor o logística (ej. traer caja limpia, maniobra temprano)..."
-            className="w-full sm:flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
+        {/* Filas dinámicas de solicitud de unidades */}
+        <div className="space-y-3">
+          {lineasBorrador.map((linea, idx) => (
+            <div key={linea.id_temp} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-amber-600" /> Solicitud #{idx + 1}
+                </span>
+                {lineasBorrador.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => eliminarLineaBorrador(idx)}
+                    className="text-xs text-red-600 hover:bg-red-50 px-2 py-1 rounded flex items-center gap-1 font-semibold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Quitar línea
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Cant. Unidades *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={linea.cantidad_unidades}
+                    onChange={(e) => actualizarLineaBorrador(idx, "cantidad_unidades", e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-extrabold text-center border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Tipo de Unidad *</label>
+                  <input
+                    list={`tipos-unidad-${idx}`}
+                    value={linea.tipo_unidad}
+                    onChange={(e) => actualizarLineaBorrador(idx, "tipo_unidad", e.target.value.toUpperCase())}
+                    placeholder="Ej. GÓNDOLA"
+                    className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg bg-white uppercase"
+                  />
+                  <datalist id={`tipos-unidad-${idx}`}>
+                    {TIPOS_UNIDAD_SUGERIDOS.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div className="md:col-span-5">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Material que va a retirar *</label>
+                  <input
+                    type="text"
+                    value={linea.material_descripcion}
+                    onChange={(e) => actualizarLineaBorrador(idx, "material_descripcion", e.target.value)}
+                    placeholder="Ej. Contaminado, metalizado y PCR / Tarimas de venta..."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Llegada a Planta *</label>
+                  <input
+                    type="time"
+                    value={linea.hora_objetivo}
+                    onChange={(e) => actualizarLineaBorrador(idx, "hora_objetivo", e.target.value)}
+                    className="w-full px-2.5 py-2 text-sm font-mono font-bold border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between pt-1">
+                <input
+                  type="text"
+                  value={linea.observaciones}
+                  onChange={(e) => actualizarLineaBorrador(idx, "observaciones", e.target.value)}
+                  placeholder="Observaciones de esta carga (opcional)..."
+                  className="w-full sm:flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-100">
+                    <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Adjuntar Fotos Evidencia ({linea.archivos.length})</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => handleAgregarFotosBorrador(idx, e.target.files)}
+                    />
+                  </label>
+
+                  {linea.previews.map((src, fIdx) => (
+                    <div key={fIdx} className="relative group">
+                      <img src={src} alt="Evidencia" className="w-9 h-9 object-cover rounded border border-slate-300" />
+                      <button
+                        type="button"
+                        onClick={() => quitarFotoBorrador(idx, fIdx)}
+                        className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full p-0.5 shadow"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-between items-center pt-2">
+          <button
+            type="button"
+            onClick={agregarLineaBorrador}
+            className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1"
+          >
+            <Plus className="w-4 h-4" /> Añadir otra línea de unidades
+          </button>
+
           <button
             type="submit"
-            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-5 py-2 bg-slate-900 text-white font-bold text-sm rounded-lg hover:bg-slate-800"
+            disabled={guardandoPlan}
+            className="flex items-center gap-2 px-6 py-2.5 bg-slate-900 text-white font-bold text-sm rounded-xl hover:bg-slate-800 disabled:opacity-50 shadow-sm"
           >
-            <Plus className="w-4 h-4" /> Agregar al Plan
+            {guardandoPlan ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            Guardar {lineasBorrador.length} Línea(s) en el Plan
           </button>
         </div>
       </form>
 
-      {/* TABLA DEL PLAN DEL DÍA */}
+      {/* TABLA DEL PLAN DEL DÍA (CON CRUD COMPLETO Y EVIDENCIAS) */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-          <h3 className="text-sm font-bold text-slate-800">📋 Partidas Programadas ({planes.length})</h3>
+          <h3 className="text-sm font-bold text-slate-800">
+            📋 Programa de Salidas del {fechaFiltro} ({planes.reduce((acc, p) => acc + (p.cantidad_unidades || 1), 0)} unidades en {planes.length} partidas)
+          </h3>
           {planes.length > 0 && (
             <span
               className={`text-xs font-bold px-2.5 py-1 rounded-full ${
@@ -462,7 +787,7 @@ export function VistaPlanDiario({
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {planes.every((p) => p.correo_enviado) ? "✅ Plan Notificado por Correo" : "⏳ Pendiente de Notificar"}
+              {planes.every((p) => p.correo_enviado) ? "✅ Notificado por Correo" : "⏳ Sin Notificar"}
             </span>
           )}
         </div>
@@ -470,95 +795,276 @@ export function VistaPlanDiario({
         {cargando ? (
           <div className="p-8 text-center text-slate-400">Cargando plan...</div>
         ) : planes.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm">No hay salidas programadas para {fechaFiltro}.</div>
+          <div className="p-8 text-center text-slate-400 text-sm">No hay unidades programadas para {fechaFiltro}.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-100 text-slate-600 uppercase font-bold">
                 <tr>
-                  <th className="p-3">Hora</th>
-                  <th className="p-3">Proveedor / Consignatario</th>
-                  <th className="p-3">Material / Carga</th>
-                  <th className="p-3 text-right">Estimado</th>
-                  <th className="p-3">Transporte</th>
-                  <th className="p-3 text-center">Estado Cumplimiento</th>
+                  <th className="p-3">Llegada Planta</th>
+                  <th className="p-3">Proveedor</th>
+                  <th className="p-3">Unidades Solicitadas</th>
+                  <th className="p-3">Material a Retirar</th>
+                  <th className="p-3 text-center">Evidencias</th>
+                  <th className="p-3 text-center">Cumplimiento</th>
                   <th className="p-3 text-center">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {planes.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="p-3 font-mono font-bold text-slate-700">{p.hora_objetivo || "—"}</td>
-                    <td className="p-3">
-                      <div className="font-bold text-slate-800">{p.consignatario_nombre}</div>
-                      {p.observaciones && <div className="text-[11px] text-slate-500">{p.observaciones}</div>}
-                    </td>
-                    <td className="p-3 font-medium text-slate-700">{p.material_descripcion}</td>
-                    <td className="p-3 text-right font-bold text-slate-800">
-                      {Number(p.cantidad_estimada).toLocaleString()} {p.unidad}
-                    </td>
-                    <td className="p-3 text-slate-600">
-                      <div>{p.linea_transporte || "—"}</div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        Caja: {p.caja_no || "-"} | Placas: {p.placas_caja || "-"}
-                      </div>
-                    </td>
-                    <td className="p-3 text-center">
-                      <select
-                        value={p.estado}
-                        onChange={async (e) => {
-                          await actualizarEstadoPlanDiario(p.id, e.target.value as PlanDiarioItem["estado"]);
-                          toast.success("Estado actualizado");
-                          await cargarTodo();
-                        }}
-                        className={`px-2 py-1 rounded-lg font-bold text-xs border outline-none ${
-                          p.estado === "CUMPLIDO"
-                            ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                            : p.estado === "PARCIAL"
-                            ? "bg-amber-100 text-amber-800 border-amber-300"
-                            : p.estado === "CANCELADO"
-                            ? "bg-red-100 text-red-800 border-red-300"
-                            : "bg-blue-50 text-blue-800 border-blue-200"
-                        }`}
-                      >
-                        <option value="PROGRAMADO">⏳ Programado</option>
-                        <option value="CUMPLIDO">✅ Cumplido</option>
-                        <option value="PARCIAL">⚠️ Parcial</option>
-                        <option value="CANCELADO">❌ Incumplido / Cancelado</option>
-                      </select>
-                      {p.remision_no_cumplida && (
-                        <div className="text-[10px] font-mono text-emerald-700 mt-1">Folio: {p.remision_no_cumplida}</div>
-                      )}
-                    </td>
-                    <td className="p-3 text-center">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await eliminarItemPlanDiario(p.id);
-                          toast.success("Partida eliminada");
-                          await cargarTodo();
-                        }}
-                        className="p-1.5 text-red-500 hover:bg-red-50 rounded"
-                        title="Eliminar del plan"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {planes.map((p) => {
+                  const enEdicion = editandoId === p.id && editForm !== null;
+
+                  if (enEdicion) {
+                    return (
+                      <tr key={p.id} className="bg-amber-50/60">
+                        <td className="p-2">
+                          <input
+                            type="time"
+                            value={editForm.hora_objetivo}
+                            onChange={(e) => setEditForm({ ...editForm, hora_objetivo: e.target.value })}
+                            className="px-2 py-1 border border-slate-300 rounded bg-white font-mono"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={editForm.consignatario_nombre}
+                            onChange={(e) => setEditForm({ ...editForm, consignatario_nombre: e.target.value })}
+                            className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-semibold"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <div className="flex gap-1">
+                            <input
+                              type="number"
+                              min="1"
+                              value={editForm.cantidad_unidades}
+                              onChange={(e) => setEditForm({ ...editForm, cantidad_unidades: e.target.value })}
+                              className="w-14 px-2 py-1 border border-slate-300 rounded bg-white font-bold text-center"
+                            />
+                            <input
+                              type="text"
+                              value={editForm.tipo_unidad}
+                              onChange={(e) => setEditForm({ ...editForm, tipo_unidad: e.target.value.toUpperCase() })}
+                              className="w-36 px-2 py-1 border border-slate-300 rounded bg-white uppercase"
+                            />
+                          </div>
+                        </td>
+                        <td className="p-2 space-y-1">
+                          <input
+                            type="text"
+                            value={editForm.material_descripcion}
+                            onChange={(e) => setEditForm({ ...editForm, material_descripcion: e.target.value })}
+                            className="w-full px-2 py-1 border border-slate-300 rounded bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={editForm.observaciones}
+                            onChange={(e) => setEditForm({ ...editForm, observaciones: e.target.value })}
+                            placeholder="Notas..."
+                            className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-2 text-center">
+                          <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-300 rounded text-[11px] font-bold">
+                            {subiendoFotoEdit ? <Loader2 className="w-3 h-3 animate-spin" /> : <Camera className="w-3 h-3 text-emerald-600" />}
+                            +{editForm.fotos_evidencia.length}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => handleSubirFotoEnEdicion(e.target.files)}
+                            />
+                          </label>
+                        </td>
+                        <td className="p-2 text-center">
+                          <select
+                            value={editForm.estado}
+                            onChange={(e) => setEditForm({ ...editForm, estado: e.target.value as PlanDiarioItem["estado"] })}
+                            className="px-2 py-1 border border-slate-300 rounded bg-white font-bold"
+                          >
+                            <option value="PROGRAMADO">⏳ Programado</option>
+                            <option value="CUMPLIDO">✅ Cumplido</option>
+                            <option value="PARCIAL">⚠️ Parcial</option>
+                            <option value="CANCELADO">❌ Incumplido</option>
+                          </select>
+                        </td>
+                        <td className="p-2 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => guardarEdicionFila(p.id)}
+                              className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                              title="Guardar cambios"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditandoId(null);
+                                setEditForm(null);
+                              }}
+                              className="p-1.5 bg-slate-200 text-slate-700 rounded hover:bg-slate-300"
+                              title="Cancelar"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  const fotos = p.fotos_evidencia || [];
+
+                  return (
+                    <tr key={p.id} className="hover:bg-slate-50">
+                      <td className="p-3 font-mono font-bold text-slate-800">{p.hora_objetivo || "—"}</td>
+                      <td className="p-3">
+                        <div className="font-bold text-slate-800">{p.consignatario_nombre}</div>
+                        {p.linea_transporte && <div className="text-[11px] text-slate-500">{p.linea_transporte}</div>}
+                      </td>
+                      <td className="p-3">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 text-white font-extrabold">
+                          {p.cantidad_unidades || 1} × {p.tipo_unidad || "UNIDAD"}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-slate-800">{p.material_descripcion}</div>
+                        {p.observaciones && <div className="text-[11px] text-slate-500 mt-0.5">{p.observaciones}</div>}
+                      </td>
+                      <td className="p-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {fotos.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGaleriaModal({
+                                  titulo: `${p.cantidad_unidades} ${p.tipo_unidad} — ${p.material_descripcion}`,
+                                  fotos,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg font-bold hover:bg-emerald-100"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" /> {fotos.length} foto(s)
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">Sin fotos</span>
+                          )}
+                          <label
+                            className="cursor-pointer p-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-600"
+                            title="Subir foto de evidencia a esta partida"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={async (e) => {
+                                const files = e.target.files;
+                                if (!files || files.length === 0) return;
+                                toast.loading("Subiendo evidencia...", { id: "foto-rapida" });
+                                try {
+                                  const nuevas: string[] = [];
+                                  for (const f of Array.from(files)) {
+                                    nuevas.push(await subirFotoCloudinary(f));
+                                  }
+                                  await actualizarItemPlanDiario({
+                                    id: p.id,
+                                    consignatarioNombre: p.consignatario_nombre,
+                                    lineaTransporte: p.linea_transporte,
+                                    cantidadUnidades: p.cantidad_unidades || 1,
+                                    tipoUnidad: p.tipo_unidad || "GÓNDOLA",
+                                    materialDescripcion: p.material_descripcion,
+                                    horaObjetivo: p.hora_objetivo,
+                                    observaciones: p.observaciones,
+                                    estado: p.estado,
+                                    fotosEvidencia: [...fotos, ...nuevas],
+                                  });
+                                  toast.dismiss("foto-rapida");
+                                  toast.success("📸 Evidencia guardada");
+                                  await cargarTodo();
+                                } catch (err: any) {
+                                  toast.dismiss("foto-rapida");
+                                  toast.error(err.message);
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </td>
+                      <td className="p-3 text-center">
+                        <select
+                          value={p.estado}
+                          onChange={async (e) => {
+                            await actualizarEstadoPlanDiario(p.id, e.target.value as PlanDiarioItem["estado"]);
+                            toast.success("Estado actualizado");
+                            await cargarTodo();
+                          }}
+                          className={`px-2 py-1 rounded-lg font-bold text-xs border outline-none ${
+                            p.estado === "CUMPLIDO"
+                              ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                              : p.estado === "PARCIAL"
+                              ? "bg-amber-100 text-amber-800 border-amber-300"
+                              : p.estado === "CANCELADO"
+                              ? "bg-red-100 text-red-800 border-red-300"
+                              : "bg-blue-50 text-blue-800 border-blue-200"
+                          }`}
+                        >
+                          <option value="PROGRAMADO">⏳ Programado</option>
+                          <option value="CUMPLIDO">✅ Cumplido</option>
+                          <option value="PARCIAL">⚠️ Parcial</option>
+                          <option value="CANCELADO">❌ Incumplido</option>
+                        </select>
+                        {p.remision_no_cumplida && (
+                          <div className="text-[10px] font-mono text-emerald-700 mt-1">Folio: {p.remision_no_cumplida}</div>
+                        )}
+                      </td>
+                      <td className="p-3 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => iniciarEdicion(p)}
+                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded"
+                            title="Editar partida"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await eliminarItemPlanDiario(p.id);
+                              toast.success("Partida eliminada");
+                              await cargarTodo();
+                            }}
+                            className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                            title="Eliminar del plan"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
 
-      {/* MEDIDOR DE CUMPLIMIENTO POR PROVEEDOR (ÚLTIMOS 30 DÍAS) */}
+      {/* RANKING DE CUMPLIMIENTO POR PROVEEDOR (UNIDADES PROGRAMADAS VS CUMPLIDAS) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
         <div className="flex items-center gap-2 mb-4">
           <Award className="w-5 h-5 text-emerald-600" />
           <div>
-            <h3 className="text-base font-bold text-slate-900">Nivel de Cumplimiento por Proveedor (Últimos 30 días)</h3>
-            <p className="text-xs text-slate-500">Compara las salidas programadas contra las cumplidas, tickets pesados en báscula y kg reales retirados.</p>
+            <h3 className="text-base font-bold text-slate-900">Control Real de Cumplimiento por Proveedor (Últimos 30 días)</h3>
+            <p className="text-xs text-slate-500">
+              Mide unidades solicitadas vs. unidades cumplidas, tickets pesados en báscula y kilogramos retirados.
+            </p>
           </div>
         </div>
 
@@ -567,8 +1073,8 @@ export function VistaPlanDiario({
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold">
               <tr>
                 <th className="p-3">Proveedor / Consignatario</th>
-                <th className="p-3 text-center">Programados</th>
-                <th className="p-3 text-center">Cumplidos</th>
+                <th className="p-3 text-center">Unidades Pedidas</th>
+                <th className="p-3 text-center">Unidades Cumplidas</th>
                 <th className="p-3 text-center">Tickets Báscula</th>
                 <th className="p-3 text-right">Kg Retirados (Real)</th>
                 <th className="p-3 w-48">% Cumplimiento</th>
@@ -578,19 +1084,19 @@ export function VistaPlanDiario({
               {rankingProveedores.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-6 text-center text-slate-400">
-                    Aún no hay historial suficiente para calcular cumplimiento.
+                    Aún no hay registros suficientes en los últimos 30 días.
                   </td>
                 </tr>
               ) : (
                 rankingProveedores.map((prov) => (
                   <tr key={prov.proveedor} className="hover:bg-slate-50">
                     <td className="p-3 font-bold text-slate-800">{prov.proveedor}</td>
-                    <td className="p-3 text-center font-semibold">{prov.programados}</td>
-                    <td className="p-3 text-center font-bold text-emerald-700">
-                      {prov.cumplidos} {prov.parciales > 0 && <span className="text-amber-600">(+{prov.parciales} parc.)</span>}
-                    </td>
+                    <td className="p-3 text-center font-bold text-slate-700">{prov.unidadesProgramadas}</td>
+                    <td className="p-3 text-center font-bold text-emerald-700">{prov.unidadesCumplidas}</td>
                     <td className="p-3 text-center text-slate-600">{prov.ticketsPesados}</td>
-                    <td className="p-3 text-right font-bold text-slate-800">{prov.kgReales.toLocaleString("es-MX", { minimumFractionDigits: 2 })} Kg</td>
+                    <td className="p-3 text-right font-bold text-slate-800">
+                      {prov.kgReales.toLocaleString("es-MX", { minimumFractionDigits: 2 })} Kg
+                    </td>
                     <td className="p-3">
                       <div className="flex items-center gap-2">
                         <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
@@ -617,6 +1123,40 @@ export function VistaPlanDiario({
           </table>
         </div>
       </div>
+
+      {/* MODAL GALERÍA DE EVIDENCIAS */}
+      {galeriaModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setGaleriaModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
+              <h4 className="font-bold text-sm truncate pr-4">📸 Evidencias: {galeriaModal.titulo}</h4>
+              <button onClick={() => setGaleriaModal(null)} className="p-1 hover:bg-slate-800 rounded">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-100">
+              {galeriaModal.fotos.map((url, idx) => (
+                <a
+                  key={idx}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm hover:shadow-md transition"
+                >
+                  <img src={url} alt={`Evidencia ${idx + 1}`} className="w-full h-64 object-cover" />
+                  <div className="p-2 text-center text-xs font-bold text-blue-600">Abrir imagen completa #{idx + 1}</div>
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -114,6 +114,8 @@ export interface PlanDiarioItem {
   fecha_plan: string;
   consignatario_nombre: string;
   linea_transporte: string | null;
+  cantidad_unidades: number;
+  tipo_unidad: string;
   caja_no: string | null;
   placas_caja: string | null;
   conductor: string | null;
@@ -123,12 +125,22 @@ export interface PlanDiarioItem {
   unidad: string;
   hora_objetivo: string | null;
   observaciones: string | null;
+  fotos_evidencia: string[];
   estado: "PROGRAMADO" | "CUMPLIDO" | "PARCIAL" | "CANCELADO";
   remision_no_cumplida: string | null;
   correo_enviado: boolean;
   correo_enviado_en: string | null;
   creado_por: string | null;
   creado_en: string;
+}
+
+export interface NuevaLineaPlanInput {
+  cantidad_unidades: number;
+  tipo_unidad: string;
+  material_descripcion: string;
+  hora_objetivo: string;
+  observaciones: string;
+  fotos_evidencia: string[];
 }
 
 export interface TicketBascula {
