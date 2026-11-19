@@ -24,6 +24,7 @@ import type {
   RemisionHistorial,
   TicketBascula,
   NuevaLineaPlanInput,
+  MaterialScrap,
 } from "../types";
 import {
   listarPlanDiario,
@@ -35,6 +36,7 @@ import {
   marcarPlanCorreoEnviado,
   listarRemisionesHistorial,
   listarTodosTicketsBascula,
+  listarMateriales,
 } from "../services/scrapService";
 
 const APPS_SCRIPT_URL = import.meta.env.VITE_SCRAP_APPS_SCRIPT_URL as string | undefined;
@@ -49,16 +51,7 @@ const TIPOS_UNIDAD_SUGERIDOS = [
   "ROLL-OFF / CONTENEDOR",
 ];
 
-const FAMILIAS_MATERIAL_ML = [
-  "CONTAMINADO",
-  "METALIZADO",
-  "PCR",
-  "TARIMAS",
-  "CARTÓN",
-  "NÚCLEO",
-  "FILM LIMPIO",
-  "OTRO",
-];
+
 
 const NIVELES_PATIO = [
   { valor: 25, etiqueta: "25% (Bajo)" },
@@ -176,6 +169,7 @@ export function VistaPlanDiario({
 }: Props) {
   const [fechaFiltro, setFechaFiltro] = useState<string>(mananaISO());
   const [planes, setPlanes] = useState<PlanDiarioItem[]>([]);
+  const [catalogoMateriales, setCatalogoMateriales] = useState<MaterialScrap[]>([]);
   const [todosPlanesMes, setTodosPlanesMes] = useState<PlanDiarioItem[]>([]);
   const [remisiones, setRemisiones] = useState<RemisionHistorial[]>([]);
   const [ticketsBascula, setTicketsBascula] = useState<TicketBascula[]>([]);
@@ -222,12 +216,14 @@ export function VistaPlanDiario({
       hace60.setDate(hace60.getDate() - 60);
       const desde = hace60.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 
-      const [delDia, delMes, rems, basc] = await Promise.all([
+      const [delDia, delMes, rems, basc, mats] = await Promise.all([
         listarPlanDiario(fechaFiltro, fechaFiltro),
         listarPlanDiario(desde),
         listarRemisionesHistorial(250),
         listarTodosTicketsBascula(250),
+        listarMateriales(),
       ]);
+      setCatalogoMateriales(mats);
       setPlanes(delDia);
       setTodosPlanesMes(delMes);
       setRemisiones(rems);
@@ -401,8 +397,8 @@ export function VistaPlanDiario({
         toast.error(`Selecciona el tipo de unidad en la línea #${i + 1}`);
         return;
       }
-      if (l.familias_material.length === 0) {
-        toast.error(`Marca al menos una etiqueta de Familia de Material en la línea #${i + 1} (para datos limpios ML)`);
+      if (catalogoMateriales.length > 0 && l.familias_material.length === 0 && !l.material_descripcion.trim()) {
+        toast.error(`Selecciona al menos un material del catálogo en la línea #${i + 1}`);
         return;
       }
       if (!l.material_descripcion.trim()) {
@@ -791,31 +787,38 @@ export function VistaPlanDiario({
                 )}
               </div>
 
-              {/* Etiquetas Limpias ML (Familias de Material) */}
+              {/* Selección directa desde tu Catálogo de Materiales (scrap_materiales) */}
               <div>
                 <label className="block text-[11px] font-bold text-indigo-900 mb-1.5">
-                  Etiqueta(s) Normalizada(s) de Material * <span className="font-normal text-slate-500">(selecciona 1 o varias)</span>
+                  Materiales del Catálogo * <span className="font-normal text-slate-500">(selecciona 1 o varios; llena automático el detalle)</span>
                 </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {FAMILIAS_MATERIAL_ML.map((fam) => {
-                    const activo = linea.familias_material.includes(fam);
-                    return (
-                      <button
-                        key={fam}
-                        type="button"
-                        onClick={() => toggleFamiliaBorrador(idx, fam)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
-                          activo
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                            : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
-                        }`}
-                      >
-                        {activo ? "✓ " : "+ "}
-                        {fam}
-                      </button>
-                    );
-                  })}
-                </div>
+                {catalogoMateriales.length === 0 ? (
+                  <p className="text-xs text-amber-700">No hay materiales activos en el catálogo. Escribe el detalle abajo.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1.5 bg-white rounded-lg border border-slate-200">
+                    {catalogoMateriales.map((mat) => {
+                      const etiqueta = mat.descripcion.trim().toUpperCase();
+                      const activo = linea.familias_material.includes(etiqueta);
+                      return (
+                        <button
+                          key={mat.id}
+                          type="button"
+                          onClick={() => toggleFamiliaBorrador(idx, etiqueta)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                            activo
+                              ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                              : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100"
+                          }`}
+                          title={`Código: ${mat.codigo}`}
+                        >
+                          {activo ? "✓ " : "+ "}
+                          <span className="font-mono text-[10px] opacity-75 mr-1">[{mat.codigo}]</span>
+                          {mat.descripcion}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
