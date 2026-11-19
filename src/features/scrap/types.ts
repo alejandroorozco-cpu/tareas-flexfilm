@@ -1,4 +1,3 @@
-// src/features/scrap/types.ts
 export interface Material {
   id: number;
   codigo: string;
@@ -16,6 +15,8 @@ export interface TicketLinea {
   peso_neto: string;
   peso_bruto: string;
   ticket_no: string;
+  foto_url?: string;
+  bascula_id?: number;
 }
 
 export interface DatosRemision {
@@ -48,6 +49,7 @@ export interface NuevoMaterialForm {
 export interface ScrapCorreo {
   id: number;
   correo: string;
+  nombre?: string | null;
 }
 
 export interface ScrapCatalogoItem {
@@ -84,6 +86,7 @@ export interface TicketHistorial {
   peso_neto: number;
   peso_bruto: number;
   precio_unitario?: number;
+  foto_url?: string | null;
 }
 
 export interface RemisionHistorial {
@@ -106,6 +109,46 @@ export interface RemisionHistorial {
   scrap_tickets: TicketHistorial[];
 }
 
-export type VistaScrap = "formulario" | "historial" | "catalogo" | "reportes" | "configuracion";
+export interface PlanDiarioItem {
+  id: number;
+  fecha_plan: string;
+  consignatario_nombre: string;
+  linea_transporte: string | null;
+  caja_no: string | null;
+  placas_caja: string | null;
+  conductor: string | null;
+  material_descripcion: string;
+  codigo_material: string | null;
+  cantidad_estimada: number;
+  unidad: string;
+  hora_objetivo: string | null;
+  observaciones: string | null;
+  estado: "PROGRAMADO" | "CUMPLIDO" | "PARCIAL" | "CANCELADO";
+  remision_no_cumplida: string | null;
+  correo_enviado: boolean;
+  correo_enviado_en: string | null;
+  creado_por: string | null;
+  creado_en: string;
+}
+
+export interface TicketBascula {
+  id: number;
+  lote_viaje: string;
+  fecha_pesaje: string;
+  consignatario_nombre: string;
+  placas_caja: string;
+  caja_no: string | null;
+  conductor: string | null;
+  ticket_no: string;
+  peso_neto: number;
+  peso_bruto: number;
+  foto_url: string;
+  observaciones: string | null;
+  estado: "PENDIENTE" | "USADO";
+  remision_no: string | null;
+  creado_en: string;
+}
+
+export type VistaScrap = "formulario" | "plan" | "historial" | "catalogo" | "reportes" | "configuracion";
 
 export type CampoTransporte = "caja_no" | "placas_caja" | "conductor" | "consignatario" | "linea_transporte";

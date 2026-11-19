@@ -1,4 +1,3 @@
-// src/features/scrap/hooks/useImpresionRemision.ts
 import { useState } from "react";
 import { toast } from "sonner";
 import type { DatosRemision, TicketLinea } from "../types";
@@ -91,13 +90,7 @@ export function useImpresionRemision() {
     }
 
     try {
-      await imprimirRemision({
-        datos: datosOficiales,
-        lineas,
-        pesoNetoTotal,
-        pesoBrutoTotal,
-      });
-
+      // 1. Generar PDF y enviar correo con PDF + fotos de tickets vinculados
       const correosDB = await listarCorreos();
       const correosDestino = correosDB.map((c) => c.correo);
 
@@ -114,13 +107,25 @@ export function useImpresionRemision() {
           pesoBrutoTotal,
         });
 
-        toast.loading("Enviando correo...", { id: "pdf" });
+        const fotosTickets = lineas
+          .filter((l) => Boolean(l.foto_url))
+          .map((l) => ({
+            ticket_no: l.ticket_no,
+            codigo: l.codigo,
+            peso_neto: l.peso_neto,
+            peso_bruto: l.peso_bruto,
+            foto_url: l.foto_url,
+          }));
+
+        toast.loading("Enviando correo con PDF y evidencia de tickets...", { id: "pdf" });
 
         const formData = new URLSearchParams();
+        formData.append("tipo", "REMISION");
         formData.append("correos", JSON.stringify(correosDestino));
         formData.append("remisionNo", datosOficiales.remision_no);
         formData.append("datosRemision", JSON.stringify(datosOficiales));
         formData.append("lineas", JSON.stringify(lineas));
+        formData.append("fotosTickets", JSON.stringify(fotosTickets));
         formData.append("pdfUrl", pdfUrl);
         if (creadoPor) formData.append("usuario", creadoPor);
 
@@ -135,8 +140,20 @@ export function useImpresionRemision() {
         }
 
         toast.dismiss("pdf");
-        toast.success("Correo enviado con PDF 1:1");
+        toast.success(
+          fotosTickets.length > 0
+            ? `Correo enviado con PDF y ${fotosTickets.length} foto(s) de ticket`
+            : "Correo enviado con PDF 1:1"
+        );
       }
+
+      // 2. Abrir ventana de impresión
+      await imprimirRemision({
+        datos: datosOficiales,
+        lineas,
+        pesoNetoTotal,
+        pesoBrutoTotal,
+      });
     } catch (e: any) {
       toast.dismiss("pdf");
       toast.warning(

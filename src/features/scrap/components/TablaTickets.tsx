@@ -1,5 +1,4 @@
-// src/features/scrap/components/TablaTickets.tsx
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Image as ImageIcon } from "lucide-react";
 import type { Material, TicketLinea } from "../types";
 
 interface Props {
@@ -42,30 +41,49 @@ export function TablaTickets({
 
       <div className="space-y-3">
         {lineas.map((linea, index) => (
-          <div key={linea.id_temp} className="grid grid-cols-1 md:grid-cols-12 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 items-end">
-            
+          <div
+            key={linea.id_temp}
+            className={`grid grid-cols-1 md:grid-cols-12 gap-2 p-3 rounded-xl border items-end ${
+              linea.foto_url ? "bg-emerald-50/50 border-emerald-200" : "bg-slate-50 border-slate-200"
+            }`}
+          >
             <div className="md:col-span-2">
-              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Ticket *</label>
+              <div className="flex items-center justify-between mb-0.5">
+                <label className="block text-[10px] font-semibold text-slate-500">Ticket *</label>
+                {linea.foto_url && (
+                  <a
+                    href={linea.foto_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                    title="Ver evidencia fotográfica del ticket"
+                  >
+                    <ImageIcon className="w-3 h-3" /> Foto
+                  </a>
+                )}
+              </div>
               <input
                 type="text"
                 value={linea.ticket_no}
                 onChange={(e) => onLineaChange(index, "ticket_no", e.target.value)}
                 placeholder="Ej. 12345"
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none bg-white"
               />
             </div>
 
             <div className="md:col-span-3">
-              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Código *</label>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Código Material *</label>
               <select
                 value={linea.codigo}
                 onChange={(e) => onLineaChange(index, "codigo", e.target.value)}
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+                className={`w-full px-2 py-1.5 text-xs border rounded focus:ring-2 focus:ring-brand/20 outline-none bg-white ${
+                  !linea.codigo && linea.foto_url ? "border-amber-400 ring-1 ring-amber-300 font-semibold" : "border-slate-300"
+                }`}
               >
-                <option value="">Selecciona...</option>
+                <option value="">Selecciona código...</option>
                 {materiales.map((m) => (
                   <option key={m.id} value={m.codigo}>
-                    {m.codigo}
+                    {m.codigo} - {m.nombre_comun}
                   </option>
                 ))}
               </select>
@@ -81,7 +99,7 @@ export function TablaTickets({
                 value={linea.cantidad}
                 onChange={(e) => onLineaChange(index, "cantidad", e.target.value)}
                 placeholder="0"
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none bg-white"
               />
             </div>
 
@@ -95,7 +113,7 @@ export function TablaTickets({
                 value={linea.peso_neto}
                 onChange={(e) => onLineaChange(index, "peso_neto", e.target.value)}
                 placeholder="0"
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none bg-white"
               />
             </div>
 
@@ -109,7 +127,7 @@ export function TablaTickets({
                 value={linea.peso_bruto}
                 onChange={(e) => onLineaChange(index, "peso_bruto", e.target.value)}
                 placeholder="0"
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none"
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded focus:ring-2 focus:ring-brand/20 outline-none bg-white"
               />
             </div>
 

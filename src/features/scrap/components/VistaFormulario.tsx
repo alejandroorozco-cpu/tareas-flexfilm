@@ -1,5 +1,4 @@
-// src/features/scrap/components/VistaFormulario.tsx
-import { Printer, Loader2 } from "lucide-react";
+import { Printer, Loader2, Scale } from "lucide-react";
 import type {
   DatosRemision,
   TicketLinea,
@@ -18,6 +17,7 @@ interface Props {
   pesoNetoTotal: number;
   pesoBrutoTotal: number;
   imprimiendo: boolean;
+  pendientesBasculaCount: number;
   cajas: string[];
   placas: string[];
   conductores: string[];
@@ -31,6 +31,7 @@ interface Props {
   onAgregarLinea: () => void;
   onEliminarLinea: (index: number) => void;
   onAbrirModal: (campo: CampoTransporte) => void;
+  onAbrirModalBascula: () => void;
   onGuardarEImprimir: () => void;
 }
 
@@ -41,6 +42,7 @@ export function VistaFormulario({
   pesoNetoTotal,
   pesoBrutoTotal,
   imprimiendo,
+  pendientesBasculaCount,
   cajas,
   placas,
   conductores,
@@ -54,6 +56,7 @@ export function VistaFormulario({
   onAgregarLinea,
   onEliminarLinea,
   onAbrirModal,
+  onAbrirModalBascula,
   onGuardarEImprimir,
 }: Props) {
   return (
@@ -106,6 +109,27 @@ export function VistaFormulario({
       />
 
       <hr className="border-slate-100" />
+
+      {/* Barra de Importación desde Báscula */}
+      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Scale className="w-5 h-5 text-emerald-700 shrink-0" />
+          <div className="text-xs">
+            <span className="font-bold text-emerald-900">Tickets recibidos desde Báscula: </span>
+            <span className="inline-block bg-emerald-600 text-white font-extrabold px-2 py-0.5 rounded-full">
+              {pendientesBasculaCount} pendiente(s)
+            </span>
+            <p className="text-emerald-700 mt-0.5">Importa los tickets pesados con sus fotos y luego asígnales su código de material.</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onAbrirModalBascula}
+          className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-lg hover:bg-emerald-700 transition shrink-0 shadow-sm"
+        >
+          📥 Importar Tickets de Báscula
+        </button>
+      </div>
 
       {/* Tickets */}
       <TablaTickets

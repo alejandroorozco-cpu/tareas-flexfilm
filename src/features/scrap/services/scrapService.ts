@@ -1,15 +1,15 @@
-// src/features/scrap/services/scrapService.ts
 import { supabase } from "@/lib/supabase";
 import type {
   Material,
   TicketLinea,
   ScrapCorreo,
   RemisionHistorial,
-  CampoTransporte,
   ScrapCatalogoItem,
   Consignatario,
   LineaTransporte,
   ChoferPerfil,
+  PlanDiarioItem,
+  TicketBascula,
 } from "../types";
 
 export async function listarMateriales(): Promise<Material[]> {
@@ -107,7 +107,45 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
     throw new Error(error.message || "Error al guardar la remisión en base de datos");
   }
 
-  return data as RespuestaRemisionRPC;
+  const res = data as RespuestaRemisionRPC;
+
+  // Guardar foto_url en scrap_tickets y marcar tickets de báscula como USADO
+  for (const l of lineas) {
+    if (l.foto_url) {
+      await supabase
+        .from("scrap_tickets")
+        .update({ foto_url: l.foto_url })
+        .eq("remision_id", res.id)
+        .eq("ticket_no", l.ticket_no.trim());
+    }
+    if (l.bascula_id) {
+      await supabase
+        .from("scrap_tickets_bascula")
+        .update({ estado: "USADO", remision_no: res.remision_no })
+        .eq("id", l.bascula_id);
+    }
+  }
+
+  // Vincular automáticamente con el Plan Diario del día si hay partida programada para ese proveedor
+  if (consignatarioNombre) {
+    const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+    const { data: planesHoy } = await supabase
+      .from("scrap_plan_diario")
+      .select("id")
+      .eq("fecha_plan", hoy)
+      .eq("consignatario_nombre", consignatarioNombre)
+      .eq("estado", "PROGRAMADO")
+      .limit(1);
+
+    if (planesHoy && planesHoy.length > 0) {
+      await supabase
+        .from("scrap_plan_diario")
+        .update({ estado: "CUMPLIDO", remision_no_cumplida: res.remision_no })
+        .eq("id", planesHoy[0].id);
+    }
+  }
+
+  return res;
 }
 
 // --- CATÁLOGOS DE TRANSPORTE, CONSIGNATARIOS Y PERFILES DE CHOFER ---
@@ -217,7 +255,8 @@ export async function listarRemisionesHistorial(limite = 150): Promise<RemisionH
         unidad,
         peso_neto,
         peso_bruto,
-        precio_unitario
+        precio_unitario,
+        foto_url
       )
     `)
     .order("creado_en", { ascending: false })
@@ -232,7 +271,7 @@ export async function eliminarRemisionPorId(id: number): Promise<void> {
   if (error) throw error;
 }
 
-// --- CORREOS ---
+// --- CORREOS REMISIONES ---
 export async function listarCorreos(): Promise<ScrapCorreo[]> {
   const { data, error } = await supabase.from("scrap_correos").select("*").order("correo");
   if (error) throw error;
@@ -245,4 +284,105 @@ export async function agregarCorreo(correo: string) {
 
 export async function eliminarCorreo(id: number) {
   return supabase.from("scrap_correos").delete().eq("id", id);
+}
+
+// --- CORREOS PLAN DIARIO (INDEPENDIENTES) ---
+export async function listarCorreosPlan(): Promise<ScrapCorreo[]> {
+  const { data, error } = await supabase.from("scrap_correos_plan").select("*").order("correo");
+  if (error) throw error;
+  return (data as ScrapCorreo[]) || [];
+}
+
+export async function agregarCorreoPlan(correo: string, nombre?: string) {
+  return supabase.from("scrap_correos_plan").insert({
+    correo: correo.trim().toLowerCase(),
+    nombre: nombre?.trim() || null,
+  });
+}
+
+export async function eliminarCorreoPlan(id: number) {
+  return supabase.from("scrap_correos_plan").delete().eq("id", id);
+}
+
+// --- PLAN DIARIO DE SALIDA ---
+export async function listarPlanDiario(fechaDesde?: string, fechaHasta?: string): Promise<PlanDiarioItem[]> {
+  let query = supabase
+    .from("scrap_plan_diario")
+    .select("*")
+    .order("fecha_plan", { ascending: false })
+    .order("id", { ascending: true });
+
+  if (fechaDesde) query = query.gte("fecha_plan", fechaDesde);
+  if (fechaHasta) query = query.lte("fecha_plan", fechaHasta);
+
+  const { data, error } = await query.limit(300);
+  if (error) throw error;
+  return (data as PlanDiarioItem[]) || [];
+}
+
+export async function crearItemPlanDiario(item: Omit<PlanDiarioItem, "id" | "creado_en" | "correo_enviado" | "correo_enviado_en" | "remision_no_cumplida">) {
+  const { data, error } = await supabase
+    .from("scrap_plan_diario")
+    .insert([item])
+    .select()
+    .single();
+  if (error) throw error;
+  return data as PlanDiarioItem;
+}
+
+export async function actualizarEstadoPlanDiario(
+  id: number,
+  estado: PlanDiarioItem["estado"],
+  remisionNo?: string | null
+) {
+  const { error } = await supabase
+    .from("scrap_plan_diario")
+    .update({
+      estado,
+      ...(remisionNo !== undefined ? { remision_no_cumplida: remisionNo } : {}),
+    })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function eliminarItemPlanDiario(id: number) {
+  const { error } = await supabase.from("scrap_plan_diario").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function marcarPlanCorreoEnviado(ids: number[]) {
+  if (ids.length === 0) return;
+  const { error } = await supabase
+    .from("scrap_plan_diario")
+    .update({ correo_enviado: true, correo_enviado_en: new Date().toISOString() })
+    .in("id", ids);
+  if (error) throw error;
+}
+
+// --- TICKETS DE BÁSCULA (PORTAL EXTERNO) ---
+export async function listarTicketsBasculaPendientes(): Promise<TicketBascula[]> {
+  const { data, error } = await supabase
+    .from("scrap_tickets_bascula")
+    .select("*")
+    .eq("estado", "PENDIENTE")
+    .order("creado_en", { ascending: false });
+  if (error) throw error;
+  return (data as TicketBascula[]) || [];
+}
+
+export async function listarTodosTicketsBascula(limite = 200): Promise<TicketBascula[]> {
+  const { data, error } = await supabase
+    .from("scrap_tickets_bascula")
+    .select("*")
+    .order("creado_en", { ascending: false })
+    .limit(limite);
+  if (error) throw error;
+  return (data as TicketBascula[]) || [];
+}
+
+export async function crearTicketsBasculaLote(
+  registros: Omit<TicketBascula, "id" | "estado" | "remision_no" | "creado_en">[]
+) {
+  const { error } = await supabase.from("scrap_tickets_bascula").insert(registros);
+  if (error) throw error;
 }
