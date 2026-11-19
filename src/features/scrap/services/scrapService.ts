@@ -120,9 +120,37 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
         .eq("ticket_no", l.ticket_no.trim());
     }
     if (l.bascula_id) {
+      const { data: orig } = await supabase
+        .from("scrap_tickets_bascula")
+        .select("ticket_no, peso_neto, peso_bruto")
+        .eq("id", l.bascula_id)
+        .single();
+
+      const netoFinal = Number(l.peso_neto) || 0;
+      const brutoFinal = Number(l.peso_bruto) || 0;
+      const ticketFinal = l.ticket_no.trim().toUpperCase();
+      const huboCambio =
+        orig &&
+        (orig.ticket_no !== ticketFinal ||
+          Number(orig.peso_neto) !== netoFinal ||
+          Number(orig.peso_bruto) !== brutoFinal);
+
       await supabase
         .from("scrap_tickets_bascula")
-        .update({ estado: "USADO", remision_no: res.remision_no })
+        .update({
+          estado: "USADO",
+          remision_no: res.remision_no,
+          ticket_no: ticketFinal,
+          peso_neto: netoFinal,
+          peso_bruto: brutoFinal,
+          ...(huboCambio
+            ? {
+                corregido_en_remision: true,
+                peso_neto_original: orig.peso_neto,
+                peso_bruto_original: orig.peso_bruto,
+              }
+            : {}),
+        })
         .eq("id", l.bascula_id);
     }
   }
@@ -423,4 +451,27 @@ export async function crearTicketsBasculaLote(
 ) {
   const { error } = await supabase.from("scrap_tickets_bascula").insert(registros);
   if (error) throw error;
+}
+export async function actualizarTicketBasculaPendiente(
+  id: number,
+  cambios: {
+    consignatario_nombre: string;
+    placas_caja: string;
+    ticket_no: string;
+    peso_neto: number;
+    peso_bruto: number;
+  }
+) {
+  const { error } = await supabase
+    .from("scrap_tickets_bascula")
+    .update({
+      consignatario_nombre: cambios.consignatario_nombre.trim(),
+      placas_caja: cambios.placas_caja.trim().toUpperCase(),
+      ticket_no: cambios.ticket_no.trim().toUpperCase(),
+      peso_neto: cambios.peso_neto,
+      peso_bruto: cambios.peso_bruto,
+    })
+    .eq("id", id)
+    .eq("estado", "PENDIENTE");
+  if (error) throw new Error(error.message || "No se pudo actualizar el ticket");
 }
