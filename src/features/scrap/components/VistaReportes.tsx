@@ -3,7 +3,6 @@ import { useState, useEffect, useMemo } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
-import ReactECharts from "echarts-for-react";
 import {
   obtenerDatosReporte,
   type ReporteDiario,
@@ -22,6 +21,8 @@ function hoyISO(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 }
 
+const COLORES_TOP = ["bg-blue-600", "bg-emerald-600", "bg-orange-500", "bg-red-600", "bg-purple-600"];
+
 export function VistaReportes() {
   const [cargando, setCargando] = useState(true);
   const [datosDiarios, setDatosDiarios] = useState<ReporteDiario[]>([]);
@@ -29,7 +30,6 @@ export function VistaReportes() {
   const [remisiones, setRemisiones] = useState<RemisionExcel[]>([]);
   const [tickets, setTickets] = useState<TicketExcel[]>([]);
 
-  // Datos para cumplimiento diario y kilogramos retirados (últimos 10 días)
   const [planesRecientes, setPlanesRecientes] = useState<PlanDiarioItem[]>([]);
   const [remisionesRecientes, setRemisionesRecientes] = useState<RemisionHistorial[]>([]);
   const [ticketsBascula, setTicketsBascula] = useState<TicketBascula[]>([]);
@@ -85,6 +85,16 @@ export function VistaReportes() {
     XLSX.writeFile(wb, `Reporte_Scrap_Completo_${new Date().toISOString().split("T")[0]}.xlsx`);
     toast.success("Excel con ingresos descargado");
   };
+
+  const maxIngresoDiario = useMemo(
+    () => Math.max(1, ...datosDiarios.map((d) => Number(d.ingresos) || 0)),
+    [datosDiarios]
+  );
+
+  const totalIngresosCodigos = useMemo(
+    () => datosCodigos.reduce((acc, c) => acc + (Number(c.ingresos) || 0), 0),
+    [datosCodigos]
+  );
 
   const planesDelDiaSeleccionado = useMemo(
     () => planesRecientes.filter((p) => p.fecha_plan === fechaDashboard),
@@ -175,82 +185,79 @@ export function VistaReportes() {
     );
   }
 
-  const optionBar = {
-    tooltip: {
-      trigger: "axis",
-      valueFormatter: (value: any) => `$${Number(value).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`,
-    },
-    grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
-    xAxis: {
-      type: "category",
-      data: datosDiarios.map((d) => d.dia),
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
-      axisLabel: { color: "#64748b" },
-    },
-    yAxis: {
-      type: "value",
-      splitLine: { lineStyle: { color: "#f1f5f9" } },
-      axisLabel: { color: "#64748b" },
-    },
-    series: [
-      {
-        name: "Ingreso Estimado",
-        type: "bar",
-        data: datosDiarios.map((d) => d.ingresos),
-        itemStyle: { color: "#16a34a", borderRadius: [4, 4, 0, 0] },
-      },
-    ],
-  };
-
-  const optionPie = {
-    tooltip: {
-      trigger: "item",
-      formatter: (params: any) => `${params.name}: $${params.value.toLocaleString("es-MX")} (${params.percent}%)`,
-    },
-    legend: { top: "bottom", textStyle: { color: "#64748b" } },
-    series: [
-      {
-        name: "Ingresos",
-        type: "pie",
-        radius: ["40%", "70%"],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 6, borderColor: "#fff", borderWidth: 2 },
-        label: { show: false, position: "center" },
-        emphasis: { label: { show: true, fontSize: 16, fontWeight: "bold" } },
-        labelLine: { show: false },
-        data: datosCodigos.map((d, i) => ({
-          value: d.ingresos,
-          name: d.codigo,
-          itemStyle: { color: ["#2563eb", "#16a34a", "#ea580c", "#dc2626", "#9333ea"][i % 5] },
-        })),
-      },
-    ],
-  };
-
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Resumen Financiero (Últimos 30 días)</h2>
           <p className="text-sm text-slate-500">Ingresos calculados con precio histórico congelado por ticket</p>
         </div>
         <button
           onClick={exportarExcel}
-          className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition"
+          className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition"
         >
           <Download className="w-4 h-4" /> Exportar Historial Completo
         </button>
       </div>
 
+      {/* GRÁFICAS FINANCIERAS LIGERAS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Ingresos por Día</h3>
-          <ReactECharts option={optionBar} style={{ height: "300px", width: "100%" }} />
+          {datosDiarios.length === 0 ? (
+            <p className="text-xs text-slate-400 py-12 text-center">Sin ingresos registrados en el periodo.</p>
+          ) : (
+            <div className="h-56 flex items-end gap-1.5 pt-4 border-b border-slate-200 overflow-x-auto px-1">
+              {datosDiarios.map((d) => {
+                const pct = Math.round(((Number(d.ingresos) || 0) / maxIngresoDiario) * 100);
+                return (
+                  <div key={d.dia} className="flex-1 min-w-[28px] flex flex-col items-center gap-1 h-full justify-end">
+                    <span className="text-[9px] font-bold text-emerald-700">
+                      ${Math.round(Number(d.ingresos) || 0).toLocaleString("es-MX")}
+                    </span>
+                    <div className="w-full bg-slate-100 rounded-t-md h-40 flex items-end overflow-hidden">
+                      <div
+                        className="w-full bg-emerald-600 rounded-t-md transition-all"
+                        style={{ height: `${Math.max(4, pct)}%` }}
+                        title={`${d.dia}: $${Number(d.ingresos).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`}
+                      />
+                    </div>
+                    <span className="text-[9px] text-slate-500 truncate max-w-full">{d.dia}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Top 5 Materiales por Ganancia</h3>
-          <ReactECharts option={optionPie} style={{ height: "300px", width: "100%" }} />
+          {datosCodigos.length === 0 ? (
+            <p className="text-xs text-slate-400 py-12 text-center">Sin datos de materiales en el periodo.</p>
+          ) : (
+            <div className="space-y-3.5 pt-2">
+              {datosCodigos.map((item, idx) => {
+                const monto = Number(item.ingresos) || 0;
+                const pct = totalIngresosCodigos > 0 ? Math.round((monto / totalIngresosCodigos) * 100) : 0;
+                return (
+                  <div key={item.codigo} className="space-y-1">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="font-mono text-slate-800">{item.codigo}</span>
+                      <span className="text-slate-700">
+                        ${monto.toLocaleString("es-MX", { minimumFractionDigits: 2 })} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${COLORES_TOP[idx % COLORES_TOP.length]}`}
+                        style={{ width: `${Math.max(3, pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
