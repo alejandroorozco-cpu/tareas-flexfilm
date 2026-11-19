@@ -796,7 +796,7 @@ export function VistaPlanDiario({
                 ) : (
                   <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-1.5 bg-white rounded-lg border border-slate-200">
                     {catalogoMateriales.map((mat) => {
-                      const etiqueta = mat.nombre.trim().toUpperCase();
+                      const etiqueta = mat.nombre_comun.trim().toUpperCase();
                       const activo = linea.familias_material.includes(etiqueta);
                       return (
                         <button
@@ -812,7 +812,7 @@ export function VistaPlanDiario({
                         >
                           {activo ? "✓ " : "+ "}
                           <span className="font-mono text-[10px] opacity-75 mr-1">[{mat.codigo}]</span>
-                          {mat.nombre}
+                          {mat.nombre_comun}
                         </button>
                       );
                     })}
