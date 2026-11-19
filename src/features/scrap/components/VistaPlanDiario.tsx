@@ -24,7 +24,6 @@ import type {
   RemisionHistorial,
   TicketBascula,
   NuevaLineaPlanInput,
-  MaterialScrap,
 } from "../types";
 import {
   listarPlanDiario,
@@ -169,7 +168,7 @@ export function VistaPlanDiario({
 }: Props) {
   const [fechaFiltro, setFechaFiltro] = useState<string>(mananaISO());
   const [planes, setPlanes] = useState<PlanDiarioItem[]>([]);
-  const [catalogoMateriales, setCatalogoMateriales] = useState<MaterialScrap[]>([]);
+  const [catalogoMateriales, setCatalogoMateriales] = useState<Awaited<ReturnType<typeof listarMateriales>>>([]);
   const [todosPlanesMes, setTodosPlanesMes] = useState<PlanDiarioItem[]>([]);
   const [remisiones, setRemisiones] = useState<RemisionHistorial[]>([]);
   const [ticketsBascula, setTicketsBascula] = useState<TicketBascula[]>([]);
