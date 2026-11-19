@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
+import ReactECharts from "echarts-for-react";
 import {
   obtenerDatosReporte,
   type ReporteDiario,
@@ -20,8 +21,6 @@ import type { PlanDiarioItem, RemisionHistorial, TicketBascula } from "../types"
 function hoyISO(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 }
-
-const COLORES_TOP = ["bg-blue-600", "bg-emerald-600", "bg-orange-500", "bg-red-600", "bg-purple-600"];
 
 export function VistaReportes() {
   const [cargando, setCargando] = useState(true);
@@ -86,16 +85,6 @@ export function VistaReportes() {
     toast.success("Excel con ingresos descargado");
   };
 
-  const maxIngresoDiario = useMemo(
-    () => Math.max(1, ...datosDiarios.map((d) => Number(d.ingresos) || 0)),
-    [datosDiarios]
-  );
-
-  const totalIngresosCodigos = useMemo(
-    () => datosCodigos.reduce((acc, c) => acc + (Number(c.ingresos) || 0), 0),
-    [datosCodigos]
-  );
-
   const planesDelDiaSeleccionado = useMemo(
     () => planesRecientes.filter((p) => p.fecha_plan === fechaDashboard),
     [planesRecientes, fechaDashboard]
@@ -154,11 +143,6 @@ export function VistaReportes() {
     return dias;
   }, [planesRecientes, remisionesRecientes, ticketsBascula]);
 
-  const maxKgSerie = useMemo(
-    () => Math.max(1000, ...serieUltimos10Dias.map((d) => d.kgRetirados)),
-    [serieUltimos10Dias]
-  );
-
   const resumenKpis = useMemo(() => {
     const pedidasHoy = planesDelDiaSeleccionado
       .filter((p) => p.estado !== "CANCELADO")
@@ -185,6 +169,133 @@ export function VistaReportes() {
     );
   }
 
+  const optionBar = {
+    tooltip: {
+      trigger: "axis",
+      valueFormatter: (value: any) => `$${Number(value).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`,
+    },
+    grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
+    xAxis: {
+      type: "category",
+      data: datosDiarios.map((d) => d.dia),
+      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLabel: { color: "#64748b" },
+    },
+    yAxis: {
+      type: "value",
+      splitLine: { lineStyle: { color: "#f1f5f9" } },
+      axisLabel: { color: "#64748b" },
+    },
+    series: [
+      {
+        name: "Ingreso Estimado",
+        type: "bar",
+        data: datosDiarios.map((d) => d.ingresos),
+        itemStyle: { color: "#16a34a", borderRadius: [4, 4, 0, 0] },
+      },
+    ],
+  };
+
+  const optionPie = {
+    tooltip: {
+      trigger: "item",
+      formatter: (params: any) => `${params.name}: $${params.value.toLocaleString("es-MX")} (${params.percent}%)`,
+    },
+    legend: { top: "bottom", textStyle: { color: "#64748b" } },
+    series: [
+      {
+        name: "Ingresos",
+        type: "pie",
+        radius: ["40%", "70%"],
+        avoidLabelOverlap: false,
+        itemStyle: { borderRadius: 6, borderColor: "#fff", borderWidth: 2 },
+        label: { show: false, position: "center" },
+        emphasis: { label: { show: true, fontSize: 16, fontWeight: "bold" } },
+        labelLine: { show: false },
+        data: datosCodigos.map((d, i) => ({
+          value: d.ingresos,
+          name: d.codigo,
+          itemStyle: { color: ["#2563eb", "#16a34a", "#ea580c", "#dc2626", "#9333ea"][i % 5] },
+        })),
+      },
+    ],
+  };
+
+  const optionCumplimiento = {
+    tooltip: {
+      trigger: "axis",
+      formatter: (params: any) => {
+        const idx = params[0]?.dataIndex ?? 0;
+        const item = serieUltimos10Dias[idx];
+        if (!item) return "";
+        return `<b>${item.fecha}</b><br/>Cumplimiento: <b>${item.pctCumplimiento}%</b> (${item.unidadesCumplidas}/${item.unidadesPedidas} unidades)`;
+      },
+    },
+    grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
+    xAxis: {
+      type: "category",
+      data: serieUltimos10Dias.map((d) => d.etiqueta),
+      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLabel: { color: "#64748b" },
+    },
+    yAxis: {
+      type: "value",
+      max: 100,
+      splitLine: { lineStyle: { color: "#f1f5f9" } },
+      axisLabel: { color: "#64748b", formatter: "{value}%" },
+    },
+    series: [
+      {
+        name: "% Cumplimiento",
+        type: "bar",
+        data: serieUltimos10Dias.map((d) => ({
+          value: d.pctCumplimiento,
+          itemStyle: {
+            color:
+              d.unidadesPedidas === 0 && d.kgRetirados === 0
+                ? "#cbd5e1"
+                : d.pctCumplimiento >= 90
+                ? "#10b981"
+                : d.pctCumplimiento >= 60
+                ? "#f59e0b"
+                : "#ef4444",
+            borderRadius: [4, 4, 0, 0],
+          },
+        })),
+      },
+    ],
+  };
+
+  const optionKgRetirados = {
+    tooltip: {
+      trigger: "axis",
+      valueFormatter: (value: any) => `${Number(value).toLocaleString("es-MX", { maximumFractionDigits: 2 })} Kg`,
+    },
+    grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
+    xAxis: {
+      type: "category",
+      data: serieUltimos10Dias.map((d) => d.etiqueta),
+      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLabel: { color: "#64748b" },
+    },
+    yAxis: {
+      type: "value",
+      splitLine: { lineStyle: { color: "#f1f5f9" } },
+      axisLabel: {
+        color: "#64748b",
+        formatter: (val: number) => (val >= 1000 ? `${(val / 1000).toFixed(1)}t` : `${val}kg`),
+      },
+    },
+    series: [
+      {
+        name: "Kg Retirados",
+        type: "bar",
+        data: serieUltimos10Dias.map((d) => d.kgRetirados),
+        itemStyle: { color: "#2563eb", borderRadius: [4, 4, 0, 0] },
+      },
+    ],
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -200,64 +311,16 @@ export function VistaReportes() {
         </button>
       </div>
 
-      {/* GRÁFICAS FINANCIERAS LIGERAS */}
+      {/* GRÁFICAS FINANCIERAS CON ECHARTS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Ingresos por Día</h3>
-          {datosDiarios.length === 0 ? (
-            <p className="text-xs text-slate-400 py-12 text-center">Sin ingresos registrados en el periodo.</p>
-          ) : (
-            <div className="h-56 flex items-end gap-1.5 pt-4 border-b border-slate-200 overflow-x-auto px-1">
-              {datosDiarios.map((d) => {
-                const pct = Math.round(((Number(d.ingresos) || 0) / maxIngresoDiario) * 100);
-                return (
-                  <div key={d.dia} className="flex-1 min-w-[28px] flex flex-col items-center gap-1 h-full justify-end">
-                    <span className="text-[9px] font-bold text-emerald-700">
-                      ${Math.round(Number(d.ingresos) || 0).toLocaleString("es-MX")}
-                    </span>
-                    <div className="w-full bg-slate-100 rounded-t-md h-40 flex items-end overflow-hidden">
-                      <div
-                        className="w-full bg-emerald-600 rounded-t-md transition-all"
-                        style={{ height: `${Math.max(4, pct)}%` }}
-                        title={`${d.dia}: $${Number(d.ingresos).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`}
-                      />
-                    </div>
-                    <span className="text-[9px] text-slate-500 truncate max-w-full">{d.dia}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <ReactECharts option={optionBar} style={{ height: "300px", width: "100%" }} />
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-600 mb-4 uppercase tracking-wider">Top 5 Materiales por Ganancia</h3>
-          {datosCodigos.length === 0 ? (
-            <p className="text-xs text-slate-400 py-12 text-center">Sin datos de materiales en el periodo.</p>
-          ) : (
-            <div className="space-y-3.5 pt-2">
-              {datosCodigos.map((item, idx) => {
-                const monto = Number(item.ingresos) || 0;
-                const pct = totalIngresosCodigos > 0 ? Math.round((monto / totalIngresosCodigos) * 100) : 0;
-                return (
-                  <div key={item.codigo} className="space-y-1">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="font-mono text-slate-800">{item.codigo}</span>
-                      <span className="text-slate-700">
-                        ${monto.toLocaleString("es-MX", { minimumFractionDigits: 2 })} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${COLORES_TOP[idx % COLORES_TOP.length]}`}
-                        style={{ width: `${Math.max(3, pct)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <ReactECharts option={optionPie} style={{ height: "300px", width: "100%" }} />
         </div>
       </div>
 
@@ -306,78 +369,20 @@ export function VistaReportes() {
         </div>
       </div>
 
+      {/* GRÁFICAS DE CUMPLIMIENTO Y KG CON ECHARTS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-800 mb-1">📊 Cumplimiento Diario del Plan (Últimos 10 días)</h3>
-          <p className="text-[11px] text-slate-500 mb-4">
+          <p className="text-[11px] text-slate-500 mb-3">
             Porcentaje de unidades cumplidas respecto a las programadas por día.
           </p>
-
-          <div className="h-44 flex items-end gap-2 pt-4 border-b border-slate-200 px-1">
-            {serieUltimos10Dias.map((d) => {
-              const color =
-                d.unidadesPedidas === 0 && d.kgRetirados === 0
-                  ? "bg-slate-200"
-                  : d.pctCumplimiento >= 90
-                  ? "bg-emerald-500"
-                  : d.pctCumplimiento >= 60
-                  ? "bg-amber-500"
-                  : "bg-red-500";
-              return (
-                <div key={d.fecha} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                  <span className="text-[10px] font-extrabold text-slate-700">
-                    {d.unidadesPedidas > 0 ? `${d.pctCumplimiento}%` : "—"}
-                  </span>
-                  <div className="w-full bg-slate-100 rounded-t-md h-28 flex items-end overflow-hidden">
-                    <div
-                      className={`w-full rounded-t-md transition-all ${color}`}
-                      style={{ height: `${Math.max(d.unidadesPedidas > 0 ? 8 : 2, d.pctCumplimiento)}%` }}
-                      title={`${d.fecha}: ${d.unidadesCumplidas}/${d.unidadesPedidas} unidades (${d.pctCumplimiento}%)`}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex gap-2 mt-1.5 px-1">
-            {serieUltimos10Dias.map((d) => (
-              <div key={d.fecha} className="flex-1 text-center text-[10px] font-semibold text-slate-500">
-                {d.etiqueta}
-              </div>
-            ))}
-          </div>
+          <ReactECharts option={optionCumplimiento} style={{ height: "260px", width: "100%" }} />
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-sm font-bold text-slate-800 mb-1">⚖️ Kilogramos Retirados por Día (Últimos 10 días)</h3>
-          <p className="text-[11px] text-slate-500 mb-4">Suma diaria de peso neto retirado (Kg).</p>
-
-          <div className="h-44 flex items-end gap-2 pt-4 border-b border-slate-200 px-1">
-            {serieUltimos10Dias.map((d) => {
-              const alturaPct = Math.round((d.kgRetirados / maxKgSerie) * 100);
-              return (
-                <div key={d.fecha} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                  <span className="text-[9px] font-extrabold text-blue-700">
-                    {d.kgRetirados > 0 ? `${(d.kgRetirados / 1000).toFixed(1)}t` : "0"}
-                  </span>
-                  <div className="w-full bg-slate-100 rounded-t-md h-28 flex items-end overflow-hidden">
-                    <div
-                      className="w-full bg-blue-600 rounded-t-md transition-all"
-                      style={{ height: `${Math.max(d.kgRetirados > 0 ? 8 : 2, alturaPct)}%` }}
-                      title={`${d.fecha}: ${d.kgRetirados.toLocaleString("es-MX")} Kg`}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex gap-2 mt-1.5 px-1">
-            {serieUltimos10Dias.map((d) => (
-              <div key={d.fecha} className="flex-1 text-center text-[10px] font-semibold text-slate-500">
-                {d.etiqueta}
-              </div>
-            ))}
-          </div>
+          <p className="text-[11px] text-slate-500 mb-3">Suma diaria de peso neto retirado (Kg).</p>
+          <ReactECharts option={optionKgRetirados} style={{ height: "260px", width: "100%" }} />
         </div>
       </div>
     </div>
