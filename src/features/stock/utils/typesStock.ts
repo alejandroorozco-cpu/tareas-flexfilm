@@ -17,6 +17,9 @@ export interface ItemInventario {
   fechaAjusteErp?: string;
   ajustadoPor?: string;
   alertaSync?: string;
+  origenSync?: string;
+  ultimaVariacionErp?: number;
+  fechaUltimoMovErp?: string;
 }
 
 export type TipoLog = "history" | "findings" | "manual" | "transfers";

@@ -31,6 +31,9 @@ export const stockSupabaseService = {
       fechaAjusteErp: r.fecha_ajuste_erp || '',
       ajustadoPor: r.ajustado_por || '',
       alertaSync: r.alerta_sync || '',
+      origenSync: r.origen_sync || '',
+      ultimaVariacionErp: Number(r.ultima_variacion_erp) || 0,
+      fechaUltimoMovErp: r.fecha_ultimo_mov_erp || '',
     }));
   },
 
@@ -62,6 +65,9 @@ export const stockSupabaseService = {
       fechaAjusteErp: r.fecha_ajuste_erp || '',
       ajustadoPor: r.ajustado_por || '',
       alertaSync: r.alerta_sync || '',
+      origenSync: r.origen_sync || '',
+      ultimaVariacionErp: Number(r.ultima_variacion_erp) || 0,
+      fechaUltimoMovErp: r.fecha_ultimo_mov_erp || '',
     }));
   },
 
@@ -111,6 +117,9 @@ export const stockSupabaseService = {
       fechaAjusteErp: r.fecha_ajuste_erp || '',
       ajustadoPor: r.ajustado_por || '',
       alertaSync: r.alerta_sync || '',
+      origenSync: r.origen_sync || '',
+      ultimaVariacionErp: Number(r.ultima_variacion_erp) || 0,
+      fechaUltimoMovErp: r.fecha_ultimo_mov_erp || '',
     }));
   },
 

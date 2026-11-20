@@ -51,12 +51,21 @@ export function ControlStock() {
   const [changesOpen, setChangesOpen] = useState(false);
   const [detalleCodigo, setDetalleCodigo] = useState<string | null>(null);
   const [alertasSync, setAlertasSync] = useState<ItemInventario[]>([]);
+  const [modoBandeja, setModoBandeja] = useState<"ninguno" | "conciliar" | "movimientos_erp">("ninguno");
+  const [filtroTipoAjuste, setFiltroTipoAjuste] = useState<"todos" | "altas" | "bajas">("todos");
+  const [hallazgosProtegidos, setHallazgosProtegidos] = useState<any[]>([]);
+  const [transferenciasPendientesErp, setTransferenciasPendientesErp] = useState<any[]>([]);
+  const [codigosEnCuarentena, setCodigosEnCuarentena] = useState<Record<string, number>>({});
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const { usuario } = useAuthStore();
   const currentUserEmail = usuario?.email || "usuario@flexfilm.com";
   const currentUserId = usuario?.uid || "uid-desconocido";
   const userRole = (usuario as { rol?: string } | null)?.rol || "usuario";
+  const esAdminUnico =
+    userRole === "admin" ||
+    currentUserEmail.toLowerCase().includes("alejandro.orozco") ||
+    (usuario?.nombre || "").toLowerCase().includes("alejandro orozco");
 
   const buscar = async (termOverride?: string, silencioso = false) => {
     const term = (termOverride ?? searchTerm).trim();
@@ -65,6 +74,7 @@ export function ControlStock() {
       return;
     }
     setReorderMode(false);
+    setModoBandeja("ninguno");
     if (!silencioso) setLoading(true);
     try {
       const results = await stockSupabaseService.search(term);
@@ -91,6 +101,12 @@ export function ControlStock() {
   };
 
   // 🔥 SUSCRIPCIÓN REALTIME: mantiene todo el módulo sincronizado entre pestañas y usuarios
+  useEffect(() => {
+    void cargarCuarentenaActiva();
+    void cargarHallazgosProtegidos();
+    void cargarTransferenciasPendientesErp();
+  }, []);
+
   useEffect(() => {
     const channel = supabase
       .channel("stock-modulo-sync")
@@ -144,13 +160,19 @@ export function ControlStock() {
   };
 
   useEffect(() => {
+    void cargarCuarentenaActiva();
+    void cargarHallazgosProtegidos();
+    void cargarTransferenciasPendientesErp();
+  }, []);
+
+  useEffect(() => {
     void cargarAlertasSync();
     if (refreshTrigger > 0 && activeTab === "global" && searchTerm.trim()) {
       void buscar(searchTerm, true);
     }
   }, [refreshTrigger]);
 
-  const registrarAjusteInventario = async (item: ItemInventario, diff: number) => {
+  const registrarAjusteInventario = async (item: ItemInventario, diff: number) => { if (!esAdminUnico) return;
     if (diff === 0) return;
     if (item.estadoAjuste === "AJUSTADO_ESPERANDO_SYNC") {
       toast.info("Este ajuste ya fue registrado y está esperando el sync de mañana.");
@@ -218,6 +240,174 @@ export function ControlStock() {
         )
       );
       toast.info("Marca de ajuste cancelada");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const cargarCuarentenaActiva = async () => {
+    try {
+      const { data } = await supabase
+        .from("cuarentena_stock")
+        .select("code, locator_origen, cantidad_fisica")
+        .eq("estado", "CUARENTENA");
+      const mapa: Record<string, number> = {};
+      (data || []).forEach((q: any) => {
+        const k = `${String(q.code || "").toUpperCase()}|${String(q.locator_origen || "").toUpperCase()}`;
+        mapa[k] = (mapa[k] || 0) + (Number(q.cantidad_fisica) || 0);
+      });
+      setCodigosEnCuarentena(mapa);
+    } catch (_) {}
+  };
+
+  const cargarTransferenciasPendientesErp = async () => {
+    try {
+      const { data } = await supabase
+        .from("transferencias")
+        .select("*")
+        .eq("aplicado_erp", false)
+        .order("fecha_cambio", { ascending: false })
+        .limit(200);
+      setTransferenciasPendientesErp(data || []);
+    } catch (_) {}
+  };
+
+  const confirmarTransferenciaErp = async (id: number) => {
+    if (!esAdminUnico) return;
+    try {
+      const { error } = await supabase
+        .from("transferencias")
+        .update({
+          aplicado_erp: true,
+          aplicado_erp_por: currentUserEmail,
+          aplicado_erp_en: new Date().toISOString(),
+        })
+        .eq("id", id);
+      if (error) throw error;
+      setTransferenciasPendientesErp(prev => prev.filter(t => t.id !== id));
+      toast.success("✅ Transferencia marcada como aplicada en Oracle");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const cargarHallazgosProtegidos = async () => {
+    try {
+      const { data } = await supabase
+        .from("hallazgos_stock")
+        .select("*")
+        .eq("estatus", "PENDIENTE")
+        .order("actualizado_en", { ascending: false })
+        .limit(200);
+      setHallazgosProtegidos(data || []);
+    } catch (_) {}
+  };
+
+  const abrirBandejaConciliacion = async () => { if (!esAdminUnico) return;
+    setModoBandeja("conciliar");
+    setLoading(true);
+    try {
+      await Promise.all([cargarCuarentenaActiva(), cargarHallazgosProtegidos(), cargarTransferenciasPendientesErp(), cargarAlertasSync()]);
+      const { data, error } = await supabase
+        .from("stock_almacen")
+        .select("*")
+        .not("cantidad", "is", null)
+        .order("fecha_ultimo_mov_erp", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+
+      const pendientes = (data || [])
+        .map((r: any): ItemInventario => ({
+          rowIndex: r.id,
+          code: r.code || "",
+          descripcion: r.description || "",
+          unidad: r.uom || "",
+          cantidadERP: Number(r.quantity) || 0,
+          locator: r.locator || "",
+          orgCode: r.organization_code || "",
+          cantidadFisica: r.cantidad === null ? null : Number(r.cantidad),
+          fechaCaducidad: r.fecha_caducidad || "",
+          estado: r.estado || "",
+          comentariosInv: r.comentarios || "",
+          modificadoPor: r.modificado_por || "",
+          fechaCambio: r.fecha_cambio || "",
+          ajusteAplicadoErp: Number(r.ajuste_aplicado_erp) || 0,
+          estadoAjuste: r.estado_ajuste || "",
+          alertaSync: r.alerta_sync || "",
+          origenSync: r.origen_sync || "",
+          ultimaVariacionErp: Number(r.ultima_variacion_erp) || 0,
+          fechaUltimoMovErp: r.fecha_ultimo_mov_erp || "",
+        }))
+        .filter(item => {
+          const dif = Number(((item.cantidadFisica ?? 0) - item.cantidadERP).toFixed(4));
+          return dif !== 0 || item.estadoAjuste === "AJUSTADO_ESPERANDO_SYNC" || Boolean(item.alertaSync);
+        });
+
+      setInvData(pendientes);
+      toast.info(`🎯 ${pendientes.length} ítems en bandeja de conciliación`);
+    } catch (e) {
+      toast.error("Error cargando bandeja: " + (e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const abrirMovimientosErpHoy = async () => { if (!esAdminUnico) return;
+    setModoBandeja("movimientos_erp");
+    setLoading(true);
+    try {
+      await cargarCuarentenaActiva();
+      const { data, error } = await supabase
+        .from("stock_almacen")
+        .select("*")
+        .in("origen_sync", ["NUEVO_CODIGO", "NUEVA_UBICACION", "MODIFICADO_ERP"])
+        .order("fecha_ultimo_mov_erp", { ascending: false })
+        .limit(300);
+      if (error) throw error;
+
+      setInvData(
+        (data || []).map((r: any): ItemInventario => ({
+          rowIndex: r.id,
+          code: r.code || "",
+          descripcion: r.description || "",
+          unidad: r.uom || "",
+          cantidadERP: Number(r.quantity) || 0,
+          locator: r.locator || "",
+          orgCode: r.organization_code || "",
+          cantidadFisica: r.cantidad === null ? null : Number(r.cantidad),
+          fechaCaducidad: r.fecha_caducidad || "",
+          estado: r.estado || "",
+          comentariosInv: r.comentarios || "",
+          modificadoPor: r.modificado_por || "",
+          fechaCambio: r.fecha_cambio || "",
+          ajusteAplicadoErp: Number(r.ajuste_aplicado_erp) || 0,
+          estadoAjuste: r.estado_ajuste || "",
+          alertaSync: r.alerta_sync || "",
+          origenSync: r.origen_sync || "",
+          ultimaVariacionErp: Number(r.ultima_variacion_erp) || 0,
+          fechaUltimoMovErp: r.fecha_ultimo_mov_erp || "",
+        }))
+      );
+    } catch (e) {
+      toast.error("Error cargando movimientos ERP: " + (e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resolverHallazgoProtegido = async (id: number, nuevoEstatus: "INGRESADO_ERP" | "DESCARTADO") => { if (!esAdminUnico) return;
+    try {
+      const { error } = await supabase
+        .from("hallazgos_stock")
+        .update({
+          estatus: nuevoEstatus,
+          resuelto_por: currentUserEmail,
+          resuelto_en: new Date().toISOString(),
+        })
+        .eq("id", id);
+      if (error) throw error;
+      setHallazgosProtegidos(prev => prev.filter(h => h.id !== id));
+      toast.success(nuevoEstatus === "INGRESADO_ERP" ? "✅ Hallazgo marcado como ingresado en ERP" : "Hallazgo descartado");
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -608,6 +798,12 @@ export function ControlStock() {
   };
 
   useEffect(() => {
+    void cargarCuarentenaActiva();
+    void cargarHallazgosProtegidos();
+    void cargarTransferenciasPendientesErp();
+  }, []);
+
+  useEffect(() => {
     const anyModalOpen = historialOpen || transferOpen || findingOpen || photosOpen || changesOpen || scannerOpen;
     if (anyModalOpen) {
       document.body.style.overflow = "hidden";
@@ -638,14 +834,71 @@ export function ControlStock() {
   }, [invData]);
 
   const orgCodesUnicos = useMemo(() => {
-    const codes = invDataCorregida.map(i => i.orgCode).filter(Boolean);
-    return Array.from(new Set(codes)).sort();
-  }, [invDataCorregida]);
+    const codesStock = invDataCorregida.map(i => i.orgCode).filter(Boolean);
+    const codesHallazgos = modoBandeja === "conciliar"
+      ? hallazgosProtegidos.map((h: any) => String(h.organization_code || "").trim()).filter(Boolean)
+      : [];
+    const codesTransf = modoBandeja === "conciliar"
+      ? transferenciasPendientesErp.map((t: any) => String(t.organization_code || "").trim()).filter(Boolean)
+      : [];
+    return Array.from(new Set([...codesStock, ...codesHallazgos, ...codesTransf])).sort();
+  }, [invDataCorregida, hallazgosProtegidos, transferenciasPendientesErp, modoBandeja]);
+
+  const transferenciasFiltradas = useMemo(() => {
+    if (filtroOrg === "todos") return transferenciasPendientesErp;
+    return transferenciasPendientesErp.filter((t: any) => String(t.organization_code || "").trim() === filtroOrg);
+  }, [transferenciasPendientesErp, filtroOrg]);
+
+  // Mapa de compensaciones espejo: detecta si un código tiene sobrante en un pasillo y faltante en otro dentro de la misma Org
+  const mapaCompensacionEspejo = useMemo(() => {
+    const porCodigoOrg: Record<string, { locator: string; diff: number; rowIndex: number }[]> = {};
+    invDataCorregida.forEach(item => {
+      const val = pendingUpdates[item.rowIndex]?.quantity ?? item.cantidadFisica;
+      if (val === null || val === undefined || String(val) === "") return;
+      const dif = Number((Number(val) - item.cantidadERP).toFixed(4));
+      if (dif === 0) return;
+      const key = `${item.code.toUpperCase()}|${item.orgCode.toUpperCase()}`;
+      if (!porCodigoOrg[key]) porCodigoOrg[key] = [];
+      porCodigoOrg[key].push({ locator: item.locator, diff: dif, rowIndex: item.rowIndex });
+    });
+
+    const alertasEspejo: Record<number, string> = {};
+    Object.values(porCodigoOrg).forEach(lista => {
+      if (lista.length < 2) return;
+      const tienePositivo = lista.some(x => x.diff > 0);
+      const tieneNegativo = lista.some(x => x.diff < 0);
+      if (tienePositivo && tieneNegativo) {
+        lista.forEach(actual => {
+          const opuestos = lista
+            .filter(otro => otro.rowIndex !== actual.rowIndex && Math.sign(otro.diff) !== Math.sign(actual.diff))
+            .map(otro => `${otro.locator} (${otro.diff > 0 ? "+" + otro.diff : otro.diff})`);
+          if (opuestos.length > 0) {
+            alertasEspejo[actual.rowIndex] = `Posible transf. con ${opuestos.join(", ")}`;
+          }
+        });
+      }
+    });
+    return alertasEspejo;
+  }, [invDataCorregida, pendingUpdates]);
+
+  const hallazgosFiltrados = useMemo(() => {
+    if (modoBandeja === "conciliar" && filtroTipoAjuste === "bajas") return [];
+    if (filtroOrg === "todos") return hallazgosProtegidos;
+    return hallazgosProtegidos.filter((h: any) => String(h.organization_code || "").trim() === filtroOrg);
+  }, [hallazgosProtegidos, filtroOrg, modoBandeja, filtroTipoAjuste]);
 
   const itemsFiltrados = useMemo(() => {
-    if (filtroOrg === "todos") return invDataCorregida;
-    return invDataCorregida.filter(i => i.orgCode === filtroOrg);
-  }, [invDataCorregida, filtroOrg]);
+    let base = filtroOrg === "todos" ? invDataCorregida : invDataCorregida.filter(i => i.orgCode === filtroOrg);
+    if (modoBandeja === "conciliar" && filtroTipoAjuste !== "todos") {
+      base = base.filter(i => {
+        const val = pendingUpdates[i.rowIndex]?.quantity ?? i.cantidadFisica;
+        if (val === null || val === undefined || String(val) === "") return false;
+        const dif = Number(val) - i.cantidadERP;
+        return filtroTipoAjuste === "altas" ? dif > 0 : dif < 0;
+      });
+    }
+    return base;
+  }, [invDataCorregida, filtroOrg, modoBandeja, filtroTipoAjuste, pendingUpdates]);
 
   const generarExcel = (datos: ItemInventario[], nombreArchivo: string) => {
     if (datos.length === 0) {
@@ -836,7 +1089,7 @@ export function ControlStock() {
           >
             📦 Cuarentena
           </button>
-          {(userRole === "admin" || userRole === "auditor") && (
+          {esAdminUnico && (
             <button
               onClick={() => setActiveTab("admin")}
               className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${
@@ -924,9 +1177,51 @@ export function ControlStock() {
             >
               📋 Ver Historial Completo
             </button>
+
+            {esAdminUnico && (
+              <>
+                <button
+              type="button"
+              onClick={() => {
+                if (modoBandeja === "conciliar") {
+                  setModoBandeja("ninguno");
+                  setInvData([]);
+                } else {
+                  void abrirBandejaConciliacion();
+                }
+              }}
+              className={`px-4 py-2 rounded-lg font-bold text-sm transition shadow-md ${
+                modoBandeja === "conciliar"
+                  ? "bg-amber-600 text-white ring-2 ring-amber-300"
+                  : "bg-amber-100 text-amber-900 border border-amber-400 hover:bg-amber-200"
+              }`}
+            >
+              🎯 Bandeja Conciliación {(hallazgosProtegidos.length + transferenciasPendientesErp.length) > 0 ? `(${hallazgosProtegidos.length} sobr. / ${transferenciasPendientesErp.length} transf.)` : ""}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (modoBandeja === "movimientos_erp") {
+                  setModoBandeja("ninguno");
+                  setInvData([]);
+                } else {
+                  void abrirMovimientosErpHoy();
+                }
+              }}
+              className={`px-4 py-2 rounded-lg font-bold text-sm transition shadow-md ${
+                modoBandeja === "movimientos_erp"
+                  ? "bg-sky-700 text-white ring-2 ring-sky-300"
+                  : "bg-sky-100 text-sky-900 border border-sky-400 hover:bg-sky-200"
+              }`}
+            >
+              🆕 Movimientos ERP
+            </button>
+              </>
+            )}
           </div>
 
-          {alertasSync.length > 0 && (
+          {esAdminUnico && alertasSync.length > 0 && (
             <div className="bg-amber-50 border-2 border-amber-400 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-amber-900 text-sm">
@@ -968,6 +1263,156 @@ export function ControlStock() {
                     >
                       ✕
                     </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {esAdminUnico && modoBandeja === "conciliar" && (
+            <div className="bg-slate-900 text-white rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold uppercase text-amber-400 mr-1">Pantalla ERP:</span>
+                <button
+                  type="button"
+                  onClick={() => setFiltroTipoAjuste("todos")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    filtroTipoAjuste === "todos" ? "bg-white text-slate-900" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  📋 Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroTipoAjuste("altas")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    filtroTipoAjuste === "altas" ? "bg-emerald-500 text-white" : "bg-slate-800 text-emerald-300 hover:bg-slate-700"
+                  }`}
+                >
+                  📈 Solo Altas / Sobrantes (+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroTipoAjuste("bajas")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    filtroTipoAjuste === "bajas" ? "bg-rose-500 text-white" : "bg-slate-800 text-rose-300 hover:bg-slate-700"
+                  }`}
+                >
+                  📉 Solo Bajas / Faltantes (-)
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-400">Almacén:</span>
+                <select
+                  value={filtroOrg}
+                  onChange={e => setFiltroOrg(e.target.value)}
+                  className="bg-slate-800 text-white border border-slate-600 rounded-lg px-2.5 py-1.5 font-bold outline-none focus:border-amber-400"
+                >
+                  <option value="todos">Todos ({orgCodesUnicos.length})</option>
+                  {orgCodesUnicos.map(code => (
+                    <option key={code} value={code}>{code}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {esAdminUnico && modoBandeja === "conciliar" && transferenciasFiltradas.length > 0 && (
+            <div className="bg-indigo-50 border-2 border-indigo-300 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-950 text-sm">
+                  🔀 Transferencias entre Ubicaciones Pendientes de Capturar en Oracle ({transferenciasFiltradas.length}) — Hazlas antes de ajustar
+                </span>
+              </div>
+              <div className="max-h-44 overflow-y-auto divide-y divide-indigo-200 text-xs">
+                {transferenciasFiltradas.map((t: any) => (
+                  <div key={t.id} className="py-1.5 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(t.code);
+                          toast.success(`📋 Código ${t.code} copiado`);
+                        }}
+                        title="Clic para copiar código"
+                        className="font-mono font-bold text-indigo-900 hover:underline cursor-pointer"
+                      >
+                        {t.code} 📋
+                      </button>
+                      <span className="text-slate-600 font-semibold">{t.organization_code}</span>
+                      <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded font-mono">{t.locator}</span>
+                      <span className="font-bold text-indigo-700">→</span>
+                      <span className="bg-indigo-700 text-white text-[10px] px-1.5 py-0.5 rounded font-mono">{t.ubicacion_nueva}</span>
+                      <span className="bg-indigo-100 text-indigo-900 font-bold px-2 py-0.5 rounded">
+                        Cant: {t.cantidad}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        por {t.responsable ? String(t.responsable).split("@")[0] : "operador"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => confirmarTransferenciaErp(t.id)}
+                      className="px-2.5 py-1 bg-indigo-600 text-white rounded font-bold hover:bg-indigo-700 text-[11px] shrink-0"
+                    >
+                      ✅ Ya transferí en ERP
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {esAdminUnico && modoBandeja === "conciliar" && hallazgosFiltrados.length > 0 && (
+            <div className="bg-purple-50 border-2 border-purple-300 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-purple-950 text-sm">
+                  📦 Sobrantes y Hallazgos Protegidos ({hallazgosFiltrados.length}) — Respaldados aunque ERP llegue a 0
+                </span>
+              </div>
+              <div className="max-h-44 overflow-y-auto divide-y divide-purple-200 text-xs">
+                {hallazgosFiltrados.map((h: any) => (
+                  <div key={h.id} className="py-1.5 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                                            <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(h.code);
+                          toast.success(`📋 Código ${h.code} copiado`);
+                        }}
+                        title="Clic para copiar código"
+                        className="font-mono font-bold text-purple-900 hover:underline cursor-pointer"
+                      >
+                        {h.code} 📋
+                      </button>
+                      <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded">{h.locator}</span>
+                      <span className="text-slate-600">{h.organization_code}</span>
+                      <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded">
+                        Sobrante: +{h.cantidad_sobrante} {h.uom || ""}
+                      </span>
+                      <span className="text-[10px] text-purple-700 font-semibold">
+                        ({h.origen === "BORRADO_ERP_CON_SOBRANTE" ? "⚠️ ERP bajó a 0 y se borró del reporte" : "Sobrante en conteo"})
+                      </span>
+                    </div>
+                    {esAdminUnico && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => resolverHallazgoProtegido(h.id, "INGRESADO_ERP")}
+                          className="px-2 py-1 bg-emerald-600 text-white rounded font-bold hover:bg-emerald-700 text-[11px]"
+                        >
+                          ✅ Ya ingresé en ERP
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resolverHallazgoProtegido(h.id, "DESCARTADO")}
+                          className="px-2 py-1 bg-slate-200 text-slate-700 rounded font-bold hover:bg-slate-300 text-[11px]"
+                        >
+                          Descartar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1056,7 +1501,7 @@ export function ControlStock() {
                               {!sinValor && item.estadoAjuste === "AJUSTADO_ESPERANDO_SYNC" && (
                                 <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-800 border border-blue-300 text-[10px] font-bold px-1.5 py-0.5 rounded">
                                   ⏳ Ajustado ({(item.ajusteAplicadoErp ?? 0) > 0 ? `+${item.ajusteAplicadoErp}` : item.ajusteAplicadoErp})
-                                  {(userRole === "admin" || userRole === "auditor") && (
+                                  {esAdminUnico && (
                                     <button
                                       type="button"
                                       onClick={() => cancelarAjusteInventario(item)}
@@ -1069,7 +1514,7 @@ export function ControlStock() {
                                 </span>
                               )}
 
-                              {!sinValor && diff !== 0 && item.estadoAjuste !== "AJUSTADO_ESPERANDO_SYNC" && (userRole === "admin" || userRole === "auditor") && (
+                              {!sinValor && diff !== 0 && item.estadoAjuste !== "AJUSTADO_ESPERANDO_SYNC" && esAdminUnico && (
                                 <button
                                   type="button"
                                   onClick={() => registrarAjusteInventario(item, diff)}
@@ -1078,6 +1523,15 @@ export function ControlStock() {
                                 >
                                   🔧 Ajuste x Inv
                                 </button>
+                              )}
+
+                              {esAdminUnico && mapaCompensacionEspejo[item.rowIndex] && (
+                                <span
+                                  className="bg-orange-100 text-orange-900 border border-orange-400 text-[10px] font-bold px-1.5 py-0.5 rounded leading-tight"
+                                  title="Este código tiene diferencia opuesta en otra ubicación de la misma organización. Verifica si fue transferencia antes de ajustar."
+                                >
+                                  🔀 {mapaCompensacionEspejo[item.rowIndex]}
+                                </span>
                               )}
 
                               {item.alertaSync && (
@@ -1186,7 +1640,7 @@ export function ControlStock() {
         />
       )}
 
-      {activeTab === "admin" && (userRole === "admin" || userRole === "auditor") && (
+      {activeTab === "admin" && esAdminUnico && (
         <AdminAsignar adminId={currentUserId} refreshTrigger={refreshTrigger} onDataChanged={() => setRefreshTrigger(prev => prev + 1)} />
       )}
 
