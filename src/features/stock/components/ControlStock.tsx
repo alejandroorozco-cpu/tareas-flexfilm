@@ -413,6 +413,99 @@ export function ControlStock() {
     }
   };
 
+  const cuadrarHallazgoConCuarentena = async (h: any) => {
+    if (!esAdminUnico) return;
+    const codeUpper = String(h.code || "").trim().toUpperCase();
+    const sobrante = Number(h.cantidad_sobrante || 0);
+    if (!codeUpper || sobrante <= 0) return;
+
+    try {
+      // Buscar registros activos en cuarentena usando las columnas reales: cantidad_fisica y estado
+      const { data: qRows, error: qErr } = await supabase
+        .from("cuarentena_stock")
+        .select("id, code, cantidad_fisica, estado")
+        .ilike("code", codeUpper)
+        .gt("cantidad_fisica", 0)
+        .not("estado", "in", '("LIBERADO","LIBERADO_TRASPASO","DESCARTADO","CERRADO")');
+
+      if (qErr) throw qErr;
+
+      const registros = (qRows || []).filter((r: any) => Number(r.cantidad_fisica || 0) > 0);
+      const totalCuarentena = registros.reduce((acc: number, r: any) => acc + Number(r.cantidad_fisica || 0), 0);
+
+      if (totalCuarentena <= 0) {
+        toast.error("No se encontraron piezas activas en cuarentena para este código.");
+        await cargarCuarentenaActiva();
+        return;
+      }
+
+      const usadoDeCuarentena = Math.min(sobrante, totalCuarentena);
+      let porDescontar = usadoDeCuarentena;
+
+      for (const reg of registros) {
+        if (porDescontar <= 0) break;
+        const cantActual = Number(reg.cantidad_fisica || 0);
+        const descontarAqui = Math.min(cantActual, porDescontar);
+        const restanteReg = Number((cantActual - descontarAqui).toFixed(4));
+        porDescontar = Number((porDescontar - descontarAqui).toFixed(4));
+
+        if (restanteReg <= 0) {
+          const { error: updErr } = await supabase
+            .from("cuarentena_stock")
+            .update({
+              cantidad_fisica: 0,
+              estado: "LIBERADO_TRASPASO",
+            })
+            .eq("id", reg.id);
+          if (updErr) throw updErr;
+        } else {
+          const { error: updErr } = await supabase
+            .from("cuarentena_stock")
+            .update({
+              cantidad_fisica: restanteReg,
+            })
+            .eq("id", reg.id);
+          if (updErr) throw updErr;
+        }
+      }
+
+      const sobranteRestante = Number((sobrante - usadoDeCuarentena).toFixed(4));
+
+      if (sobranteRestante <= 0) {
+        const { error: hErr } = await supabase
+          .from("hallazgos_stock")
+          .update({
+            estatus: "CUADRADO_CON_CUARENTENA",
+            resuelto_en: new Date().toISOString(),
+            resuelto_por: `${currentUserEmail} (Traspaso Cuarentena: ${usadoDeCuarentena})`,
+          })
+          .eq("id", h.id);
+        if (hErr) throw hErr;
+
+        setHallazgosProtegidos(prev => prev.filter(item => item.id !== h.id));
+        toast.success(`🔄 Cuadrado al 100% con Cuarentena (${usadoDeCuarentena} pzas traspasadas en ERP).`);
+      } else {
+        const { error: hErr } = await supabase
+          .from("hallazgos_stock")
+          .update({
+            cantidad_sobrante: sobranteRestante,
+            actualizado_en: new Date().toISOString(),
+          })
+          .eq("id", h.id);
+        if (hErr) throw hErr;
+
+        setHallazgosProtegidos(prev =>
+          prev.map(item => (item.id === h.id ? { ...item, cantidad_sobrante: sobranteRestante } : item))
+        );
+        toast.success(`🔄 Se tomaron ${usadoDeCuarentena} pzas de Cuarentena. Quedan +${sobranteRestante} por dar de alta en ERP.`);
+      }
+
+      await cargarCuarentenaActiva();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
   const limpiarAlertaSync = async (rowIndex: number) => {
     try {
       await supabase.from("stock_almacen").update({ alerta_sync: null }).eq("id", rowIndex);
@@ -880,6 +973,15 @@ export function ControlStock() {
     });
     return alertasEspejo;
   }, [invDataCorregida, pendingUpdates]);
+
+  const cuarentenaPorCodigo = useMemo(() => {
+    const mapa: Record<string, number> = {};
+    Object.entries(codigosEnCuarentena).forEach(([key, qty]) => {
+      const codeOnly = key.split("|")[0];
+      if (codeOnly) mapa[codeOnly] = (mapa[codeOnly] || 0) + Number(qty || 0);
+    });
+    return mapa;
+  }, [codigosEnCuarentena]);
 
   const hallazgosFiltrados = useMemo(() => {
     if (modoBandeja === "conciliar" && filtroTipoAjuste === "bajas") return [];
@@ -1416,6 +1518,24 @@ export function ControlStock() {
                   </div>
                 ))}
               </div>
+            
+              {hallazgosFiltrados.some((h: any) => cuarentenaPorCodigo[String(h.code || "").toUpperCase()] > 0) && (
+                <div className="bg-rose-50 border border-rose-300 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-950">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold">⚠️ Revisar en Cuarentena antes de ajustar:</span>
+                    {hallazgosFiltrados
+                      .filter((h: any) => cuarentenaPorCodigo[String(h.code || "").toUpperCase()] > 0)
+                      .map((h: any) => (
+                        <span key={`q-${h.id}`} className="bg-rose-200/80 text-rose-950 font-mono font-bold px-1.5 py-0.5 rounded text-[11px]">
+                          {h.code} ({cuarentenaPorCodigo[String(h.code || "").toUpperCase()]})
+                        </span>
+                      ))}
+                  </div>
+                  <span className="text-[11px] text-rose-800 font-medium">
+                    Verifica si el sobrante físico corresponde a material retenido en cuarentena.
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
