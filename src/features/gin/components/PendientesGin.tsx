@@ -3,9 +3,10 @@ import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
 import { useUsuarios } from "@/hooks/useUsuarios";
 import { apiGin } from "../utils/ginApi";
-import { buscarGINPOEnCache, preloadPOIndexGin, type GinPOItem } from "../utils/ginCache";
+import { type GinPOItem } from "../utils/ginCache";
 import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
 import {
+  buscarPOSupabaseNormalizada,
   crearPendienteGinSupabase,
   empataCompradorPorNombre,
   obtenerMotivosGinSupabase,
@@ -67,7 +68,6 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
   );
 
   useEffect(() => {
-    preloadPOIndexGin();
     obtenerMotivosGinSupabase()
       .then((lista) => setMotivosList(lista))
       .catch((e) => toast.error("Error cargando motivos: " + (e as Error).message));
@@ -116,22 +116,30 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
     const po = poInput.trim();
     if (!po) { toast.error("Ingresa una PO"); return; }
     if (po === "0") { continueSinPO(); return; }
-    const local = buscarGINPOEnCache(po);
-    if (local) { applyPO(local, true); return; }
     setBuscandoPO(true);
     try {
-      const res = await apiGin<{ success: boolean; items?: GinPOItem[]; vendorName?: string; orgCode?: string; buyerName?: string; allowContinue?: boolean; message?: string }>("searchGINPO", { poNumber: po });
-      if (res.success && res.items) {
-        applyPO({ success: true, items: res.items, vendorName: res.vendorName || "", orgCode: res.orgCode || "", buyerName: res.buyerName || "" }, false);
+      const res = await buscarPOSupabaseNormalizada(po);
+      if (res.success && res.items.length > 0) {
+        applyPO(
+          {
+            success: true,
+            items: res.items,
+            vendorName: res.vendorName,
+            orgCode: res.orgCode,
+            buyerName: res.buyerName,
+          },
+          false
+        );
       } else if (res.allowContinue) {
         setPoContinue(true);
         setGinPOData(null);
         setItemsEdit([]);
-      } else {
-        toast.error(res.message || "PO no encontrada");
       }
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setBuscandoPO(false); }
+    } catch (e) {
+      toast.error("Error buscando PO: " + (e as Error).message);
+    } finally {
+      setBuscandoPO(false);
+    }
   };
 
   const updItem = (i: number, patch: Partial<ItemEdit>) => {

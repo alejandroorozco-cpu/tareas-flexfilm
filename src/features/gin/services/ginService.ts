@@ -332,6 +332,79 @@ export async function cerrarPendienteGinPorPen(
   if (error) throw new Error(error.message);
 }
 
+export interface GinPONormalizadaResultado {
+  success: boolean;
+  items: {
+    ITEM_CODE: string;
+    DESCRIPTION: string;
+    QUANTITY: string;
+    REQ_CANCELL: string;
+    REQUESTOR: string;
+    VENDOR_NAME: string;
+    ORG_CODE: string;
+    BUYER_NAME: string;
+  }[];
+  vendorName: string;
+  orgCode: string;
+  buyerName: string;
+  buyerEmail: string;
+  allowContinue: boolean;
+}
+
+export async function buscarPOSupabaseNormalizada(poNumber: string): Promise<GinPONormalizadaResultado> {
+  const { data, error } = await supabase.rpc("gin_buscar_po_normalizada", {
+    p_po_number: poNumber.trim().toUpperCase(),
+  });
+
+  if (error) throw new Error(error.message);
+
+  const filas = (data || []) as {
+    item_code: string | null;
+    description: string | null;
+    quantity: string | null;
+    req_cancell: string | null;
+    requestor_sistema: string | null;
+    requestor_normalizado: string | null;
+    vendor_name: string | null;
+    org_code: string | null;
+    buyer_sistema: string | null;
+    buyer_normalizado: string | null;
+    buyer_correo: string | null;
+  }[];
+
+  if (filas.length === 0) {
+    return {
+      success: false,
+      items: [],
+      vendorName: "",
+      orgCode: "",
+      buyerName: "",
+      buyerEmail: "",
+      allowContinue: true,
+    };
+  }
+
+  const primera = filas[0];
+  return {
+    success: true,
+    items: filas.map((f) => ({
+      ITEM_CODE: f.item_code || "",
+      DESCRIPTION: f.description || "",
+      QUANTITY: f.quantity || "0",
+      REQ_CANCELL: f.req_cancell || "",
+      REQUESTOR: f.requestor_normalizado || f.requestor_sistema || "",
+      VENDOR_NAME: f.vendor_name || "",
+      ORG_CODE: f.org_code || "",
+      BUYER_NAME: f.buyer_normalizado || f.buyer_sistema || "",
+    })),
+    vendorName: primera.vendor_name || "",
+    orgCode: primera.org_code || "",
+    buyerName: primera.buyer_normalizado || primera.buyer_sistema || "",
+    buyerEmail: primera.buyer_correo || "",
+    allowContinue: false,
+  };
+}
+
 // DELETE ATÓMICO: Eliminar pendiente completo
 export async function eliminarPendienteGinPorPen(pen: string): Promise<void> {
   const { error } = await supabase.rpc("gin_eliminar_pendiente_atomico", {
