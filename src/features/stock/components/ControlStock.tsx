@@ -50,6 +50,7 @@ export function ControlStock() {
 
   const [changesOpen, setChangesOpen] = useState(false);
   const [detalleCodigo, setDetalleCodigo] = useState<string | null>(null);
+  const [alertasSync, setAlertasSync] = useState<ItemInventario[]>([]);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const { usuario } = useAuthStore();
@@ -107,11 +108,130 @@ export function ControlStock() {
   }, []);
 
   // Refrescar búsqueda activa en Stock Global cuando haya cambios externos o en otras pestañas
+  const cargarAlertasSync = async () => {
+    try {
+      const { data } = await supabase
+        .from("stock_almacen")
+        .select("*")
+        .not("alerta_sync", "is", null)
+        .neq("alerta_sync", "")
+        .limit(50);
+      if (data) {
+        setAlertasSync(
+          data.map((r: any) => ({
+            rowIndex: r.id,
+            code: r.code || "",
+            descripcion: r.description || "",
+            unidad: r.uom || "",
+            cantidadERP: Number(r.quantity) || 0,
+            locator: r.locator || "",
+            orgCode: r.organization_code || "",
+            cantidadFisica: r.cantidad === null ? null : Number(r.cantidad),
+            fechaCaducidad: r.fecha_caducidad || "",
+            estado: r.estado || "",
+            comentariosInv: r.comentarios || "",
+            modificadoPor: r.modificado_por || "",
+            fechaCambio: r.fecha_cambio || "",
+            ajusteAplicadoErp: Number(r.ajuste_aplicado_erp) || 0,
+            estadoAjuste: r.estado_ajuste || "",
+            alertaSync: r.alerta_sync || "",
+          }))
+        );
+      }
+    } catch (e) {
+      console.warn("No se pudieron cargar alertas de sync:", e);
+    }
+  };
+
   useEffect(() => {
+    void cargarAlertasSync();
     if (refreshTrigger > 0 && activeTab === "global" && searchTerm.trim()) {
       void buscar(searchTerm, true);
     }
   }, [refreshTrigger]);
+
+  const registrarAjusteInventario = async (item: ItemInventario, diff: number) => {
+    if (diff === 0) return;
+    if (item.estadoAjuste === "AJUSTADO_ESPERANDO_SYNC") {
+      toast.info("Este ajuste ya fue registrado y está esperando el sync de mañana.");
+      return;
+    }
+    try {
+      const ahora = new Date().toISOString();
+      const { error: errStock } = await supabase
+        .from("stock_almacen")
+        .update({
+          ajuste_aplicado_erp: diff,
+          estado_ajuste: "AJUSTADO_ESPERANDO_SYNC",
+          fecha_ajuste_erp: ahora,
+          ajustado_por: currentUserEmail,
+        })
+        .eq("id", item.rowIndex);
+      if (errStock) throw errStock;
+
+      await supabase.from("ajustes_inventario_log").insert([
+        {
+          stock_id: item.rowIndex,
+          code: item.code,
+          locator: item.locator,
+          organization_code: item.orgCode,
+          erp_al_ajustar: item.cantidadERP,
+          fisico_al_ajustar: Number(item.cantidadFisica ?? item.cantidadERP),
+          diferencia_ajustada: diff,
+          usuario_id: currentUserId,
+          usuario_email: currentUserEmail,
+          estado: "ESPERANDO_SYNC",
+        },
+      ]);
+
+      setInvData(prev =>
+        prev.map(x =>
+          x.rowIndex === item.rowIndex
+            ? { ...x, ajusteAplicadoErp: diff, estadoAjuste: "AJUSTADO_ESPERANDO_SYNC", ajustadoPor: currentUserEmail }
+            : x
+        )
+      );
+      toast.success(`✅ Ajuste por inventario (${diff > 0 ? "+" + diff : diff}) registrado. Bloqueado contra doble descuento hasta mañana.`);
+    } catch (e) {
+      toast.error("Error al registrar ajuste: " + (e as Error).message);
+    }
+  };
+
+  const cancelarAjusteInventario = async (item: ItemInventario) => {
+    try {
+      const { error } = await supabase
+        .from("stock_almacen")
+        .update({
+          ajuste_aplicado_erp: 0,
+          estado_ajuste: "PENDIENTE_AJUSTE",
+          fecha_ajuste_erp: null,
+          ajustado_por: null,
+        })
+        .eq("id", item.rowIndex);
+      if (error) throw error;
+
+      setInvData(prev =>
+        prev.map(x =>
+          x.rowIndex === item.rowIndex
+            ? { ...x, ajusteAplicadoErp: 0, estadoAjuste: "PENDIENTE_AJUSTE" }
+            : x
+        )
+      );
+      toast.info("Marca de ajuste cancelada");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const limpiarAlertaSync = async (rowIndex: number) => {
+    try {
+      await supabase.from("stock_almacen").update({ alerta_sync: null }).eq("id", rowIndex);
+      setAlertasSync(prev => prev.filter(a => a.rowIndex !== rowIndex));
+      setInvData(prev => prev.map(x => (x.rowIndex === rowIndex ? { ...x, alertaSync: "" } : x)));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
 
   const loadReorder = async () => {
     setLoading(true);
@@ -509,15 +629,11 @@ export function ControlStock() {
       if (item.descripcion && item.descripcion.length > mejoresDatos[item.code].descripcion.length) {
         mejoresDatos[item.code].descripcion = item.descripcion;
       }
-      if (item.cantidadERP > mejoresDatos[item.code].erp) {
-        mejoresDatos[item.code].erp = item.cantidadERP;
-      }
     });
 
     return invData.map(item => ({
       ...item,
       descripcion: item.descripcion || mejoresDatos[item.code].descripcion || "",
-      cantidadERP: item.cantidadERP !== 0 ? item.cantidadERP : mejoresDatos[item.code].erp,
     }));
   }, [invData]);
 
@@ -810,6 +926,54 @@ export function ControlStock() {
             </button>
           </div>
 
+          {alertasSync.length > 0 && (
+            <div className="bg-amber-50 border-2 border-amber-400 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-amber-900 text-sm">
+                  🔔 Alertas de Conciliación con Oracle ({alertasSync.length} movimientos detectados en el último sync)
+                </span>
+                <button
+                  onClick={async () => {
+                    const ids = alertasSync.map(a => a.rowIndex);
+                    await supabase.from("stock_almacen").update({ alerta_sync: null }).in("id", ids);
+                    setAlertasSync([]);
+                    toast.success("Alertas marcadas como revisadas");
+                  }}
+                  className="text-xs px-2.5 py-1 bg-amber-600 text-white rounded-lg font-bold hover:bg-amber-700"
+                >
+                  Marcar todas vistas
+                </button>
+              </div>
+              <div className="max-h-36 overflow-y-auto divide-y divide-amber-200 text-xs">
+                {alertasSync.map(a => (
+                  <div key={a.rowIndex} className="py-1.5 flex items-center justify-between gap-2">
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm(a.code);
+                          void buscar(a.code);
+                        }}
+                        className="font-mono font-bold text-blue-700 hover:underline mr-2"
+                      >
+                        {a.code}
+                      </button>
+                      <span className="bg-slate-800 text-white text-[10px] px-1.5 py-0.5 rounded mr-2">{a.locator}</span>
+                      <span className="text-amber-900">{a.alertaSync}</span>
+                    </div>
+                    <button
+                      onClick={() => limpiarAlertaSync(a.rowIndex)}
+                      className="text-amber-700 hover:text-amber-950 font-bold px-2"
+                      title="Descartar alerta"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {reorderMode && (
             <div className="bg-amber-100 border-2 border-amber-400 rounded-lg p-3 flex justify-between items-center">
               <span className="font-bold text-amber-900">⚠️ VISTA: PUNTO DE REORDEN</span>
@@ -878,15 +1042,50 @@ export function ControlStock() {
                             />
                           </td>
                           <td className="p-2">
-                            {sinValor ? (
-                              <span className="text-slate-300 text-xs">—</span>
-                            ) : diff === 0 ? (
-                              <span className="text-slate-400 text-xs">0</span>
-                            ) : diff > 0 ? (
-                              <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
-                            ) : (
-                              <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>
-                            )}
+                            <div className="flex flex-col items-start gap-1">
+                              {sinValor ? (
+                                <span className="text-slate-300 text-xs">—</span>
+                              ) : diff === 0 ? (
+                                <span className="text-slate-400 text-xs font-semibold">0 ✓</span>
+                              ) : diff > 0 ? (
+                                <span className="bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded text-xs">+{diff}</span>
+                              ) : (
+                                <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded text-xs">{diff}</span>
+                              )}
+
+                              {!sinValor && item.estadoAjuste === "AJUSTADO_ESPERANDO_SYNC" && (
+                                <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-800 border border-blue-300 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                  ⏳ Ajustado ({(item.ajusteAplicadoErp ?? 0) > 0 ? `+${item.ajusteAplicadoErp}` : item.ajusteAplicadoErp})
+                                  {(userRole === "admin" || userRole === "auditor") && (
+                                    <button
+                                      type="button"
+                                      onClick={() => cancelarAjusteInventario(item)}
+                                      title="Cancelar marca de ajuste"
+                                      className="text-blue-600 hover:text-red-600 ml-0.5"
+                                    >
+                                      ✕
+                                    </button>
+                                  )}
+                                </span>
+                              )}
+
+                              {!sinValor && diff !== 0 && item.estadoAjuste !== "AJUSTADO_ESPERANDO_SYNC" && (userRole === "admin" || userRole === "auditor") && (
+                                <button
+                                  type="button"
+                                  onClick={() => registrarAjusteInventario(item, diff)}
+                                  title="Marcar que ya aplicaste este ajuste por inventario en Oracle"
+                                  className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 transition whitespace-nowrap"
+                                >
+                                  🔧 Ajuste x Inv
+                                </button>
+                              )}
+
+                              {item.alertaSync && (
+                                <span className="text-[10px] text-amber-700 font-semibold leading-tight" title={item.alertaSync}>
+                                  🔔 {item.alertaSync}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="p-2 text-[11px] text-slate-600 font-medium truncate max-w-[130px]" title={item.modificadoPor || ""}>
                             {item.modificadoPor ? item.modificadoPor.split("@")[0] : <span className="text-slate-300">—</span>}

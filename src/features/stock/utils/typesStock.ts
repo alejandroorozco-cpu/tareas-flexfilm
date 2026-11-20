@@ -12,6 +12,11 @@ export interface ItemInventario {
   comentariosInv: string;
   modificadoPor?: string;
   fechaCambio?: string;
+  ajusteAplicadoErp?: number;
+  estadoAjuste?: string;
+  fechaAjusteErp?: string;
+  ajustadoPor?: string;
+  alertaSync?: string;
 }
 
 export type TipoLog = "history" | "findings" | "manual" | "transfers";
