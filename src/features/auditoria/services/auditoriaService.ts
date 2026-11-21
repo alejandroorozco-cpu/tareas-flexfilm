@@ -2,9 +2,33 @@ import { supabase } from '@/lib/supabase';
 import { secondaryAuth, db } from '@/lib/firebase';
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
-import type { Hallazgo, HallazgoUpdate, ResumenAuditoria, HallazgoInput } from '../types';
+import type { Hallazgo, HallazgoUpdate, ResumenAuditoria, HallazgoInput, ProcedimientoAuditoria } from '../types';
 
 export const auditoriaService = {
+  async getProcedimientos(): Promise<ProcedimientoAuditoria[]> {
+    const { data, error } = await supabase
+      .from('auditoria_procedimientos')
+      .select('*')
+      .order('creado_en', { ascending: false });
+    if (error) throw error;
+    return (data || []) as ProcedimientoAuditoria[];
+  },
+
+  async crearProcedimiento(proc: Omit<ProcedimientoAuditoria, 'id' | 'creado_en'>): Promise<void> {
+    const { error } = await supabase
+      .from('auditoria_procedimientos')
+      .insert([proc]);
+    if (error) throw error;
+  },
+
+  async eliminarProcedimiento(id: number): Promise<void> {
+    const { error } = await supabase
+      .from('auditoria_procedimientos')
+      .delete()
+      .eq('id', id);
+    if (error) throw error;
+  },
+
   async getHallazgos(): Promise<Hallazgo[]> {
     const { data, error } = await supabase
       .from('auditoria_hallazgos')

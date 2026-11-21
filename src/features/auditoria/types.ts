@@ -84,3 +84,15 @@ export interface HallazgoInput {
   bloqueadores?: string | null;
   comentarios?: string | null;
 }
+export interface ProcedimientoAuditoria {
+  id: number;
+  codigo: string;
+  titulo: string;
+  area: string;
+  version: string;
+  descripcion: string | null;
+  archivo_url: string;
+  archivo_nombre: string;
+  subido_por: string | null;
+  creado_en: string;
+}

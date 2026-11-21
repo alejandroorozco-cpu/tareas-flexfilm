@@ -5,6 +5,7 @@ import { TablaHallazgos } from './components/TablaHallazgos';
 import { GraficosAuditoria } from './components/GraficosAuditoria';
 import { ModalEditarHallazgo } from './components/ModalEditarHallazgo';
 import { ModalCrearHallazgo } from './components/ModalCrearHallazgo';
+import { SeccionProcedimientos } from './components/SeccionProcedimientos';
 import { auditoriaService } from './services/auditoriaService';
 import type { Hallazgo, HallazgoInput } from './types';
 
@@ -14,6 +15,7 @@ export function PaginaAuditoria() {
   const [modalEditarAbierto, setModalEditarAbierto] = useState(false);
   const [hallazgoSeleccionado, setHallazgoSeleccionado] = useState<Hallazgo | null>(null);
   const [modalCrearAbierto, setModalCrearAbierto] = useState(false);
+  const [tabActiva, setTabActiva] = useState<'hallazgos' | 'procedimientos'>('hallazgos');
 
   const handleEditar = (id: number) => {
     const h = hallazgos.find(x => x.id === id);
@@ -78,7 +80,39 @@ export function PaginaAuditoria() {
         </div>
       </div>
       
-      <KpiCards resumen={resumen} />
+      <div className="flex gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setTabActiva('hallazgos')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tabActiva === 'hallazgos'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 border hover:bg-slate-50'
+          }`}
+        >
+          📋 Seguimiento de Hallazgos
+        </button>
+        <button
+          type="button"
+          onClick={() => setTabActiva('procedimientos')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tabActiva === 'procedimientos'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 border hover:bg-slate-50'
+          }`}
+        >
+          📘 Procedimientos
+        </button>
+      </div>
+
+      {tabActiva === 'procedimientos' ? (
+        <SeccionProcedimientos
+          esPrivilegiado={esPrivilegiado}
+          usuarioEmail={usuarioActual.email}
+        />
+      ) : (
+        <>
+          <KpiCards resumen={resumen} />
       
       {esPrivilegiado && <GraficosAuditoria resumen={resumen} />}
       
@@ -88,6 +122,9 @@ export function PaginaAuditoria() {
         setFiltros={setFiltros} 
         onEditar={handleEditar} 
       />
+
+        </>
+      )}
 
       <ModalEditarHallazgo 
         hallazgo={hallazgoSeleccionado}
