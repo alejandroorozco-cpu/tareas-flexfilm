@@ -49,6 +49,7 @@ export function ControlStock() {
   const photosInputRef = useRef<HTMLInputElement>(null);
 
   const [changesOpen, setChangesOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [detalleCodigo, setDetalleCodigo] = useState<string | null>(null);
   const [alertasSync, setAlertasSync] = useState<ItemInventario[]>([]);
   const [modoBandeja, setModoBandeja] = useState<"ninguno" | "conciliar" | "movimientos_erp">("ninguno");
@@ -1246,7 +1247,7 @@ export function ControlStock() {
             </button>
             <div className="flex rounded-lg overflow-hidden">
               <button
-                onClick={exportarPantalla}
+                onClick={() => { if (itemsFiltrados.length === 0) { toast.error("No hay datos en pantalla"); return; } setShareModalOpen(true); }}
                 title="Exportar solo lo que está en pantalla (con filtros)"
                 className="flex-1 px-2 py-2 bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition border-r border-emerald-500"
               >
@@ -1739,7 +1740,7 @@ export function ControlStock() {
           {pendingCount > 0 && (
             <button
               onClick={() => setChangesOpen(true)}
-              className="fixed bottom-6 right-6 bg-green-600 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:bg-green-700 z-40 flex items-center gap-2"
+              className="fixed bottom-20 md:bottom-6 right-4 md:right-6 bg-green-600 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:bg-green-700 z-40 flex items-center gap-2"
             >
               🛒 Revisar <span className="bg-red-500 rounded-full px-2 py-0.5 text-xs">{pendingCount}</span>
             </button>
@@ -2012,6 +2013,98 @@ export function ControlStock() {
           }}
           onClose={() => setScannerOpen(false)}
         />
+      )}
+
+            {shareModalOpen && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3" onClick={() => setShareModalOpen(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-4 shadow-2xl border border-slate-200 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="font-extrabold text-base text-slate-800">📲 Reporte listo para compartir</h3>
+              <button onClick={() => setShareModalOpen(false)} className="text-slate-400 hover:text-slate-700 font-bold px-1">✕</button>
+            </div>
+
+            <div className="bg-slate-900 text-white rounded-xl p-3.5 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-emerald-400 font-bold uppercase tracking-wider text-[10px]">Control de Stock</span>
+                <span className="text-slate-400 text-[10px]">{new Date().toLocaleDateString("es-MX")}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                <div className="bg-slate-800 rounded-lg p-2">
+                  <div className="text-[10px] text-slate-400">Ítems</div>
+                  <div className="text-base font-extrabold text-white">{itemsFiltrados.length}</div>
+                </div>
+                <div className="bg-slate-800 rounded-lg p-2">
+                  <div className="text-[10px] text-slate-400">Almacén</div>
+                  <div className="text-sm font-extrabold text-blue-400 truncate">{filtroOrg === "todos" ? "TODOS" : filtroOrg}</div>
+                </div>
+                <div className="bg-slate-800 rounded-lg p-2">
+                  <div className="text-[10px] text-slate-400">Con Dif.</div>
+                  <div className="text-base font-extrabold text-amber-400">
+                    {itemsFiltrados.filter(i => ((i.cantidadFisica ?? 0) - i.cantidadERP) !== 0).length}
+                  </div>
+                </div>
+              </div>
+              <div className="max-h-32 overflow-y-auto divide-y divide-slate-800 pt-1 text-[11px]">
+                {itemsFiltrados.slice(0, 6).map(i => {
+                  const dif = (i.cantidadFisica ?? 0) - i.cantidadERP;
+                  return (
+                    <div key={i.rowIndex} className="py-1 flex justify-between items-center gap-2">
+                      <span className="font-mono font-bold text-blue-300">{i.code}</span>
+                      <span className="text-slate-400 truncate flex-1">{i.locator}</span>
+                      <span className={`font-bold ${dif === 0 ? "text-slate-400" : dif > 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        {i.cantidadFisica ?? i.cantidadERP} ({dif > 0 ? `+${dif}` : dif})
+                      </span>
+                    </div>
+                  );
+                })}
+                {itemsFiltrados.length > 6 && (
+                  <div className="pt-1 text-center text-[10px] text-slate-400">
+                    + {itemsFiltrados.length - 6} artículos más incluidos en el Excel
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 pt-1">
+              <button
+                onClick={async () => {
+                  const resumenTexto =
+                    `📦 *Reporte Stock* (${new Date().toLocaleDateString("es-MX")})\n` +
+                    `🏢 Almacén: ${filtroOrg === "todos" ? "Todos" : filtroOrg} | Ítems: ${itemsFiltrados.length}\n\n` +
+                    itemsFiltrados.slice(0, 15).map(i => {
+                      const fis = i.cantidadFisica ?? i.cantidadERP;
+                      const dif = fis - i.cantidadERP;
+                      return `• *${i.code}* [${i.locator}]: Fís ${fis} / ERP ${i.cantidadERP} (${dif >= 0 ? "+" + dif : dif})`;
+                    }).join("\n") +
+                    (itemsFiltrados.length > 15 ? `\n...y ${itemsFiltrados.length - 15} más.` : "");
+
+                  if (navigator.share) {
+                    try {
+                      await navigator.share({ title: "Reporte de Stock", text: resumenTexto });
+                      setShareModalOpen(false);
+                      return;
+                    } catch { }
+                  }
+                  window.open(`https://wa.me/?text=${encodeURIComponent(resumenTexto)}`, "_blank");
+                  setShareModalOpen(false);
+                }}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm shadow flex items-center justify-center gap-2"
+              >
+                💬 Compartir por WhatsApp
+              </button>
+
+              <button
+                onClick={() => {
+                  exportarPantalla();
+                  setShareModalOpen(false);
+                }}
+                className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs"
+              >
+                📥 Descargar archivo Excel (.xlsx)
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <PanelHistorial abierto={historialOpen} onCerrar={() => setHistorialOpen(false)} />
