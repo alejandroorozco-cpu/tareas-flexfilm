@@ -31,6 +31,8 @@ import { PaginaRolTurnos } from "@/features/rol_turnos/PaginaRolTurnos";
 import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
 import { PaginaVacaciones } from "@/features/vacaciones/PaginaVacaciones";
 import { PaginaEntradas } from "@/features/entradas/PaginaEntradas";
+import { PaginaEntradaProveedores } from "@/features/entrada_proveedores/PaginaEntradaProveedores";
+import { PaginaVigilanciaPublica } from "@/features/entrada_proveedores/PaginaVigilanciaPublica";
 import { PaginaStock } from "@/features/stock/PaginaStock";
 import { PaginaGin } from "@/features/gin/PaginaGin";
 import { PaginaResponsiva } from "@/features/responsiva/PaginaResponsiva";
@@ -57,6 +59,7 @@ export default function App() {
         <Route path="/cotizar/:token" element={<PaginaCotizarPublica />} />
         <Route path="/verificar/:token" element={<PaginaVerificacion />} />
         <Route path="/bascula-scrap" element={<PaginaBasculaScrapPublica />} />
+        <Route path="/vigilancia-entrada" element={<PaginaVigilanciaPublica />} />
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />
 
@@ -136,6 +139,7 @@ export default function App() {
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/vacaciones" element={<PaginaVacaciones />} />
             <Route path="/supervisor/entradas" element={<PaginaEntradas />} />
+            <Route path="/supervisor/entrada-proveedores" element={<PaginaEntradaProveedores />} />
             <Route path="/supervisor/gin" element={<PaginaGin />} />
             <Route path="/supervisor/responsiva" element={<PaginaResponsiva />} />
             <Route path="/supervisor/uniformes" element={<PaginaUniformes />} />
