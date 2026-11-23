@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import {
   Printer,
   Save,
@@ -14,6 +14,7 @@ import {
   Lock,
   History,
   AlertTriangle,
+  Ban,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -23,6 +24,7 @@ import type {
   RegistroAuditoriaFO005,
   RegistroFO005Json,
   TipoEntradaCatalogo,
+  TipoEventoAuditoriaFO005,
   ValorCumple,
 } from "../types";
 import {
@@ -39,7 +41,13 @@ interface Props {
   estatusActual: EstatusFO005;
   esEdicion: boolean;
   modoVigilancia: boolean;
+  esAdmin: boolean;
   usuarioNombre: string;
+  canceladoInfo?: {
+    por: string;
+    motivo: string;
+    fecha: string;
+  } | null;
   guardando: boolean;
   onGuardarEtapa: (
     datos: RegistroFO005Json,
@@ -93,21 +101,40 @@ const ITEMS_EVALUACION: { key: keyof CumpleFO005; label: string }[] = [
 
 const TIPOS_VEHICULO = ["Auto", "Camioneta", "Rabón", "Torton", "Tráiler", "Plataforma", "Otro"];
 
+function etiquetaEventoAuditoria(tipo?: TipoEventoAuditoriaFO005): { texto: string; clase: string } {
+  switch (tipo) {
+    case "CREACION_ENTRADA":
+      return { texto: "1. Alta de Entrada (Caseta)", clase: "bg-blue-100 text-blue-800" };
+    case "VERIFICACION_ALMACEN":
+      return { texto: "2. Verificación Almacén", clase: "bg-indigo-100 text-indigo-800" };
+    case "AUTORIZACION_SALIDA":
+      return { texto: "3. Liberación Almacén", clase: "bg-sky-100 text-sky-800" };
+    case "CIERRE_SALIDA":
+      return { texto: "4. Cierre Salida (Caseta)", clase: "bg-emerald-100 text-emerald-800" };
+    case "CANCELACION_FOLIO":
+      return { texto: "Folio Cancelado", clase: "bg-rose-100 text-rose-800" };
+    default:
+      return { texto: "Ajuste / Corrección Auditada", clase: "bg-amber-100 text-amber-900" };
+  }
+}
+
 export function FormularioFO005({
   registroId,
   registroInicial,
   estatusActual,
   esEdicion,
   modoVigilancia,
+  esAdmin,
   usuarioNombre,
+  canceladoInfo,
   guardando,
   onGuardarEtapa,
   onCancelar,
 }: Props) {
   const [form, setForm] = useState<RegistroFO005Json>(() => ({
     ...registroInicial,
-    verificaSalidaNombre: registroInicial.verificaSalidaNombre || usuarioNombre || "",
-    nombreVigilanciaSalida: registroInicial.nombreVigilanciaSalida || usuarioNombre || "",
+    verificaSalidaNombre: registroInicial.verificaSalidaNombre || (!modoVigilancia ? usuarioNombre : ""),
+    nombreVigilanciaSalida: registroInicial.nombreVigilanciaSalida || "",
   }));
 
   const [modoAjuste, setModoAjuste] = useState(false);
@@ -155,25 +182,37 @@ export function FormularioFO005({
     toast.success(`Bloque marcado como ${valor}`);
   };
 
-  // Reglas estrictas de inmutabilidad por estación y estatus
-  const bloqueadoEntradaVigilancia = esEdicion && !modoAjuste;
+  const estaCancelado = estatusActual === "CANCELADO";
+  const puedeAjustar = esEdicion && esAdmin && !modoVigilancia && !estaCancelado;
+
+  const bloqueadoEntradaVigilancia = estaCancelado || (esEdicion && !modoAjuste);
   const bloqueadoAlmacen =
+    estaCancelado ||
     modoVigilancia ||
     ((estatusActual === "LISTO_SALIDA" || estatusActual === "CERRADO") && !modoAjuste);
   const salidaVigilanciaActiva =
-    modoVigilancia && esEdicion && (estatusActual === "LISTO_SALIDA" || estatusActual === "CERRADO");
-  const bloqueadoSalidaVigilancia = estatusActual === "CERRADO" && !modoAjuste;
+    !estaCancelado &&
+    modoVigilancia &&
+    esEdicion &&
+    (estatusActual === "LISTO_SALIDA" || estatusActual === "CERRADO");
+  const bloqueadoSalidaVigilancia =
+    estaCancelado || (estatusActual === "CERRADO" && !modoAjuste);
 
   const handleAgregarTipo = async () => {
     const limpio = nuevoTipoNombre.trim();
     if (!limpio) return;
     setCargandoTipos(true);
     try {
-      const lista = await gestionarTiposEntradaRpc({ accion: "CREAR", nombre: limpio });
+      const lista = await gestionarTiposEntradaRpc({
+        accion: "CREAR",
+        nombre: limpio,
+        actorNombre: usuarioNombre,
+        actorRol: esAdmin ? "admin" : "usuario",
+      });
       setTiposEntrada(lista);
       setCampo("tipoEntrada", limpio);
       setNuevoTipoNombre("");
-      toast.success(`Tipo "${limpio}" agregado`);
+      toast.success(`Tipo "${limpio}" agregado con trazabilidad`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Error al agregar tipo");
     } finally {
@@ -184,12 +223,17 @@ export function FormularioFO005({
   const handleEliminarTipo = async (item: TipoEntradaCatalogo) => {
     setCargandoTipos(true);
     try {
-      const lista = await gestionarTiposEntradaRpc({ accion: "ELIMINAR", id: item.id });
+      const lista = await gestionarTiposEntradaRpc({
+        accion: "ELIMINAR",
+        id: item.id,
+        actorNombre: usuarioNombre,
+        actorRol: esAdmin ? "admin" : "usuario",
+      });
       setTiposEntrada(lista);
       if (form.tipoEntrada === item.nombre && lista.length > 0) {
         setCampo("tipoEntrada", lista[0].nombre);
       }
-      toast.success(`Tipo "${item.nombre}" eliminado`);
+      toast.success(`Tipo "${item.nombre}" dado de baja con trazabilidad`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Error al eliminar tipo");
     } finally {
@@ -198,6 +242,10 @@ export function FormularioFO005({
   };
 
   const handleAccionEtapa = async (etapa: EtapaOperativaFO005) => {
+    if (estaCancelado) {
+      toast.error("El folio está cancelado y es de solo lectura.");
+      return;
+    }
     if (!form.proveedor.trim()) {
       toast.error("El nombre del proveedor es obligatorio.");
       return;
@@ -206,28 +254,54 @@ export function FormularioFO005({
       toast.error("El número de placa es obligatorio.");
       return;
     }
-    if (modoAjuste && !motivoAjuste.trim()) {
-      toast.error("Debes escribir el motivo del ajuste para dejar trazabilidad.");
+    if (etapa === "ENTRADA_VIGILANCIA") {
+      if (!form.usuario.trim()) {
+        toast.error("Capture el nombre completo del guardia que registra la entrada.");
+        return;
+      }
+      if (!form.numRelojEntrada.trim()) {
+        toast.error("Capture el número de reloj / empleado del guardia de entrada.");
+        return;
+      }
+    }
+    if (etapa === "AJUSTE_AUDITADO" && motivoAjuste.trim().length < 10) {
+      toast.error("El motivo del ajuste es obligatorio (mínimo 10 caracteres).");
       return;
     }
     if (etapa === "VERIFICACION_ALMACEN" && !form.firmaVerificacionAlmacen) {
       toast.error("Capture la firma de verificación de Almacén.");
       return;
     }
-    if (etapa === "RECEPCION_ALMACEN" && !form.firmaSalida) {
-      toast.error("Capture la firma de autorización de salida de Almacén.");
-      return;
+    if (etapa === "RECEPCION_ALMACEN") {
+      if (!form.firmaVerificacionAlmacen) {
+        toast.error("Capture primero la firma de verificación de Almacén.");
+        return;
+      }
+      if (!form.firmaSalida) {
+        toast.error("Capture la firma de autorización de salida de Almacén.");
+        return;
+      }
     }
-    if (etapa === "SALIDA_VIGILANCIA" && !form.firmaVigilancia) {
-      toast.error("Capture la firma de Vigilancia para cerrar la salida.");
-      return;
+    if (etapa === "SALIDA_VIGILANCIA") {
+      if (!form.nombreVigilanciaSalida.trim()) {
+        toast.error("Capture el nombre completo del guardia que cierra la salida.");
+        return;
+      }
+      if (!form.numRelojSalida.trim()) {
+        toast.error("Capture el número de reloj / empleado del guardia de salida.");
+        return;
+      }
+      if (!form.firmaVigilancia) {
+        toast.error("Capture la firma de Vigilancia para cerrar la salida.");
+        return;
+      }
     }
 
     await onGuardarEtapa(
       form,
       etapa,
-      modoAjuste ? motivoAjuste : undefined,
-      modoAjuste ? registroInicial : undefined
+      etapa === "AJUSTE_AUDITADO" ? motivoAjuste.trim() : undefined,
+      etapa === "AJUSTE_AUDITADO" ? registroInicial : undefined
     );
   };
 
@@ -318,6 +392,11 @@ export function FormularioFO005({
             <h2 className="text-base sm:text-lg font-bold">
               {esEdicion ? `Expediente: ${form.folio}` : "Nueva Entrada en Caseta"}
             </h2>
+            {estaCancelado && (
+              <span className="px-2.5 py-0.5 rounded bg-rose-600 text-xs font-extrabold uppercase">
+                CANCELADO
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
             {modoVigilancia
@@ -327,7 +406,7 @@ export function FormularioFO005({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {esEdicion && !modoAjuste && (
+          {puedeAjustar && !modoAjuste && (
             <button
               type="button"
               onClick={() => setModoAjuste(true)}
@@ -339,7 +418,13 @@ export function FormularioFO005({
           {esEdicion && (
             <button
               type="button"
-              onClick={() => imprimirFormatoFO005(form)}
+              onClick={() =>
+                imprimirFormatoFO005(form, {
+                  estatus: estatusActual,
+                  canceladoMotivo: canceladoInfo?.motivo,
+                  canceladoPor: canceladoInfo?.por,
+                })
+              }
               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" /> Imprimir 1:1
@@ -355,12 +440,27 @@ export function FormularioFO005({
         </div>
       </div>
 
+      {estaCancelado && canceladoInfo && (
+        <div className="mx-5 p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-xs text-rose-950 space-y-1">
+          <div className="font-extrabold uppercase flex items-center gap-1.5 text-rose-800">
+            <Ban className="w-4 h-4" /> Folio Anulado (Conservado para Auditoría)
+          </div>
+          <div>
+            <strong>Cancelado por:</strong> {canceladoInfo.por} ·{" "}
+            <strong>Fecha:</strong> {new Date(canceladoInfo.fecha).toLocaleString("es-MX")}
+          </div>
+          <div>
+            <strong>Motivo registrado:</strong> {canceladoInfo.motivo}
+          </div>
+        </div>
+      )}
+
       {modoAjuste && (
         <div className="mx-5 p-4 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase text-amber-900 flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
-              Modo de Ajuste Auditado Activo (Los cambios quedarán grabados con tu usuario)
+              Modo de Ajuste Auditado Activo (Se grabará diff completo, usuario y huella SHA-256)
             </span>
             <button
               type="button"
@@ -378,13 +478,13 @@ export function FormularioFO005({
             type="text"
             value={motivoAjuste}
             onChange={(e) => setMotivoAjuste(e.target.value)}
-            placeholder="Escribe el motivo obligatorio de la corrección (ej. Error de dedo en placa o remisión)..."
+            placeholder="Escribe el motivo obligatorio de la corrección (mínimo 10 caracteres)..."
             className="w-full px-3 py-2 text-sm border border-amber-400 rounded-lg bg-white"
           />
         </div>
       )}
 
-      {/* BLOQUE 1: VIGILANCIA (ENTRADA) - Editable solo al crear o en Ajuste; Solo Lectura para Almacén */}
+      {/* BLOQUE 1: VIGILANCIA (ENTRADA) */}
       <section className="px-5 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-200 pb-2">
           <h3 className="text-sm font-extrabold uppercase text-blue-900 flex items-center gap-2">
@@ -414,7 +514,7 @@ export function FormularioFO005({
 
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
-              <Lock className="w-3 h-3 text-slate-400" /> Fecha y Hora Entrada (Auto)
+              <Lock className="w-3 h-3 text-slate-400" /> Fecha y Hora Entrada (Servidor)
             </label>
             <input
               type="text"
@@ -498,7 +598,7 @@ export function FormularioFO005({
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-bold text-slate-700">Tipo de Entrada</label>
-              {!bloqueadoEntradaVigilancia && (
+              {!bloqueadoEntradaVigilancia && esAdmin && !modoVigilancia && (
                 <button
                   type="button"
                   onClick={() => setModalTiposAbierto(true)}
@@ -680,12 +780,29 @@ export function FormularioFO005({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Usuario Solicitante</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Guardia Vigilancia Entrada *
+            </label>
             <input
               type="text"
               disabled={bloqueadoEntradaVigilancia}
               value={form.usuario}
               onChange={(e) => setCampo("usuario", e.target.value)}
+              placeholder="Nombre completo del guardia"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Núm. Reloj Guardia Entrada *
+            </label>
+            <input
+              type="text"
+              disabled={bloqueadoEntradaVigilancia}
+              value={form.numRelojEntrada}
+              onChange={(e) => setCampo("numRelojEntrada", e.target.value)}
+              placeholder="Ej. 1045"
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
             />
           </div>
@@ -705,7 +822,7 @@ export function FormularioFO005({
         </div>
       </section>
 
-      {/* BLOQUE 2: SOLO ALMACÉN (Visible solo en vista Almacén cuando el folio ya existe) */}
+      {/* BLOQUE 2: SOLO ALMACÉN */}
       {!modoVigilancia && esEdicion && (
         <section className="px-5 pt-4 border-t-2 border-slate-200 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -777,7 +894,7 @@ export function FormularioFO005({
                   Paso A · Verificación de Almacén
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  {form.fechaVerificacionAlmacen || "Auto al guardar"}
+                  {form.fechaVerificacionAlmacen || "Servidor al guardar"}
                 </span>
               </div>
               <FirmaCanvas
@@ -794,7 +911,7 @@ export function FormularioFO005({
                   Paso B · Autorización Salida Almacén
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  {form.fechaSalida || "Auto al liberar"}
+                  {form.fechaSalida || "Servidor al liberar"}
                 </span>
               </div>
               <FirmaCanvas
@@ -808,7 +925,7 @@ export function FormularioFO005({
         </section>
       )}
 
-      {/* BLOQUE 3: SALIDA VIGILANCIA (Se activa automáticamente cuando Almacén autorizó salida) */}
+      {/* BLOQUE 3: SALIDA VIGILANCIA */}
       {modoVigilancia && esEdicion && (
         <section className="px-5 pt-4 border-t-2 border-slate-200 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -818,16 +935,16 @@ export function FormularioFO005({
             </h3>
           </div>
 
-          {!salidaVigilanciaActiva ? (
+          {!salidaVigilanciaActiva && !estaCancelado ? (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
               <strong>En espera de Almacén:</strong> La sección de salida se activará automáticamente en cuanto Almacén concluya la recepción y autorice la salida de esta unidad.
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
-                    <Lock className="w-3 h-3 text-slate-400" /> Fecha y Hora Revisión Vacío (Auto)
+                    <Lock className="w-3 h-3 text-slate-400" /> Fecha y Hora Revisión Vacío (Servidor)
                   </label>
                   <input
                     type="text"
@@ -840,13 +957,28 @@ export function FormularioFO005({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Nombre Guardia Vigilancia (Salida)
+                    Nombre Guardia Vigilancia (Salida) *
                   </label>
                   <input
                     type="text"
                     disabled={bloqueadoSalidaVigilancia}
                     value={form.nombreVigilanciaSalida}
                     onChange={(e) => setCampo("nombreVigilanciaSalida", e.target.value)}
+                    placeholder="Nombre completo del guardia"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Núm. Reloj Guardia Salida *
+                  </label>
+                  <input
+                    type="text"
+                    disabled={bloqueadoSalidaVigilancia}
+                    value={form.numRelojSalida}
+                    onChange={(e) => setCampo("numRelojSalida", e.target.value)}
+                    placeholder="Ej. 1088"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-100"
                   />
                 </div>
@@ -863,36 +995,64 @@ export function FormularioFO005({
         </section>
       )}
 
-      {/* BITÁCORA DE TRAZABILIDAD DE AJUSTES */}
+      {/* BITÁCORA INTEGRAL DE TRAZABILIDAD */}
       {auditoria.length > 0 && (
         <section className="px-5 pt-4 border-t border-slate-200 space-y-2">
           <h4 className="text-xs font-extrabold uppercase text-slate-700 flex items-center gap-1.5">
-            <History className="w-4 h-4 text-amber-600" />
-            Historial de Ajustes y Trazabilidad ({auditoria.length})
+            <History className="w-4 h-4 text-blue-700" />
+            Pista de Auditoría Inmutable ({auditoria.length} eventos registrados)
           </h4>
           <div className="space-y-2">
-            {auditoria.map((item) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-800">
-                  <span>Modificado por: {item.modificado_por}</span>
-                  <span className="text-slate-500">
-                    {new Date(item.creado_en).toLocaleString("es-MX")}
-                  </span>
+            {auditoria.map((item) => {
+              const badge = etiquetaEventoAuditoria(item.tipo_evento);
+              return (
+                <div
+                  key={item.id}
+                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${badge.clase}`}>
+                        {badge.texto}
+                      </span>
+                      <span className="font-bold text-slate-800">
+                        {item.actor_nombre || item.modificado_por}
+                      </span>
+                      {item.actor_rol && (
+                        <span className="text-[11px] text-slate-500">({item.actor_rol})</span>
+                      )}
+                    </div>
+                    <span className="text-slate-500 font-medium">
+                      {new Date(item.creado_en).toLocaleString("es-MX")}
+                    </span>
+                  </div>
+
+                  {item.motivo_ajuste && (
+                    <div className="text-slate-700 font-medium">
+                      <strong>Detalle / Motivo:</strong> {item.motivo_ajuste}
+                    </div>
+                  )}
+
+                  {Array.isArray(item.cambios) && item.cambios.length > 0 && (
+                    <ul className="list-disc pl-5 text-slate-600 space-y-0.5">
+                      {item.cambios.map((c, idx) => (
+                        <li key={idx}>
+                          <strong>{c.campo}:</strong>{" "}
+                          <span className="line-through text-rose-600">{c.antes}</span> →{" "}
+                          <span className="font-bold text-emerald-700">{c.despues}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {item.huella_integridad && (
+                    <div className="text-[10px] font-mono text-slate-400 truncate">
+                      SHA-256: {item.huella_integridad}
+                    </div>
+                  )}
                 </div>
-                <div className="text-amber-900 font-medium">Motivo: {item.motivo_ajuste}</div>
-                <ul className="list-disc pl-5 text-slate-600 space-y-0.5">
-                  {item.cambios.map((c, idx) => (
-                    <li key={idx}>
-                      <strong>{c.campo}:</strong> <span className="line-through text-rose-600">{c.antes}</span>{" "}
-                      → <span className="font-bold text-emerald-700">{c.despues}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -908,67 +1068,71 @@ export function FormularioFO005({
           Volver
         </button>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {modoVigilancia && !esEdicion && (
-            <button
-              type="button"
-              onClick={() => handleAccionEtapa("ENTRADA_VIGILANCIA")}
-              disabled={guardando}
-              className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
-            >
-              <Save className="w-4 h-4" />
-              {guardando ? "Registrando..." : "Registrar Entrada y Generar Folio"}
-            </button>
-          )}
-
-          {modoVigilancia && salidaVigilanciaActiva && !bloqueadoSalidaVigilancia && (
-            <button
-              type="button"
-              onClick={() => handleAccionEtapa("SALIDA_VIGILANCIA")}
-              disabled={guardando}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              {guardando ? "Cerrando..." : "Firmar y Cerrar Salida"}
-            </button>
-          )}
-
-          {!modoVigilancia && esEdicion && (
-            <>
+        {!estaCancelado && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {modoAjuste ? (
               <button
                 type="button"
-                onClick={() => handleAccionEtapa("VERIFICACION_ALMACEN")}
-                disabled={guardando || bloqueadoAlmacen}
-                className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
+                onClick={() => handleAccionEtapa("AJUSTE_AUDITADO")}
+                disabled={guardando}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50"
               >
-                <ClipboardCheck className="w-4 h-4" />
-                {guardando ? "Guardando..." : "Guardar Verificación"}
+                <Save className="w-4 h-4" />
+                {guardando ? "Registrando ajuste..." : "Guardar Ajuste Auditado"}
               </button>
+            ) : (
+              <>
+                {modoVigilancia && !esEdicion && (
+                  <button
+                    type="button"
+                    onClick={() => handleAccionEtapa("ENTRADA_VIGILANCIA")}
+                    disabled={guardando}
+                    className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    {guardando ? "Registrando..." : "Registrar Entrada y Generar Folio"}
+                  </button>
+                )}
 
-              <button
-                type="button"
-                onClick={() => handleAccionEtapa("RECEPCION_ALMACEN")}
-                disabled={guardando || bloqueadoAlmacen}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Autorizar Salida de Almacén
-              </button>
-            </>
-          )}
+                {modoVigilancia && salidaVigilanciaActiva && !bloqueadoSalidaVigilancia && (
+                  <button
+                    type="button"
+                    onClick={() => handleAccionEtapa("SALIDA_VIGILANCIA")}
+                    disabled={guardando}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {guardando ? "Cerrando..." : "Firmar y Cerrar Salida"}
+                  </button>
+                )}
 
-          {modoAjuste && (
-            <button
-              type="button"
-              onClick={() => handleAccionEtapa("ENTRADA_VIGILANCIA")}
-              disabled={guardando}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50"
-            >
-              <Save className="w-4 h-4" />
-              Guardar Ajuste Auditado
-            </button>
-          )}
-        </div>
+                {!modoVigilancia && esEdicion && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleAccionEtapa("VERIFICACION_ALMACEN")}
+                      disabled={guardando || bloqueadoAlmacen}
+                      className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <ClipboardCheck className="w-4 h-4" />
+                      {guardando ? "Guardando..." : "Guardar Verificación"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAccionEtapa("RECEPCION_ALMACEN")}
+                      disabled={guardando || bloqueadoAlmacen}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Autorizar Salida de Almacén
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {modalTiposAbierto && (
@@ -1012,7 +1176,7 @@ export function FormularioFO005({
                     disabled={cargandoTipos}
                     onClick={() => handleEliminarTipo(item)}
                     className="p-1 text-rose-600 hover:bg-rose-50 rounded"
-                    title="Eliminar tipo"
+                    title="Dar de baja tipo"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

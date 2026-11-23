@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Search,
   Printer,
   Edit3,
-  Trash2,
+  Ban,
   Truck,
   CheckCircle2,
   Clock,
@@ -13,6 +13,7 @@ import {
   Copy,
   ExternalLink,
   ClipboardCheck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
@@ -23,11 +24,13 @@ import type {
   RegistroFO005Json,
 } from "./types";
 import {
+  cancelarRegistroFO005Rpc,
   crearRegistroVacio,
-  eliminarRegistroFO005Rpc,
   guardarEtapaFO005Rpc,
   listarRegistrosFO005,
   normalizarRegistro,
+  obtenerRegistroFO005PorFolio,
+  obtenerRegistroFO005PorId,
 } from "./services/entradaProveedoresService";
 import { imprimirFormatoFO005 } from "./services/imprimirFO005";
 import { FormularioFO005 } from "./components/FormularioFO005";
@@ -38,13 +41,19 @@ interface Props {
 
 export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Props) {
   const { usuario } = useAuthStore();
-  const esAdmin = !modoPublicoVigilancia && (usuario?.rol === "admin" || usuario?.rol === "supervisor");
+  const actorRol = modoPublicoVigilancia
+    ? "vigilancia_publica"
+    : String(usuario?.rol || "usuario");
+  const esAdmin =
+    !modoPublicoVigilancia &&
+    (usuario?.rol === "admin" || usuario?.rol === "supervisor");
 
   const paramsUrl = useMemo(() => new URLSearchParams(window.location.search), []);
   const folioUrlInicial = paramsUrl.get("folio")?.toUpperCase() || "";
 
   const [registros, setRegistros] = useState<EntradaProveedorRow[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [abriendoId, setAbriendoId] = useState<number | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   const [busqueda, setBusqueda] = useState(folioUrlInicial);
@@ -55,16 +64,18 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
   const [datosFormulario, setDatosFormulario] = useState<RegistroFO005Json>(crearRegistroVacio());
 
   const [ultimoFolioGenerado, setUltimoFolioGenerado] = useState<string | null>(null);
-  const [confirmandoEliminarId, setConfirmandoEliminarId] = useState<number | null>(null);
+  const [modalCancelarRow, setModalCancelarRow] = useState<EntradaProveedorRow | null>(null);
+  const [motivoCancelacion, setMotivoCancelacion] = useState("");
+  const [cancelando, setCancelando] = useState(false);
 
   const cargarDatos = async () => {
     setCargando(true);
     try {
-      const lista: EntradaProveedorRow[] = await listarRegistrosFO005();
+      const lista = await listarRegistrosFO005();
       setRegistros(lista);
 
       if (folioUrlInicial) {
-        const encontrado = lista.find((r: EntradaProveedorRow) => r.folio.toUpperCase() === folioUrlInicial);
+        const encontrado = await obtenerRegistroFO005PorFolio(folioUrlInicial);
         if (encontrado) {
           setRegistroEditando(encontrado);
           setDatosFormulario(normalizarRegistro(encontrado.datos_json, encontrado.folio));
@@ -83,17 +94,42 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
   }, []);
 
   const handleNuevo = () => {
-    const nuevo = crearRegistroVacio(usuario?.nombre || (modoPublicoVigilancia ? "Vigilancia Caseta" : ""));
+    const nuevo = crearRegistroVacio(modoPublicoVigilancia ? "" : usuario?.nombre || "");
     setRegistroEditando(null);
     setDatosFormulario(nuevo);
     setModoFormulario(true);
   };
 
-  const handleEditar = (row: EntradaProveedorRow) => {
-    const normalizado = normalizarRegistro(row.datos_json, row.folio);
-    setRegistroEditando(row);
-    setDatosFormulario(normalizado);
-    setModoFormulario(true);
+  const handleEditar = async (row: EntradaProveedorRow) => {
+    setAbriendoId(row.id);
+    try {
+      const completo = await obtenerRegistroFO005PorId(row.id);
+      const normalizado = normalizarRegistro(completo.datos_json, completo.folio);
+      setRegistroEditando(completo);
+      setDatosFormulario(normalizado);
+      setModoFormulario(true);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al abrir expediente");
+    } finally {
+      setAbriendoId(null);
+    }
+  };
+
+  const handleImprimirFila = async (row: EntradaProveedorRow) => {
+    setAbriendoId(row.id);
+    try {
+      const completo = await obtenerRegistroFO005PorId(row.id);
+      const normalizado = normalizarRegistro(completo.datos_json, completo.folio);
+      imprimirFormatoFO005(normalizado, {
+        estatus: completo.estatus,
+        canceladoMotivo: completo.cancelado_motivo,
+        canceladoPor: completo.cancelado_por_nombre,
+      });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al preparar impresión");
+    } finally {
+      setAbriendoId(null);
+    }
   };
 
   const handleGuardarEtapa = async (
@@ -104,15 +140,19 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
   ) => {
     setGuardando(true);
     try {
-      const userId = String(usuario?.uid || (modoPublicoVigilancia ? "vigilancia-publica" : "sistema"));
-      const usuarioNombre =
-        usuario?.nombre || (modoPublicoVigilancia ? "Vigilancia Caseta" : "Usuario Sistema");
+      const userId = String(
+        usuario?.uid || (modoPublicoVigilancia ? `caseta-${datos.numRelojEntrada || "publica"}` : "sistema")
+      );
+      const usuarioNombre = modoPublicoVigilancia
+        ? (etapa === "SALIDA_VIGILANCIA" ? datos.nombreVigilanciaSalida : datos.usuario)
+        : usuario?.nombre || "Usuario Sistema";
 
       const guardado = await guardarEtapaFO005Rpc({
         idExistente: registroEditando?.id ?? null,
         userId,
         etapa,
         usuarioNombre,
+        actorRol,
         datos,
         motivoAjuste,
         datosAnteriores,
@@ -123,8 +163,8 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
       }
 
       toast.success(
-        motivoAjuste
-          ? `Ajuste guardado con trazabilidad en ${guardado.folio}`
+        etapa === "AJUSTE_AUDITADO"
+          ? `Ajuste auditado guardado en folio ${guardado.folio}`
           : `Folio ${guardado.folio} actualizado (${guardado.estatus})`
       );
       setModoFormulario(false);
@@ -137,14 +177,29 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
     }
   };
 
-  const handleEliminar = async (id: number) => {
+  const handleConfirmarCancelacion = async () => {
+    if (!modalCancelarRow) return;
+    if (motivoCancelacion.trim().length < 10) {
+      toast.error("Escribe el motivo de cancelación (mínimo 10 caracteres).");
+      return;
+    }
+    setCancelando(true);
     try {
-      await eliminarRegistroFO005Rpc(id);
-      toast.success("Registro eliminado");
-      setConfirmandoEliminarId(null);
+      await cancelarRegistroFO005Rpc({
+        id: modalCancelarRow.id,
+        actorUid: String(usuario?.uid || "sistema"),
+        actorNombre: usuario?.nombre || "Administrador",
+        actorRol,
+        motivo: motivoCancelacion.trim(),
+      });
+      toast.success(`Folio ${modalCancelarRow.folio} cancelado con trazabilidad`);
+      setModalCancelarRow(null);
+      setMotivoCancelacion("");
       await cargarDatos();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Error al eliminar");
+      toast.error(err instanceof Error ? err.message : "Error al cancelar folio");
+    } finally {
+      setCancelando(false);
     }
   };
 
@@ -206,6 +261,12 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
         return (
           <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
             CERRADO
+          </span>
+        );
+      case "CANCELADO":
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">
+            CANCELADO
           </span>
         );
     }
@@ -296,7 +357,17 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
           estatusActual={registroEditando?.estatus ?? "EN_PLANTA"}
           esEdicion={Boolean(registroEditando)}
           modoVigilancia={modoPublicoVigilancia}
-          usuarioNombre={usuario?.nombre || (modoPublicoVigilancia ? "Vigilancia Caseta" : "")}
+          esAdmin={esAdmin}
+          usuarioNombre={usuario?.nombre || ""}
+          canceladoInfo={
+            registroEditando?.estatus === "CANCELADO"
+              ? {
+                  por: registroEditando.cancelado_por_nombre || "Administrador",
+                  motivo: registroEditando.cancelado_motivo || "Sin motivo",
+                  fecha: registroEditando.cancelado_en || registroEditando.actualizado_en,
+                }
+              : null
+          }
           guardando={guardando}
           onGuardarEtapa={handleGuardarEtapa}
           onCancelar={() => {
@@ -361,30 +432,32 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {(["TODOS", "EN_PLANTA", "VERIFICADO", "LISTO_SALIDA", "CERRADO"] as const).map(
-                (est) => (
-                  <button
-                    key={est}
-                    type="button"
-                    onClick={() => setFiltroEstatus(est)}
-                    className={`px-2.5 py-2 rounded-xl text-[11px] font-bold transition ${
-                      filtroEstatus === est
-                        ? "bg-slate-900 text-white"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
-                  >
-                    {est === "TODOS"
-                      ? "Todos"
-                      : est === "EN_PLANTA"
-                      ? "En Planta"
-                      : est === "VERIFICADO"
-                      ? "Verificados"
-                      : est === "LISTO_SALIDA"
-                      ? "Listos Salida"
-                      : "Cerrados"}
-                  </button>
-                )
-              )}
+              {(
+                ["TODOS", "EN_PLANTA", "VERIFICADO", "LISTO_SALIDA", "CERRADO", "CANCELADO"] as const
+              ).map((est) => (
+                <button
+                  key={est}
+                  type="button"
+                  onClick={() => setFiltroEstatus(est)}
+                  className={`px-2.5 py-2 rounded-xl text-[11px] font-bold transition ${
+                    filtroEstatus === est
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {est === "TODOS"
+                    ? "Todos"
+                    : est === "EN_PLANTA"
+                    ? "En Planta"
+                    : est === "VERIFICADO"
+                    ? "Verificados"
+                    : est === "LISTO_SALIDA"
+                    ? "Listos Salida"
+                    : est === "CERRADO"
+                    ? "Cerrados"
+                    : "Cancelados"}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => void cargarDatos()}
@@ -425,7 +498,14 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
                     </tr>
                   ) : (
                     filtrados.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50/80 transition">
+                      <tr
+                        key={row.id}
+                        className={`transition ${
+                          row.estatus === "CANCELADO"
+                            ? "bg-rose-50/30 opacity-80"
+                            : "hover:bg-slate-50/80"
+                        }`}
+                      >
                         <td className="py-3 px-4 font-bold text-red-700 whitespace-nowrap">
                           {row.folio}
                         </td>
@@ -454,57 +534,43 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => imprimirFormatoFO005(row.datos_json)}
-                              className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                              disabled={abriendoId === row.id}
+                              onClick={() => void handleImprimirFila(row)}
+                              className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
                               title="Imprimir Formato 1:1"
                             >
                               <Printer className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleEditar(row)}
-                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 ${
+                              disabled={abriendoId === row.id}
+                              onClick={() => void handleEditar(row)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50 ${
                                 modoPublicoVigilancia && row.estatus === "LISTO_SALIDA"
                                   ? "bg-emerald-600 text-white hover:bg-emerald-700"
                                   : "bg-amber-50 text-amber-800 hover:bg-amber-100"
                               }`}
-                              title="Abrir expediente"
+                              title="Abrir expediente y bitácora"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
-                              {modoPublicoVigilancia && row.estatus === "LISTO_SALIDA"
+                              {abriendoId === row.id
+                                ? "Abriendo..."
+                                : modoPublicoVigilancia && row.estatus === "LISTO_SALIDA"
                                 ? "Cerrar Salida"
                                 : "Abrir"}
                             </button>
-                            {esAdmin && (
-                              <>
-                                {confirmandoEliminarId === row.id ? (
-                                  <div className="inline-flex items-center gap-1 ml-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleEliminar(row.id)}
-                                      className="px-2 py-1 rounded bg-rose-600 text-white text-[11px] font-bold"
-                                    >
-                                      Sí
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmandoEliminarId(null)}
-                                      className="px-2 py-1 rounded bg-slate-200 text-slate-700 text-[11px] font-bold"
-                                    >
-                                      No
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmandoEliminarId(row.id)}
-                                    className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100"
-                                    title="Eliminar registro"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-                              </>
+                            {esAdmin && row.estatus !== "CANCELADO" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalCancelarRow(row);
+                                  setMotivoCancelacion("");
+                                }}
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                title="Cancelar folio (Auditado)"
+                              >
+                                <Ban className="w-4 h-4" />
+                              </button>
                             )}
                           </div>
                         </td>
@@ -516,6 +582,64 @@ export function PaginaEntradaProveedores({ modoPublicoVigilancia = false }: Prop
             </div>
           </div>
         </>
+      )}
+
+      {modalCancelarRow && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="font-bold text-rose-900 text-sm flex items-center gap-2">
+                <Ban className="w-4 h-4 text-rose-600" />
+                Cancelar Folio {modalCancelarRow.folio}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalCancelarRow(null)}
+                className="p-1 rounded hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Para cumplir con la auditoría de folios consecutivos, el expediente{" "}
+              <strong>{modalCancelarRow.folio}</strong> ({modalCancelarRow.proveedor}) no se elimina;
+              quedará marcado como <strong>CANCELADO</strong> con tu usuario y motivo en la bitácora.
+            </p>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Motivo obligatorio de cancelación (mínimo 10 caracteres) *
+              </label>
+              <textarea
+                rows={3}
+                value={motivoCancelacion}
+                onChange={(e) => setMotivoCancelacion(e.target.value)}
+                placeholder="Ej. Unidad ingresada por error de caseta; proveedor equivocado..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={cancelando}
+                onClick={() => setModalCancelarRow(null)}
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                disabled={cancelando || motivoCancelacion.trim().length < 10}
+                onClick={() => void handleConfirmarCancelacion()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {cancelando ? "Cancelando..." : "Confirmar Cancelación Auditada"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import { Eraser, PenTool } from "lucide-react";
 
 interface Props {
@@ -11,6 +11,11 @@ interface Props {
 export function FirmaCanvas({ label, value, onChange, disabled = false }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dibujando, setDibujando] = useState(false);
+  const [mensajeError, setMensajeError] = useState<string | null>(null);
+
+  const puntosTrazoRef = useRef(0);
+  const distanciaTrazoRef = useRef(0);
+  const ultimoPuntoRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,7 +62,14 @@ export function FirmaCanvas({ label, value, onChange, disabled = false }: Props)
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
+    setMensajeError(null);
     const { x, y } = getCoords(e);
+    if (!value) {
+      puntosTrazoRef.current = 0;
+      distanciaTrazoRef.current = 0;
+    }
+    ultimoPuntoRef.current = { x, y };
+
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 2.2;
     ctx.lineCap = "round";
@@ -77,6 +89,14 @@ export function FirmaCanvas({ label, value, onChange, disabled = false }: Props)
     if (!canvas || !ctx) return;
 
     const { x, y } = getCoords(e);
+    if (ultimoPuntoRef.current) {
+      const dx = x - ultimoPuntoRef.current.x;
+      const dy = y - ultimoPuntoRef.current.y;
+      distanciaTrazoRef.current += Math.hypot(dx, dy);
+    }
+    puntosTrazoRef.current += 1;
+    ultimoPuntoRef.current = { x, y };
+
     ctx.lineTo(x, y);
     ctx.stroke();
   };
@@ -84,10 +104,21 @@ export function FirmaCanvas({ label, value, onChange, disabled = false }: Props)
   const terminar = () => {
     if (!dibujando) return;
     setDibujando(false);
+    ultimoPuntoRef.current = null;
     const canvas = canvasRef.current;
-    if (canvas) {
-      onChange(canvas.toDataURL("image/png"));
+    if (!canvas) return;
+
+    if (!value && (puntosTrazoRef.current < 8 || distanciaTrazoRef.current < 28)) {
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      puntosTrazoRef.current = 0;
+      distanciaTrazoRef.current = 0;
+      setMensajeError("Trazo demasiado corto. Realice su firma completa dentro del recuadro.");
+      onChange("");
+      return;
     }
+
+    onChange(canvas.toDataURL("image/png"));
   };
 
   const limpiar = () => {
@@ -96,6 +127,9 @@ export function FirmaCanvas({ label, value, onChange, disabled = false }: Props)
     if (canvas && ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
+    puntosTrazoRef.current = 0;
+    distanciaTrazoRef.current = 0;
+    setMensajeError(null);
     onChange("");
   };
 
@@ -116,7 +150,11 @@ export function FirmaCanvas({ label, value, onChange, disabled = false }: Props)
           </button>
         )}
       </div>
-      <div className="border-2 border-dashed border-slate-300 rounded-xl bg-slate-50/70 overflow-hidden">
+      <div
+        className={`border-2 border-dashed rounded-xl bg-slate-50/70 overflow-hidden ${
+          mensajeError ? "border-rose-400" : "border-slate-300"
+        }`}
+      >
         <canvas
           ref={canvasRef}
           width={480}
@@ -133,9 +171,13 @@ export function FirmaCanvas({ label, value, onChange, disabled = false }: Props)
           }`}
         />
       </div>
-      <p className="text-[11px] text-slate-400">
-        {value ? "Firma capturada correctamente." : "Firme con el mouse o dedo dentro del recuadro."}
-      </p>
+      {mensajeError ? (
+        <p className="text-[11px] font-semibold text-rose-600">{mensajeError}</p>
+      ) : (
+        <p className="text-[11px] text-slate-400">
+          {value ? "Firma capturada correctamente." : "Firme con el mouse o dedo dentro del recuadro."}
+        </p>
+      )}
     </div>
   );
 }

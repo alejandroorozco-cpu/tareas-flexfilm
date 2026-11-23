@@ -1,12 +1,27 @@
-export type ValorCumple = "SI" | "NO" | "N.A." | "";
+﻿export type ValorCumple = "SI" | "NO" | "N.A." | "";
 
-export type EstatusFO005 = "EN_PLANTA" | "VERIFICADO" | "LISTO_SALIDA" | "CERRADO";
+export type EstatusFO005 =
+  | "EN_PLANTA"
+  | "VERIFICADO"
+  | "LISTO_SALIDA"
+  | "CERRADO"
+  | "CANCELADO";
 
 export type EtapaOperativaFO005 =
   | "ENTRADA_VIGILANCIA"
   | "VERIFICACION_ALMACEN"
   | "RECEPCION_ALMACEN"
-  | "SALIDA_VIGILANCIA";
+  | "SALIDA_VIGILANCIA"
+  | "AJUSTE_AUDITADO";
+
+export type TipoEventoAuditoriaFO005 =
+  | "CREACION_ENTRADA"
+  | "VERIFICACION_ALMACEN"
+  | "AUTORIZACION_SALIDA"
+  | "CIERRE_SALIDA"
+  | "AJUSTE_AUDITADO"
+  | "CANCELACION_FOLIO"
+  | "CATALOGO_TIPO_ENTRADA";
 
 export interface CambioCampoAuditoria {
   campo: string;
@@ -18,9 +33,16 @@ export interface RegistroAuditoriaFO005 {
   id: number;
   registro_id: number;
   folio: string;
+  tipo_evento?: TipoEventoAuditoriaFO005;
+  etapa?: string | null;
+  estacion?: string | null;
+  actor_uid?: string | null;
+  actor_nombre?: string | null;
+  actor_rol?: string | null;
   modificado_por: string;
   motivo_ajuste: string;
   cambios: CambioCampoAuditoria[];
+  huella_integridad?: string | null;
   creado_en: string;
 }
 
@@ -85,6 +107,7 @@ export interface RegistroFO005Json {
   tipoMaterial: string;
   urgencia: string;
   usuario: string;
+  numRelojEntrada: string;
   numSellos: string;
   verificaSalidaNombre: string;
   fechaVerificacionAlmacen: string;
@@ -94,6 +117,7 @@ export interface RegistroFO005Json {
   firmaSalida: string;
   fechaHoraRevisionVacio: string;
   nombreVigilanciaSalida: string;
+  numRelojSalida: string;
   firmaVigilancia: string;
   cumple: CumpleFO005;
 }
@@ -109,7 +133,13 @@ export interface EntradaProveedorRow {
   chofer: string | null;
   orden_compra: string | null;
   area_destino: string | null;
-  datos_json: RegistroFO005Json;
+  datos_json?: RegistroFO005Json;
+  creado_por_uid?: string | null;
+  creado_por_nombre?: string | null;
+  cancelado_por_uid?: string | null;
+  cancelado_por_nombre?: string | null;
+  cancelado_motivo?: string | null;
+  cancelado_en?: string | null;
   creado_en: string;
   actualizado_en: string;
 }

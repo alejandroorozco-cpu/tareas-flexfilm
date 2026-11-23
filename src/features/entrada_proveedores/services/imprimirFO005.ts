@@ -1,4 +1,10 @@
-import type { RegistroFO005Json, ValorCumple } from "../types";
+﻿import type { EstatusFO005, RegistroFO005Json, ValorCumple } from "../types";
+
+export interface MetaImpresionFO005 {
+  estatus?: EstatusFO005;
+  canceladoMotivo?: string | null;
+  canceladoPor?: string | null;
+}
 
 function esc(val: string | undefined | null): string {
   if (!val) return "";
@@ -25,9 +31,26 @@ function esTipoVehiculo(actual: string, esperado: string): string {
   return (actual || "").trim().toUpperCase() === esperado.toUpperCase() ? "X" : "";
 }
 
-export function generarHtmlFO005(d: RegistroFO005Json, originUrl: string): string {
+export function generarHtmlFO005(
+  d: RegistroFO005Json,
+  originUrl: string,
+  meta?: MetaImpresionFO005
+): string {
   const logoUrl = `${originUrl}/download.png`;
   const c = d.cumple;
+  const guardiaEntradaTexto = d.numRelojEntrada
+    ? `${d.usuario} (${d.numRelojEntrada})`
+    : d.usuario;
+  const guardiaSalidaTexto = d.numRelojSalida
+    ? `${d.nombreVigilanciaSalida} (Reloj: ${d.numRelojSalida})`
+    : d.nombreVigilanciaSalida;
+
+  const bannerCancelado =
+    meta?.estatus === "CANCELADO"
+      ? `<div style="border:1.5pt solid #b91c1c;background:#fee2e2;color:#7f1d1d;padding:1.5mm 3mm;margin-bottom:2mm;font-size:7pt;font-weight:bold;text-align:center;">
+          DOCUMENTO CANCELADO — Motivo: ${esc(meta.canceladoMotivo || "N/A")} (Por: ${esc(meta.canceladoPor || "Admin")})
+        </div>`
+      : "";
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -115,6 +138,7 @@ export function generarHtmlFO005(d: RegistroFO005Json, originUrl: string): strin
 </head>
 <body>
 <div class="sheet">
+  ${bannerCancelado}
   <table class="form-grid">
     <colgroup>
       <col style="width:3.8%"><col style="width:4.2%"><col style="width:4.2%"><col style="width:4.2%">
@@ -215,7 +239,7 @@ export function generarHtmlFO005(d: RegistroFO005Json, originUrl: string): strin
       <td colspan="3" class="bg-gray center">Urgencia:</td>
       <td colspan="3" class="val center">${esc(d.urgencia)}</td>
       <td colspan="3" class="bg-gray center">Usuario:</td>
-      <td colspan="4" class="val-sm center">${esc(d.usuario)}</td>
+      <td colspan="4" class="val-sm center">${esc(guardiaEntradaTexto)}</td>
     </tr>
     <tr class="h-row bg-navy center">
       <td colspan="8">MEDIDAS DE SEGURIDAD DEL TRANSPORTE</td>
@@ -420,7 +444,7 @@ export function generarHtmlFO005(d: RegistroFO005Json, originUrl: string): strin
     </tr>
     <tr class="h-row">
       <td colspan="7" class="bg-gray">Nombre Vigilancia (Salida):</td>
-      <td colspan="16" class="val">${esc(d.nombreVigilanciaSalida)}</td>
+      <td colspan="16" class="val">${esc(guardiaSalidaTexto)}</td>
     </tr>
     <tr class="h-sig">
       <td colspan="7" class="bg-gray">Firma Vigilancia / Sello Salida:</td>
@@ -432,9 +456,12 @@ export function generarHtmlFO005(d: RegistroFO005Json, originUrl: string): strin
 </html>`;
 }
 
-export function imprimirFormatoFO005(registro: RegistroFO005Json): void {
+export function imprimirFormatoFO005(
+  registro: RegistroFO005Json,
+  meta?: MetaImpresionFO005
+): void {
   const originUrl = window.location.origin;
-  const html = generarHtmlFO005(registro, originUrl);
+  const html = generarHtmlFO005(registro, originUrl, meta);
 
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
