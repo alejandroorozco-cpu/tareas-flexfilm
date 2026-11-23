@@ -1,4 +1,3 @@
-// src/features/scrap/hooks/useCatalogos.ts
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import type { CampoTransporte, Consignatario, LineaTransporte, ChoferPerfil } from "../types";
@@ -54,7 +53,16 @@ export function useCatalogos() {
   async function agregarOpcion(
     campo: CampoTransporte,
     valor: string,
-    extra?: { direccion?: string; consignatarioId?: number | null; lineaTransporteId?: number | null },
+    extra?: {
+      direccion?: string;
+      consignatarioId?: number | null;
+      lineaTransporteId?: number | null;
+      rfc?: string;
+      autorizacion_ambiental?: string;
+      vigencia_autorizacion?: string;
+      permiso_sct?: string;
+      autorizacion_transporte_ambiental?: string;
+    },
     onSeleccionar?: (val: string, extraRes?: any) => void
   ) {
     const valorLimpio = valor.trim();
@@ -78,11 +86,20 @@ export function useCatalogos() {
         setPerfilesChofer((prev) => [...prev.filter((p) => p.nombre !== upper), perfil]);
         if (onSeleccionar) onSeleccionar(upper, perfil);
       } else if (campo === "consignatario") {
-        const nuevo = await crearConsignatario(valorLimpio, extra?.direccion || "");
+        const nuevo = await crearConsignatario(valorLimpio, extra?.direccion || "", {
+          rfc: extra?.rfc,
+          autorizacion_ambiental: extra?.autorizacion_ambiental,
+          vigencia_autorizacion: extra?.vigencia_autorizacion,
+        });
         setConsignatarios((prev) => [...prev.filter((c) => c.nombre !== nuevo.nombre), nuevo]);
         if (onSeleccionar) onSeleccionar(nuevo.nombre, nuevo);
       } else if (campo === "linea_transporte") {
-        const nueva = await crearLineaTransporte(valorLimpio);
+        const nueva = await crearLineaTransporte(valorLimpio, {
+          rfc: extra?.rfc,
+          permiso_sct: extra?.permiso_sct,
+          autorizacion_transporte_ambiental: extra?.autorizacion_transporte_ambiental,
+          vigencia_autorizacion: extra?.vigencia_autorizacion,
+        });
         setLineasTransporte((prev) => [...prev.filter((l) => l.nombre !== nueva.nombre), nueva]);
         if (onSeleccionar) onSeleccionar(nueva.nombre, nueva);
       }

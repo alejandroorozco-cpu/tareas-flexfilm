@@ -1,4 +1,3 @@
-// src/features/scrap/hooks/useMateriales.ts
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import type { Material, NuevoMaterialForm } from "../types";
@@ -18,6 +17,8 @@ export function useMateriales() {
     nombre_comun: "",
     unidad: "KG",
     precio: "",
+    tipo_residuo: "RME",
+    clave_semarnat: "",
   });
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<Material | null>(null);
@@ -55,10 +56,12 @@ export function useMateriales() {
         nombre_comun: nuevoMaterial.nombre_comun.trim(),
         unidad: nuevoMaterial.unidad,
         precio: precioNum,
+        tipo_residuo: nuevoMaterial.tipo_residuo || "RME",
+        clave_semarnat: nuevoMaterial.clave_semarnat?.trim().toUpperCase() || null,
       });
       if (error) throw error;
       toast.success("Material agregado");
-      setNuevoMaterial({ codigo: "", nombre_comun: "", unidad: "KG", precio: "" });
+      setNuevoMaterial({ codigo: "", nombre_comun: "", unidad: "KG", precio: "", tipo_residuo: "RME", clave_semarnat: "" });
       await cargarMateriales();
     } catch (e: any) {
       toast.error("Error: " + e.message);
@@ -84,6 +87,8 @@ export function useMateriales() {
         nombre_comun: editForm.nombre_comun.trim(),
         unidad: editForm.unidad,
         precio: precioNum,
+        tipo_residuo: editForm.tipo_residuo || "RME",
+        clave_semarnat: editForm.clave_semarnat?.trim().toUpperCase() || null,
       });
       if (error) throw error;
       toast.success("Actualizado");

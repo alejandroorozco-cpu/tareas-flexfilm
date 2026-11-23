@@ -1,13 +1,11 @@
-// src/features/scrap/components/VistaHistorial.tsx
 import { useState, useEffect, useCallback, Fragment } from "react";
-import { Search, Printer, Trash2, ChevronDown, ChevronUp, Loader2, FileText } from "lucide-react";
+import { Search, Printer, Ban, ChevronDown, ChevronUp, Loader2, FileText, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
 import type { RemisionHistorial, TicketLinea } from "../types";
 import { crearDatosIniciales } from "../constants";
-import { listarRemisionesHistorial, eliminarRemisionPorId } from "../services/scrapService";
+import { listarRemisionesHistorial, cancelarRemisionPorId } from "../services/scrapService";
 import { imprimirRemision } from "../services/remisionTemplate";
-import { ModalConfirmar } from "./ModalConfirmar";
 
 export function VistaHistorial() {
   const { usuario } = useAuthStore();
@@ -18,7 +16,10 @@ export function VistaHistorial() {
   const [busqueda, setBusqueda] = useState("");
   const [expandidoId, setExpandidoId] = useState<number | null>(null);
   const [reimprimiendoId, setReimprimiendoId] = useState<number | null>(null);
-  const [idAEliminar, setIdAEliminar] = useState<number | null>(null);
+
+  const [remisionACancelar, setRemisionACancelar] = useState<RemisionHistorial | null>(null);
+  const [motivoCancelacion, setMotivoCancelacion] = useState("");
+  const [cancelando, setCancelando] = useState(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -84,16 +85,24 @@ export function VistaHistorial() {
     }
   }
 
-  async function confirmarEliminacion() {
-    if (idAEliminar === null) return;
+  async function confirmarCancelacion(e: React.FormEvent) {
+    e.preventDefault();
+    if (!remisionACancelar) return;
+    if (!motivoCancelacion.trim()) {
+      toast.error("Ingresa el motivo de cancelación");
+      return;
+    }
+    setCancelando(true);
     try {
-      await eliminarRemisionPorId(idAEliminar);
-      toast.success("Remisión eliminada correctamente");
-      setIdAEliminar(null);
+      await cancelarRemisionPorId(remisionACancelar.id, motivoCancelacion, usuario?.email);
+      toast.success(`Remisión ${remisionACancelar.remision_no} cancelada y registrada en bitácora`);
+      setRemisionACancelar(null);
+      setMotivoCancelacion("");
       cargar();
-    } catch (e: any) {
-      toast.error("No se pudo eliminar: " + e.message);
-      setIdAEliminar(null);
+    } catch (err: any) {
+      toast.error("No se pudo cancelar: " + err.message);
+    } finally {
+      setCancelando(false);
     }
   }
 
@@ -104,7 +113,9 @@ export function VistaHistorial() {
       r.remision_no?.toLowerCase().includes(q) ||
       r.conductor?.toLowerCase().includes(q) ||
       r.placas_caja?.toLowerCase().includes(q) ||
-      r.consignatario_nombre?.toLowerCase().includes(q);
+      r.consignatario_nombre?.toLowerCase().includes(q) ||
+      r.manifiesto_no?.toLowerCase().includes(q) ||
+      r.folio_carta_porte?.toLowerCase().includes(q);
     const coincideTicket = r.scrap_tickets?.some(
       (t) => t.ticket_no?.toLowerCase().includes(q) || t.codigo?.toLowerCase().includes(q)
     );
@@ -128,7 +139,7 @@ export function VistaHistorial() {
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por folio, ticket, código, consignatario o conductor..."
+            placeholder="Buscar folio, ticket, manifiesto, destino o chofer..."
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
           />
         </div>
@@ -146,9 +157,9 @@ export function VistaHistorial() {
                 <th className="px-4 py-3">Folio</th>
                 <th className="px-4 py-3">Fecha</th>
                 <th className="px-4 py-3">Conductor / Destino</th>
+                <th className="px-4 py-3">Manifiesto / C. Porte</th>
                 <th className="px-4 py-3 text-center">Tickets</th>
                 <th className="px-4 py-3 text-right">P. Neto</th>
-                <th className="px-4 py-3 text-right">P. Bruto</th>
                 <th className="px-4 py-3 text-center">Acciones</th>
               </tr>
             </thead>
@@ -162,9 +173,10 @@ export function VistaHistorial() {
               ) : (
                 filtradas.map((rem) => {
                   const abierto = expandidoId === rem.id;
+                  const esCancelada = rem.estado === "CANCELADA";
                   return (
                     <Fragment key={rem.id}>
-                      <tr className="hover:bg-slate-50 transition-colors">
+                      <tr className={`transition-colors ${esCancelada ? "bg-red-50/40 opacity-75" : "hover:bg-slate-50"}`}>
                         <td className="px-4 py-3 text-center">
                           <button
                             type="button"
@@ -175,7 +187,14 @@ export function VistaHistorial() {
                             {abierto ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                           </button>
                         </td>
-                        <td className="px-4 py-3 font-mono font-bold text-brand">{rem.remision_no}</td>
+                        <td className="px-4 py-3">
+                          <span className={`font-mono font-bold ${esCancelada ? "line-through text-red-600" : "text-brand"}`}>
+                            {rem.remision_no}
+                          </span>
+                          {esCancelada && (
+                            <span className="block text-[10px] font-extrabold text-red-700 uppercase">CANCELADA</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-slate-600 text-xs">
                           {new Date(rem.creado_en).toLocaleDateString("es-MX", { timeZone: "America/Mexico_City" })}{" "}
                           <span className="text-slate-400">
@@ -192,6 +211,16 @@ export function VistaHistorial() {
                             {rem.consignatario_nombre || "Residuos Industriales Mexicanos"} • Caja: {rem.caja_no || "-"}
                           </div>
                         </td>
+                        <td className="px-4 py-3 text-xs">
+                          {rem.manifiesto_no ? (
+                            <div className="font-mono font-bold text-emerald-700">Manif: {rem.manifiesto_no}</div>
+                          ) : (
+                            <div className="text-slate-400 text-[11px]">Sin manifiesto</div>
+                          )}
+                          {rem.folio_carta_porte && (
+                            <div className="font-mono text-[11px] text-slate-600">CP: {rem.folio_carta_porte}</div>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-center">
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
                             <FileText className="w-3 h-3" /> {rem.scrap_tickets?.length || 0}
@@ -199,9 +228,6 @@ export function VistaHistorial() {
                         </td>
                         <td className="px-4 py-3 text-right font-semibold text-slate-800">
                           {Number(rem.peso_neto_total || 0).toFixed(2)} Kg
-                        </td>
-                        <td className="px-4 py-3 text-right text-slate-600">
-                          {Number(rem.peso_bruto_total || 0).toFixed(2)} Kg
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex justify-center gap-2">
@@ -218,14 +244,17 @@ export function VistaHistorial() {
                                 <Printer className="w-4 h-4" />
                               )}
                             </button>
-                            {esAdmin && (
+                            {esAdmin && !esCancelada && (
                               <button
                                 type="button"
-                                onClick={() => setIdAEliminar(rem.id)}
+                                onClick={() => {
+                                  setRemisionACancelar(rem);
+                                  setMotivoCancelacion("");
+                                }}
                                 className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors"
-                                title="Eliminar remisión (Solo Admin)"
+                                title="Cancelar remisión (ISO 9001 - sin borrado físico)"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Ban className="w-4 h-4" />
                               </button>
                             )}
                           </div>
@@ -236,10 +265,17 @@ export function VistaHistorial() {
                         <tr className="bg-slate-50/80">
                           <td colSpan={8} className="px-8 py-4">
                             <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                              {esCancelada && rem.motivo_cancelacion && (
+                                <div className="p-2 bg-red-50 border border-red-200 rounded text-xs text-red-800">
+                                  <strong>Motivo de cancelación:</strong> {rem.motivo_cancelacion}
+                                </div>
+                              )}
                               <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-slate-500">
                                 <span>
                                   <strong>Línea:</strong> {rem.linea_transporte || "Reciclados del puerto"} |{" "}
-                                  <strong>Placas:</strong> {rem.placas_caja || "-"}
+                                  <strong>Placas Caja:</strong> {rem.placas_caja || "-"}
+                                  {rem.placas_tracto ? ` | Tracto: ${rem.placas_tracto}` : ""}
+                                  {rem.sello_no ? ` | Sello: ${rem.sello_no}` : ""}
                                 </span>
                                 <span>
                                   <strong>Creado por:</strong> {rem.creado_por || "No registrado"}
@@ -284,13 +320,55 @@ export function VistaHistorial() {
         </div>
       </div>
 
-      <ModalConfirmar
-        abierto={idAEliminar !== null}
-        titulo="Eliminar Remisión"
-        mensaje="¿Estás seguro de eliminar esta remisión y todos sus tickets asociados? Esta acción no se puede deshacer."
-        onConfirmar={confirmarEliminacion}
-        onCancelar={() => setIdAEliminar(null)}
-      />
+      {/* Modal Cancelación Lógica Auditada (ISO 9001) */}
+      {remisionACancelar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form onSubmit={confirmarCancelacion} className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900">
+                Cancelar Remisión {remisionACancelar.remision_no}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRemisionACancelar(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Por norma ISO 9001 el folio no se borra físicamente; quedará marcado como <b>CANCELADA</b> en bitácora.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Motivo de cancelación *</label>
+              <textarea
+                rows={3}
+                required
+                value={motivoCancelacion}
+                onChange={(e) => setMotivoCancelacion(e.target.value)}
+                placeholder="Describe el motivo..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRemisionACancelar(null)}
+                className="px-4 py-2 text-sm bg-slate-100 rounded-lg font-semibold"
+              >
+                Cerrar
+              </button>
+              <button
+                type="submit"
+                disabled={cancelando}
+                className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 disabled:opacity-50"
+              >
+                {cancelando ? "Cancelando..." : "Confirmar Cancelación"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

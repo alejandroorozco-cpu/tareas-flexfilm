@@ -46,8 +46,13 @@ export interface GuardarRemisionPayload {
   pesoNetoTotal: number;
   pesoBrutoTotal: number;
   cajaNo: string;
+  selloNo?: string;
   placasCaja: string;
+  placasTracto?: string;
   conductor: string;
+  licenciaChofer?: string;
+  folioCartaPorte?: string;
+  manifiestoNo?: string;
   observaciones: string;
   creadoPor?: string;
   embarcadorNombre?: string;
@@ -69,8 +74,13 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
   const {
     lineas,
     cajaNo,
+    selloNo,
     placasCaja,
+    placasTracto,
     conductor,
+    licenciaChofer,
+    folioCartaPorte,
+    manifiestoNo,
     observaciones,
     creadoPor,
     embarcadorNombre,
@@ -110,7 +120,18 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
 
   const res = data as RespuestaRemisionRPC;
 
-  // Guardar foto_url en scrap_tickets y marcar tickets de báscula como USADO
+  // Guardar campos opcionales normativos solo en BD sin alterar impresión
+  const extrasOpcionales: Record<string, string> = {};
+  if (selloNo?.trim()) extrasOpcionales.sello_no = selloNo.trim().toUpperCase();
+  if (placasTracto?.trim()) extrasOpcionales.placas_tracto = placasTracto.trim().toUpperCase();
+  if (licenciaChofer?.trim()) extrasOpcionales.licencia_chofer = licenciaChofer.trim().toUpperCase();
+  if (folioCartaPorte?.trim()) extrasOpcionales.folio_carta_porte = folioCartaPorte.trim().toUpperCase();
+  if (manifiestoNo?.trim()) extrasOpcionales.manifiesto_no = manifiestoNo.trim().toUpperCase();
+
+  if (Object.keys(extrasOpcionales).length > 0) {
+    await supabase.from("scrap_remisiones").update(extrasOpcionales).eq("id", res.id);
+  }
+
   for (const l of lineas) {
     if (l.foto_url) {
       await supabase
@@ -155,7 +176,6 @@ export async function guardarRemisionYtickets(payload: GuardarRemisionPayload): 
     }
   }
 
-  // Vincular automáticamente con el Plan Diario del día si hay partida programada para ese proveedor
   if (consignatarioNombre) {
     const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
     const { data: planesHoy } = await supabase
@@ -198,10 +218,25 @@ export async function listarConsignatarios(): Promise<Consignatario[]> {
   return (data as Consignatario[]) || [];
 }
 
-export async function crearConsignatario(nombre: string, direccion: string): Promise<Consignatario> {
+export async function crearConsignatario(
+  nombre: string,
+  direccion: string,
+  extra?: { rfc?: string; autorizacion_ambiental?: string; vigencia_autorizacion?: string }
+): Promise<Consignatario> {
   const { data, error } = await supabase
     .from("scrap_consignatarios")
-    .upsert({ nombre: nombre.trim(), direccion: direccion.trim() }, { onConflict: "nombre" })
+    .upsert(
+      {
+        nombre: nombre.trim(),
+        direccion: direccion.trim(),
+        ...(extra?.rfc ? { rfc: extra.rfc.trim().toUpperCase() } : {}),
+        ...(extra?.autorizacion_ambiental
+          ? { autorizacion_ambiental: extra.autorizacion_ambiental.trim().toUpperCase() }
+          : {}),
+        ...(extra?.vigencia_autorizacion ? { vigencia_autorizacion: extra.vigencia_autorizacion } : {}),
+      },
+      { onConflict: "nombre" }
+    )
     .select()
     .single();
   if (error) throw error;
@@ -214,10 +249,29 @@ export async function listarLineasTransporte(): Promise<LineaTransporte[]> {
   return (data as LineaTransporte[]) || [];
 }
 
-export async function crearLineaTransporte(nombre: string): Promise<LineaTransporte> {
+export async function crearLineaTransporte(
+  nombre: string,
+  extra?: {
+    rfc?: string;
+    permiso_sct?: string;
+    autorizacion_transporte_ambiental?: string;
+    vigencia_autorizacion?: string;
+  }
+): Promise<LineaTransporte> {
   const { data, error } = await supabase
     .from("scrap_lineas_transporte")
-    .upsert({ nombre: nombre.trim() }, { onConflict: "nombre" })
+    .upsert(
+      {
+        nombre: nombre.trim(),
+        ...(extra?.rfc ? { rfc: extra.rfc.trim().toUpperCase() } : {}),
+        ...(extra?.permiso_sct ? { permiso_sct: extra.permiso_sct.trim().toUpperCase() } : {}),
+        ...(extra?.autorizacion_transporte_ambiental
+          ? { autorizacion_transporte_ambiental: extra.autorizacion_transporte_ambiental.trim().toUpperCase() }
+          : {}),
+        ...(extra?.vigencia_autorizacion ? { vigencia_autorizacion: extra.vigencia_autorizacion } : {}),
+      },
+      { onConflict: "nombre" }
+    )
     .select()
     .single();
   if (error) throw error;
@@ -254,7 +308,7 @@ export async function guardarChoferPerfil(
   return data as ChoferPerfil;
 }
 
-// --- HISTORIAL DE REMISIONES (CRUD) ---
+// --- HISTORIAL DE REMISIONES (SIN BORRADO FÍSICO) ---
 export async function listarRemisionesHistorial(limite = 150): Promise<RemisionHistorial[]> {
   const { data, error } = await supabase
     .from("scrap_remisiones")
@@ -262,9 +316,19 @@ export async function listarRemisionesHistorial(limite = 150): Promise<RemisionH
       id,
       remision_no,
       creado_en,
+      estado,
+      motivo_cancelacion,
       caja_no,
+      sello_no,
       placas_caja,
+      placas_tracto,
       conductor,
+      licencia_chofer,
+      folio_carta_porte,
+      manifiesto_no,
+      manifiesto_foto_url,
+      manifiesto_actualizado_por,
+      manifiesto_actualizado_en,
       observaciones,
       peso_neto_total,
       peso_bruto_total,
@@ -295,8 +359,29 @@ export async function listarRemisionesHistorial(limite = 150): Promise<RemisionH
   return (data as RemisionHistorial[]) || [];
 }
 
-export async function eliminarRemisionPorId(id: number): Promise<void> {
-  const { error } = await supabase.from("scrap_remisiones").delete().eq("id", id);
+export async function cancelarRemisionPorId(id: number, motivo: string, usuario?: string): Promise<void> {
+  const { error } = await supabase.rpc("cancelar_remision_scrap", {
+    p_id: id,
+    p_motivo: motivo,
+    p_usuario: usuario || "Sistema",
+  });
+  if (error) throw error;
+}
+
+export async function registrarFoliosManifiestoRemision(params: {
+  id: number;
+  manifiestoNo: string;
+  folioCartaPorte: string;
+  manifiestoFotoUrl?: string;
+  usuario?: string;
+}): Promise<void> {
+  const { error } = await supabase.rpc("registrar_folios_manifiesto_scrap", {
+    p_id: params.id,
+    p_manifiesto_no: params.manifiestoNo,
+    p_folio_carta_porte: params.folioCartaPorte,
+    p_usuario: params.usuario || "",
+    p_manifiesto_foto_url: params.manifiestoFotoUrl || null,
+  });
   if (error) throw error;
 }
 
@@ -456,6 +541,7 @@ export async function crearTicketsBasculaLote(
   const { error } = await supabase.from("scrap_tickets_bascula").insert(registros);
   if (error) throw error;
 }
+
 export async function actualizarTicketBasculaPendiente(
   id: number,
   cambios: {

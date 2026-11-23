@@ -63,8 +63,13 @@ export function useImpresionRemision() {
         pesoNetoTotal,
         pesoBrutoTotal,
         cajaNo: datos.caja_no,
+        selloNo: datos.sello_no,
         placasCaja: datos.placas_caja,
+        placasTracto: datos.placas_tracto,
         conductor: datos.conductor,
+        licenciaChofer: datos.licencia_chofer,
+        folioCartaPorte: datos.folio_carta_porte,
+        manifiestoNo: datos.manifiesto_no,
         observaciones: datos.observaciones,
         creadoPor,
         embarcadorNombre: datos.embarcador_nombre,
@@ -90,7 +95,6 @@ export function useImpresionRemision() {
     }
 
     try {
-      // 1. Generar PDF y enviar correo con PDF + fotos de tickets vinculados
       const correosDB = await listarCorreos();
       const correosDestino = correosDB.map((c) => c.correo);
 
@@ -147,7 +151,6 @@ export function useImpresionRemision() {
         );
       }
 
-      // 2. Abrir ventana de impresión
       await imprimirRemision({
         datos: datosOficiales,
         lineas,

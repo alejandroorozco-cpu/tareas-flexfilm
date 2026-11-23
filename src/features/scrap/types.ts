@@ -4,6 +4,9 @@ export interface Material {
   nombre_comun: string;
   unidad: string;
   precio: number;
+  tipo_residuo?: "RME" | "RP" | "SUBPRODUCTO" | null;
+  clave_semarnat?: string | null;
+  corriente_residuo?: string | null;
 }
 
 export interface TicketLinea {
@@ -32,7 +35,11 @@ export interface DatosRemision {
   caja_no: string;
   sello_no: string;
   placas_caja: string;
+  placas_tracto?: string;
   conductor: string;
+  licencia_chofer?: string;
+  folio_carta_porte?: string;
+  manifiesto_no?: string;
   visto_bueno_seguridad: string;
   visto_bueno_carga: string;
   observaciones: string;
@@ -44,6 +51,8 @@ export interface NuevoMaterialForm {
   nombre_comun: string;
   unidad: string;
   precio: string;
+  tipo_residuo?: "RME" | "RP" | "SUBPRODUCTO";
+  clave_semarnat?: string;
 }
 
 export interface ScrapCorreo {
@@ -62,11 +71,18 @@ export interface Consignatario {
   id: number;
   nombre: string;
   direccion: string;
+  rfc?: string | null;
+  autorizacion_ambiental?: string | null;
+  vigencia_autorizacion?: string | null;
 }
 
 export interface LineaTransporte {
   id: number;
   nombre: string;
+  rfc?: string | null;
+  permiso_sct?: string | null;
+  autorizacion_transporte_ambiental?: string | null;
+  vigencia_autorizacion?: string | null;
 }
 
 export interface ChoferPerfil {
@@ -93,9 +109,19 @@ export interface RemisionHistorial {
   id: number;
   remision_no: string;
   creado_en: string;
+  estado?: "ACTIVA" | "CANCELADA";
+  motivo_cancelacion?: string | null;
   caja_no: string;
+  sello_no?: string | null;
   placas_caja: string;
+  placas_tracto?: string | null;
   conductor: string;
+  licencia_chofer?: string | null;
+  folio_carta_porte?: string | null;
+  manifiesto_no?: string | null;
+  manifiesto_foto_url?: string | null;
+  manifiesto_actualizado_por?: string | null;
+  manifiesto_actualizado_en?: string | null;
   observaciones: string;
   peso_neto_total: number;
   peso_bruto_total: number;

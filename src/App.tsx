@@ -27,6 +27,7 @@ import { PaginaDetalleEquipo } from "@/features/equipos/PaginaDetalleEquipo";
 import { PaginaCompras } from "@/features/compras/PaginaCompras";
 import { PaginaScrap } from "@/features/scrap/PaginaScrap";
 import { PaginaBasculaScrapPublica } from "@/features/scrap/PaginaBasculaScrapPublica";
+import { PaginaManifiestosScrapPublica } from "@/features/scrap/PaginaManifiestosScrapPublica";
 import { PaginaRolTurnos } from "@/features/rol_turnos/PaginaRolTurnos";
 import { PaginaAuditoria } from "@/features/auditoria/PaginaAuditoria";
 import { PaginaVacaciones } from "@/features/vacaciones/PaginaVacaciones";
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/cotizar/:token" element={<PaginaCotizarPublica />} />
         <Route path="/verificar/:token" element={<PaginaVerificacion />} />
         <Route path="/bascula-scrap" element={<PaginaBasculaScrapPublica />} />
+        <Route path="/manifiestos-scrap" element={<PaginaManifiestosScrapPublica />} />
         <Route path="/vigilancia-entrada" element={<PaginaVigilanciaPublica />} />
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />

@@ -1,6 +1,6 @@
 // src/features/scrap/components/VistaReportes.tsx
 import { useState, useEffect, useMemo } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 import ReactECharts from "echarts-for-react";
@@ -303,12 +303,25 @@ export function VistaReportes() {
           <h2 className="text-lg font-bold text-slate-900">Resumen Financiero (Últimos 30 días)</h2>
           <p className="text-sm text-slate-500">Ingresos calculados con precio histórico congelado por ticket</p>
         </div>
-        <button
-          onClick={exportarExcel}
-          className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition"
-        >
-          <Download className="w-4 h-4" /> Exportar Historial Completo
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const url = `${window.location.origin}/manifiestos-scrap`;
+              navigator.clipboard.writeText(url);
+              toast.success("Liga para Depto. de Manifiestos copiada: " + url);
+            }}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-slate-800 text-white font-bold rounded-lg hover:bg-slate-700 transition"
+          >
+            <Link2 className="w-4 h-4 text-emerald-400" /> Liga Depto. Manifiestos
+          </button>
+          <button
+            onClick={exportarExcel}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition"
+          >
+            <Download className="w-4 h-4" /> Exportar Historial Completo
+          </button>
+        </div>
       </div>
 
       {/* GRÁFICAS FINANCIERAS CON ECHARTS */}

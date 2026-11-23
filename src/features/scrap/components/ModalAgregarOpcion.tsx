@@ -1,4 +1,3 @@
-// src/features/scrap/components/ModalAgregarOpcion.tsx
 import { useState, useEffect } from "react";
 import { X, Plus } from "lucide-react";
 import type { CampoTransporte, Consignatario, LineaTransporte } from "../types";
@@ -10,7 +9,16 @@ interface Props {
   lineasTransporte?: LineaTransporte[];
   onAgregar: (
     valor: string,
-    extra?: { direccion?: string; consignatarioId?: number | null; lineaTransporteId?: number | null }
+    extra?: {
+      direccion?: string;
+      consignatarioId?: number | null;
+      lineaTransporteId?: number | null;
+      rfc?: string;
+      autorizacion_ambiental?: string;
+      vigencia_autorizacion?: string;
+      permiso_sct?: string;
+      autorizacion_transporte_ambiental?: string;
+    }
   ) => void;
   onCancelar: () => void;
 }
@@ -41,6 +49,10 @@ export function ModalAgregarOpcion({
 }: Props) {
   const [valor, setValor] = useState("");
   const [direccion, setDireccion] = useState("");
+  const [rfc, setRfc] = useState("");
+  const [autorizacionAmbiental, setAutorizacionAmbiental] = useState("");
+  const [vigenciaAutorizacion, setVigenciaAutorizacion] = useState("");
+  const [permisoSct, setPermisoSct] = useState("");
   const [consignatarioId, setConsignatarioId] = useState<string>("");
   const [lineaTransporteId, setLineaTransporteId] = useState<string>("");
 
@@ -48,6 +60,10 @@ export function ModalAgregarOpcion({
     if (abierto) {
       setValor("");
       setDireccion("");
+      setRfc("");
+      setAutorizacionAmbiental("");
+      setVigenciaAutorizacion("");
+      setPermisoSct("");
       setConsignatarioId(consignatarios[0]?.id ? String(consignatarios[0].id) : "");
       setLineaTransporteId(lineasTransporte[0]?.id ? String(lineasTransporte[0].id) : "");
     }
@@ -64,6 +80,11 @@ export function ModalAgregarOpcion({
       direccion: campo === "consignatario" ? direccion : undefined,
       consignatarioId: campo === "conductor" && consignatarioId ? Number(consignatarioId) : null,
       lineaTransporteId: campo === "conductor" && lineaTransporteId ? Number(lineaTransporteId) : null,
+      rfc: rfc || undefined,
+      autorizacion_ambiental: campo === "consignatario" ? autorizacionAmbiental || undefined : undefined,
+      autorizacion_transporte_ambiental: campo === "linea_transporte" ? autorizacionAmbiental || undefined : undefined,
+      vigencia_autorizacion: vigenciaAutorizacion || undefined,
+      permiso_sct: campo === "linea_transporte" ? permisoSct || undefined : undefined,
     });
     setValor("");
     setDireccion("");
@@ -71,7 +92,7 @@ export function ModalAgregarOpcion({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center mb-4">
           <h3 className="text-lg font-bold text-slate-900">{TITULOS[campo]}</h3>
           <button
@@ -101,16 +122,101 @@ export function ModalAgregarOpcion({
           </div>
 
           {campo === "consignatario" && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Dirección Completa *</label>
-              <textarea
-                rows={2}
-                value={direccion}
-                onChange={(e) => setDireccion(e.target.value)}
-                placeholder="Calle, Número, Colonia, Ciudad, Estado, C.P."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
-              />
-            </div>
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Dirección Completa *</label>
+                <textarea
+                  rows={2}
+                  value={direccion}
+                  onChange={(e) => setDireccion(e.target.value)}
+                  placeholder="Calle, Número, Colonia, Ciudad, Estado, C.P."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">RFC (Opcional)</label>
+                  <input
+                    type="text"
+                    value={rfc}
+                    onChange={(e) => setRfc(e.target.value.toUpperCase())}
+                    placeholder="Ej. RIM980101ABC"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Vigencia Autorización (Opc.)</label>
+                  <input
+                    type="date"
+                    value={vigenciaAutorizacion}
+                    onChange={(e) => setVigenciaAutorizacion(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Autorización SEMARNAT / SEDUMA (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={autorizacionAmbiental}
+                  onChange={(e) => setAutorizacionAmbiental(e.target.value.toUpperCase())}
+                  placeholder="Ej. SEDUMA-RME-28-001"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg uppercase"
+                />
+              </div>
+            </>
+          )}
+
+          {campo === "linea_transporte" && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">RFC (Opcional)</label>
+                  <input
+                    type="text"
+                    value={rfc}
+                    onChange={(e) => setRfc(e.target.value.toUpperCase())}
+                    placeholder="Opcional"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Permiso SCT (Opcional)</label>
+                  <input
+                    type="text"
+                    value={permisoSct}
+                    onChange={(e) => setPermisoSct(e.target.value.toUpperCase())}
+                    placeholder="Opcional"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg uppercase"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Autorización Ambiental (Opc.)</label>
+                  <input
+                    type="text"
+                    value={autorizacionAmbiental}
+                    onChange={(e) => setAutorizacionAmbiental(e.target.value.toUpperCase())}
+                    placeholder="Opcional"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Vigencia (Opcional)</label>
+                  <input
+                    type="date"
+                    value={vigenciaAutorizacion}
+                    onChange={(e) => setVigenciaAutorizacion(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+            </>
           )}
 
           {campo === "conductor" && (

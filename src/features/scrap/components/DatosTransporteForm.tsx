@@ -1,5 +1,5 @@
-// src/features/scrap/components/DatosTransporteForm.tsx
-import { Plus, Link2 } from "lucide-react";
+import { useState } from "react";
+import { Plus, Link2, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
 import type { DatosRemision, CampoTransporte, Consignatario, LineaTransporte } from "../types";
 
 interface Props {
@@ -29,9 +29,22 @@ export function DatosTransporteForm({
   onAbrirModal,
   onGuardarVinculoChofer,
 }: Props) {
+  const [mostrarOpcionales, setMostrarOpcionales] = useState(false);
+
   return (
     <div className="space-y-4">
-      <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider">🚛 Datos de Transporte y Destino</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider">🚛 Datos de Transporte y Destino</h2>
+        <button
+          type="button"
+          onClick={() => setMostrarOpcionales((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded-lg transition"
+        >
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+          Datos Normativos ISO / SAT / SEMARNAT (Opcional)
+          {mostrarOpcionales ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
+      </div>
 
       {/* Fila 1: Chofer, Caja, Placas */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -187,6 +200,67 @@ export function DatosTransporteForm({
           </div>
         </div>
       </div>
+
+      {/* Panel colapsable opcional (se guarda en BD sin alterar impresión) */}
+      {mostrarOpcionales && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sello / Marchamo</label>
+            <input
+              type="text"
+              name="sello_no"
+              value={datos.sello_no || ""}
+              onChange={onChangeDatos}
+              placeholder="Opcional"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white uppercase"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Placas Tracto</label>
+            <input
+              type="text"
+              name="placas_tracto"
+              value={datos.placas_tracto || ""}
+              onChange={onChangeDatos}
+              placeholder="Opcional"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white uppercase"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Licencia Chofer</label>
+            <input
+              type="text"
+              name="licencia_chofer"
+              value={datos.licencia_chofer || ""}
+              onChange={onChangeDatos}
+              placeholder="Opcional"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white uppercase"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Folio Carta Porte</label>
+            <input
+              type="text"
+              name="folio_carta_porte"
+              value={datos.folio_carta_porte || ""}
+              onChange={onChangeDatos}
+              placeholder="Opcional"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white uppercase"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">No. Manifiesto</label>
+            <input
+              type="text"
+              name="manifiesto_no"
+              value={datos.manifiesto_no || ""}
+              onChange={onChangeDatos}
+              placeholder="Opcional"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white uppercase"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

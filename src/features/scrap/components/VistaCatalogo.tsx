@@ -1,4 +1,3 @@
-// src/features/scrap/components/VistaCatalogo.tsx
 import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
 import type { Material, NuevoMaterialForm } from "../types";
 
@@ -37,9 +36,9 @@ export function VistaCatalogo({
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">➕ Agregar Nuevo Material</h2>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Código</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Código *</label>
             <input
               type="text"
               value={nuevoMaterial.codigo}
@@ -48,7 +47,7 @@ export function VistaCatalogo({
             />
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre Común</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre Común *</label>
             <input
               type="text"
               value={nuevoMaterial.nombre_comun}
@@ -80,6 +79,30 @@ export function VistaCatalogo({
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
             />
           </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Clasificación (Opcional)</label>
+            <select
+              value={nuevoMaterial.tipo_residuo || "RME"}
+              onChange={(e) =>
+                setNuevoMaterial({ ...nuevoMaterial, tipo_residuo: e.target.value as "RME" | "RP" | "SUBPRODUCTO" })
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none"
+            >
+              <option value="RME">RME (Manejo Especial)</option>
+              <option value="SUBPRODUCTO">Subproducto / Reciclable</option>
+              <option value="RP">RP (Residuo Peligroso)</option>
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Clave SEMARNAT / SEDUMA (Opcional)</label>
+            <input
+              type="text"
+              value={nuevoMaterial.clave_semarnat || ""}
+              onChange={(e) => setNuevoMaterial({ ...nuevoMaterial, clave_semarnat: e.target.value.toUpperCase() })}
+              placeholder="Ej. RI-01 / O-01"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none uppercase"
+            />
+          </div>
           <div className="md:col-span-4 flex justify-end">
             <button
               onClick={agregarMaterial}
@@ -92,74 +115,143 @@ export function VistaCatalogo({
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 border-b border-slate-200">
-            <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              <th className="px-4 py-3">Código</th>
-              <th className="px-4 py-3">Nombre Común</th>
-              <th className="px-4 py-3">Unidad</th>
-              <th className="px-4 py-3 text-right">Precio</th>
-              <th className="px-4 py-3 text-center">Acciones</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {materiales.map((m) => (
-              <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                {editandoId === m.id && editForm ? (
-                  <>
-                    <td className="px-4 py-2">
-                      <input type="text" value={editForm.codigo} onChange={(e) => setEditForm({ ...editForm, codigo: e.target.value.toUpperCase() })} className="w-full p-1 border rounded text-sm" />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input type="text" value={editForm.nombre_comun} onChange={(e) => setEditForm({ ...editForm, nombre_comun: e.target.value })} className="w-full p-1 border rounded text-sm" />
-                    </td>
-                    <td className="px-4 py-2">
-                      <select value={editForm.unidad} onChange={(e) => setEditForm({ ...editForm, unidad: e.target.value })} className="w-full p-1 border rounded text-sm">
-                        <option value="KG">KG</option>
-                        <option value="PIEZA">PIEZA</option>
-                        <option value="EA">EA</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-2">
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        onKeyDown={bloquearTeclasInvalidas}
-                        value={editForm.precio}
-                        onChange={(e) => setEditForm({ ...editForm, precio: Number(e.target.value) })}
-                        className="w-full p-1 border rounded text-right text-sm"
-                      />
-                    </td>
-                    <td className="px-4 py-2 flex justify-center gap-2">
-                      <button onClick={guardarEdicion} className="p-1.5 bg-green-100 text-green-700 rounded hover:bg-green-200 transition-colors">
-                        <Check className="w-4 h-4" />
-                      </button>
-                      <button onClick={() => { setEditandoId(null); setEditForm(null); }} className="p-1.5 bg-slate-100 text-slate-600 rounded hover:bg-slate-200 transition-colors">
-                        <X className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </>
-                ) : (
-                  <>
-                    <td className="px-4 py-3 font-mono font-semibold text-brand">{m.codigo}</td>
-                    <td className="px-4 py-3">{m.nombre_comun}</td>
-                    <td className="px-4 py-3 text-slate-500">{m.unidad}</td>
-                    <td className="px-4 py-3 text-right font-semibold">${m.precio.toFixed(2)}</td>
-                    <td className="px-4 py-3 flex justify-center gap-2">
-                      <button onClick={() => { setEditandoId(m.id); setEditForm(m); }} className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors">
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button onClick={() => solicitarEliminarMaterial(m.id)} className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </>
-                )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 border-b border-slate-200">
+              <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-3">Código</th>
+                <th className="px-4 py-3">Nombre Común</th>
+                <th className="px-4 py-3">Tipo / Clave</th>
+                <th className="px-4 py-3">Unidad</th>
+                <th className="px-4 py-3 text-right">Precio</th>
+                <th className="px-4 py-3 text-center">Acciones</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {materiales.map((m) => (
+                <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                  {editandoId === m.id && editForm ? (
+                    <>
+                      <td className="px-4 py-2">
+                        <input
+                          type="text"
+                          value={editForm.codigo}
+                          onChange={(e) => setEditForm({ ...editForm, codigo: e.target.value.toUpperCase() })}
+                          className="w-full p-1 border rounded text-sm"
+                        />
+                      </td>
+                      <td className="px-4 py-2">
+                        <input
+                          type="text"
+                          value={editForm.nombre_comun}
+                          onChange={(e) => setEditForm({ ...editForm, nombre_comun: e.target.value })}
+                          className="w-full p-1 border rounded text-sm"
+                        />
+                      </td>
+                      <td className="px-4 py-2 space-y-1">
+                        <select
+                          value={editForm.tipo_residuo || "RME"}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, tipo_residuo: e.target.value as "RME" | "RP" | "SUBPRODUCTO" })
+                          }
+                          className="w-full p-1 border rounded text-xs"
+                        >
+                          <option value="RME">RME</option>
+                          <option value="SUBPRODUCTO">SUBPRODUCTO</option>
+                          <option value="RP">RP</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={editForm.clave_semarnat || ""}
+                          onChange={(e) => setEditForm({ ...editForm, clave_semarnat: e.target.value.toUpperCase() })}
+                          placeholder="Clave"
+                          className="w-full p-1 border rounded text-xs uppercase"
+                        />
+                      </td>
+                      <td className="px-4 py-2">
+                        <select
+                          value={editForm.unidad}
+                          onChange={(e) => setEditForm({ ...editForm, unidad: e.target.value })}
+                          className="w-full p-1 border rounded text-sm"
+                        >
+                          <option value="KG">KG</option>
+                          <option value="PIEZA">PIEZA</option>
+                          <option value="EA">EA</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          onKeyDown={bloquearTeclasInvalidas}
+                          value={editForm.precio}
+                          onChange={(e) => setEditForm({ ...editForm, precio: Number(e.target.value) })}
+                          className="w-full p-1 border rounded text-right text-sm"
+                        />
+                      </td>
+                      <td className="px-4 py-2 flex justify-center gap-2">
+                        <button
+                          onClick={guardarEdicion}
+                          className="p-1.5 bg-green-100 text-green-700 rounded hover:bg-green-200 transition-colors"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setEditandoId(null);
+                            setEditForm(null);
+                          }}
+                          className="p-1.5 bg-slate-100 text-slate-600 rounded hover:bg-slate-200 transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-4 py-3 font-mono font-semibold text-brand">{m.codigo}</td>
+                      <td className="px-4 py-3">{m.nombre_comun}</td>
+                      <td className="px-4 py-3 text-xs">
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-bold ${
+                            m.tipo_residuo === "RP"
+                              ? "bg-red-100 text-red-700"
+                              : m.tipo_residuo === "SUBPRODUCTO"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-emerald-100 text-emerald-700"
+                          }`}
+                        >
+                          {m.tipo_residuo || "RME"}
+                        </span>
+                        {m.clave_semarnat && <span className="ml-1.5 font-mono text-slate-500">{m.clave_semarnat}</span>}
+                      </td>
+                      <td className="px-4 py-3 text-slate-500">{m.unidad}</td>
+                      <td className="px-4 py-3 text-right font-semibold">${m.precio.toFixed(2)}</td>
+                      <td className="px-4 py-3 flex justify-center gap-2">
+                        <button
+                          onClick={() => {
+                            setEditandoId(m.id);
+                            setEditForm(m);
+                          }}
+                          className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => solicitarEliminarMaterial(m.id)}
+                          className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
