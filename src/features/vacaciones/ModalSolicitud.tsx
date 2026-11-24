@@ -1,155 +1,117 @@
-﻿import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Download, X, Calculator } from "lucide-react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { supabase } from "@/lib/supabase";
 
 type Props = {
   onClose: () => void;
   datosEmpleado: any;
-  nombreAutorizado: string; // NUEVO: Nombre de Auth
+  nombreAutorizado: string;
 };
 
-export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Props) {
-  const [tipo, setTipo] = useState("VACACIONES");
-  const [fechaInicio, setFechaInicio] = useState("");
-  const [fechaFin, setFechaFin] = useState("");
-  const [dias, setDias] = useState<number | "">("");
-  const [cubreA, setCubreA] = useState(""); 
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+type TramoSolicitud = {
+  fechaInicio: string;
+  fechaFin: string;
+  dias: number;
+};
 
-  useEffect(() => {
-    if (fechaInicio && fechaFin) {
-      const inicio = new Date(fechaInicio + "T12:00:00");
-      const fin = new Date(fechaFin + "T12:00:00");
-      const diffTime = Math.abs(fin.getTime() - inicio.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-      setDias(diffDays);
-    } else {
-      setDias("");
+function formatearFechaISO(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function calcularTramosCentral(inicioStr: string, finStr: string): TramoSolicitud[] {
+  const inicio = new Date(inicioStr + "T12:00:00");
+  const fin = new Date(finStr + "T12:00:00");
+  if (fin < inicio) return [];
+
+  const tramos: TramoSolicitud[] = [];
+  let tramoInicio: Date | null = null;
+  let tramoFin: Date | null = null;
+  let diasTramo = 0;
+
+  const cursor = new Date(inicio);
+  while (cursor <= fin) {
+    const diaSemana = cursor.getDay(); // 0 = Dom, 6 = Sáb
+    if (diaSemana >= 1 && diaSemana <= 5) {
+      if (!tramoInicio) tramoInicio = new Date(cursor);
+      tramoFin = new Date(cursor);
+      diasTramo++;
+    } else if (tramoInicio && tramoFin) {
+      tramos.push({
+        fechaInicio: formatearFechaISO(tramoInicio),
+        fechaFin: formatearFechaISO(tramoFin),
+        dias: diasTramo,
+      });
+      tramoInicio = null;
+      tramoFin = null;
+      diasTramo = 0;
     }
-  }, [fechaInicio, fechaFin]);
+    cursor.setDate(cursor.getDate() + 1);
+  }
 
-  const generarPDF = async () => {
-    if (!fechaInicio || !fechaFin || !dias) {
-      alert("Por favor, llena las fechas del periodo.");
-      return;
-    }
-
-    const doc = iframeRef.current?.contentWindow?.document;
-    if (!doc) return;
-
-    const setVal = (name: string, val: string) => {
-      const input = doc.querySelector(`input[name="${name}"]`) as HTMLInputElement;
-      if (input) input.value = val;
-    };
-
-    setVal("emp_no", datosEmpleado.numero_empleado || "");
-    setVal("emp_name", nombreAutorizado || datosEmpleado.empleado_nombre || "");
-    setVal("depto", datosEmpleado.departamento || "");
-    
-    if (datosEmpleado.fecha_ingreso) {
-      const [anio, mes, dia] = datosEmpleado.fecha_ingreso.split("-");
-      setVal("ing_dia", dia);
-      setVal("ing_mes", mes);
-      setVal("ing_anio", anio);
-    }
-
-    const hoy = new Date();
-    setVal("fecha_dia", String(hoy.getDate()).padStart(2, "0"));
-    setVal("fecha_mes", String(hoy.getMonth() + 1).padStart(2, "0"));
-    setVal("fecha_anio", String(hoy.getFullYear()));
-
-    const [iniAnio, iniMes, iniDia] = fechaInicio.split("-");
-    const [finAnio, finMes, finDia] = fechaFin.split("-");
-
-    setVal("dias", String(dias));
-    setVal("f_dia", iniDia);
-    setVal("f_mes", iniMes);
-    setVal("f_anio", iniAnio);
-    setVal("t_dia", finDia);
-    setVal("t_mes", finMes);
-    setVal("t_anio", finAnio);
-
-    const radios = doc.querySelectorAll('input[name="tipo"]');
-    radios.forEach((r: any) => {
-      if (r.value === tipo) r.checked = true;
+  if (tramoInicio && tramoFin && diasTramo > 0) {
+    tramos.push({
+      fechaInicio: formatearFechaISO(tramoInicio),
+      fechaFin: formatearFechaISO(tramoFin),
+      dias: diasTramo,
     });
+  }
 
-    const writeArea = doc.querySelector('.write .ed');
-    if (writeArea) writeArea.textContent = cubreA ? `QuiÃ©n cubre: ${cubreA}` : "";
+  return tramos;
+}
 
-    // Guardar en la base de datos
-    const { error } = await supabase.from("vacaciones_solicitudes").insert({
-      empleado_id: datosEmpleado.user_id, // IMPORTANTE: El ID real
-      empleado_nombre: datosEmpleado.empleado_nombre,
-      numero_empleado: datosEmpleado.numero_empleado,
-      departamento: datosEmpleado.departamento,
-      tipo: tipo,
-      dias: dias,
-      fecha_inicio: fechaInicio,
-      fecha_fin: fechaFin,
-      comentarios: cubreA,
-    });
+export async function imprimirFormatoSolicitud(params: {
+  numeroEmpleado?: string;
+  nombreEmpleado: string;
+  departamento?: string;
+  fechaIngreso?: string;
+  tipo: string;
+  dias: number | string;
+  fechaInicio: string;
+  fechaFin: string;
+  cubreA?: string;
+}) {
+  try {
+    const res = await fetch('/formatoOriginal.html');
+    let htmlContent = await res.text();
+    htmlContent = htmlContent.replace('<body>', '<body><style>.bar { display: none !important; }</style>');
 
-    if (error) {
-      alert("Error al guardar el historial: " + error.message);
-      return;
-    }
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.bottom = '0';
+    iframe.style.right = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
 
-    // Descontar dÃ­as
-    if (tipo === "VACACIONES") {
-      const nuevosDias = datosEmpleado.dias_actuales - Number(dias);
-      await supabase.from("vacaciones_registros")
-        .update({ dias_actuales: nuevosDias })
-        .eq("id", datosEmpleado.id);
-    }
+    const doc = iframe.contentWindow?.document;
+    if (!doc) throw new Error("No se pudo crear el iframe");
 
-    const style = doc.createElement("style");
-    style.innerHTML = `@media print { .bar { display: none !important; } body { margin: 0 !important; } }`;
-    doc.head.appendChild(style);
+    doc.open();
+    doc.write(htmlContent);
+    doc.close();
 
-    iframeRef.current?.contentWindow?.focus();
-    // Generar PDF (Imprimir) usando un iframe oculto (sin abrir pestaÃ±as)
-    try {
-      const res = await fetch('/formatoOriginal.html');
-      let htmlContent = await res.text();
-      
-      // Ocultar la barra de herramientas del HTML
-      htmlContent = htmlContent.replace('<body>', '<body><style>.bar { display: none !important; }</style>');
-
-      // Crear un iframe invisible
-      const iframe = document.createElement('iframe');
-      iframe.style.position = 'fixed';
-      iframe.style.bottom = '0';
-      iframe.style.right = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
-      iframe.style.border = '0';
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentWindow?.document;
-      if (!doc) throw new Error("No se pudo crear el iframe");
-
-      doc.open();
-      doc.write(htmlContent);
-      doc.close();
-      
-      // Esperar a que cargue y llenar los datos
+    await new Promise<void>((resolve) => {
       setTimeout(() => {
         const hoy = new Date();
-        const meses = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
-        const [iniAnio, iniMes, iniDia] = fechaInicio.split("-");
-        const [finAnio, finMes, finDia] = fechaFin.split("-");
-        const [ingAnio, ingMes, ingDia] = (datosEmpleado.fecha_ingreso || '').split("-");
+        const [iniAnio, iniMes, iniDia] = (params.fechaInicio || '').split("-");
+        const [finAnio, finMes, finDia] = (params.fechaFin || '').split("-");
+        const [ingAnio, ingMes, ingDia] = (params.fechaIngreso || '').split("-");
 
         const setVal = (name: string, val: string) => {
           const input = doc.querySelector(`input[name="${name}"]`) as HTMLInputElement;
           if (input) input.value = val;
         };
 
-        setVal("emp_no", datosEmpleado.numero_empleado || "");
-        setVal("emp_name", nombreAutorizado || datosEmpleado.empleado_nombre || "");
-        setVal("depto", datosEmpleado.departamento || "");
-        
+        setVal("emp_no", params.numeroEmpleado || "");
+        setVal("emp_name", params.nombreEmpleado || "");
+        setVal("depto", params.departamento || "");
+
         if (ingAnio && ingMes && ingDia) {
           setVal("ing_dia", ingDia);
           setVal("ing_mes", ingMes);
@@ -160,48 +122,161 @@ export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Pro
         setVal("fecha_mes", String(hoy.getMonth() + 1).padStart(2, "0"));
         setVal("fecha_anio", String(hoy.getFullYear()));
 
-        setVal("dias", String(dias));
-        setVal("f_dia", iniDia);
-        setVal("f_mes", iniMes);
-        setVal("f_anio", iniAnio);
-        setVal("t_dia", finDia);
-        setVal("t_mes", finMes);
-        setVal("t_anio", finAnio);
+        setVal("dias", String(params.dias));
+        if (iniDia) { setVal("f_dia", iniDia); setVal("f_mes", iniMes); setVal("f_anio", iniAnio); }
+        if (finDia) { setVal("t_dia", finDia); setVal("t_mes", finMes); setVal("t_anio", finAnio); }
 
         const radios = doc.querySelectorAll('input[name="tipo"]');
         radios.forEach((r: any) => {
-          if (r.value === tipo) r.checked = true;
+          if (r.value === params.tipo) r.checked = true;
         });
 
         const writeArea = doc.querySelector('.write .ed');
-        if (writeArea) writeArea.textContent = cubreA ? `QuiÃ©n cubre: ${cubreA}` : "";
+        if (writeArea) writeArea.textContent = params.cubreA ? `Quién cubre: ${params.cubreA}` : "";
 
-        // Mandar a imprimir el iframe
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
-        
-        // Limpiar el iframe despuÃ©s de imprimir
+
         setTimeout(() => {
-          document.body.removeChild(iframe);
+          if (document.body.contains(iframe)) document.body.removeChild(iframe);
         }, 3000);
 
+        resolve();
       }, 500);
+    });
+  } catch (error) {
+    console.error("Error al cargar el formato:", error);
+    alert("Error al generar el PDF.");
+  }
+}
 
-    } catch (error) {
-      console.error("Error al cargar el formato:", error);
-      alert("Error al generar el PDF.");
+export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Props) {
+  const [tipo, setTipo] = useState("VACACIONES");
+  const [fechaInicio, setFechaInicio] = useState("");
+  const [fechaFin, setFechaFin] = useState("");
+  const [dias, setDias] = useState<number | "">("");
+  const [cubreA, setCubreA] = useState("");
+  const [turnoEmpleado, setTurnoEmpleado] = useState<string>(datosEmpleado.turno || "");
+  const [tramos, setTramos] = useState<TramoSolicitud[]>([]);
+  const [guardando, setGuardando] = useState(false);
+
+  const esCentral = turnoEmpleado.toLowerCase().includes("central");
+
+  useEffect(() => {
+    const cargarTurnoOficial = async () => {
+      if (datosEmpleado.turno) {
+        setTurnoEmpleado(datosEmpleado.turno);
+        return;
+      }
+      if (!datosEmpleado.user_id) return;
+      try {
+        const snap = await getDoc(doc(db, "users", datosEmpleado.user_id));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data?.turno) setTurnoEmpleado(String(data.turno));
+        }
+      } catch (e) {
+        console.error("Error al obtener turno del usuario:", e);
+      }
+    };
+    cargarTurnoOficial();
+  }, [datosEmpleado]);
+
+  useEffect(() => {
+    if (fechaInicio && fechaFin) {
+      const inicio = new Date(fechaInicio + "T12:00:00");
+      const fin = new Date(fechaFin + "T12:00:00");
+      if (fin < inicio) {
+        setDias("");
+        setTramos([]);
+        return;
+      }
+
+      if (esCentral) {
+        const listaTramos = calcularTramosCentral(fechaInicio, fechaFin);
+        setTramos(listaTramos);
+        const totalHabiles = listaTramos.reduce((acc, t) => acc + t.dias, 0);
+        setDias(totalHabiles);
+      } else {
+        const diffTime = Math.abs(fin.getTime() - inicio.getTime());
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+        setDias(diffDays);
+        setTramos([{ fechaInicio, fechaFin, dias: diffDays }]);
+      }
+    } else {
+      setDias("");
+      setTramos([]);
     }
-    onClose();
-    
+  }, [fechaInicio, fechaFin, esCentral]);
+
+  const generarPDF = async () => {
+    if (!fechaInicio || !fechaFin || !dias || tramos.length === 0) {
+      alert("Por favor, llena correctamente las fechas del periodo.");
+      return;
+    }
+
+    setGuardando(true);
+
+    const filasInsertar = tramos.map((t) => ({
+      empleado_id: datosEmpleado.user_id,
+      empleado_nombre: datosEmpleado.empleado_nombre,
+      numero_empleado: datosEmpleado.numero_empleado,
+      departamento: datosEmpleado.departamento,
+      tipo: tipo,
+      dias: t.dias,
+      fecha_inicio: t.fechaInicio,
+      fecha_fin: t.fechaFin,
+      comentarios: cubreA,
+      estatus: "ACTIVA",
+    }));
+
+    const { error } = await supabase.from("vacaciones_solicitudes").insert(filasInsertar);
+
+    if (error) {
+      setGuardando(false);
+      alert("Error al guardar el historial: " + error.message);
+      return;
+    }
+
+    if (tipo === "VACACIONES") {
+      const nuevosDias = Number(datosEmpleado.dias_actuales) - Number(dias);
+      await supabase
+        .from("vacaciones_registros")
+        .update({ dias_actuales: nuevosDias })
+        .eq("id", datosEmpleado.id);
+    }
+
+    for (let i = 0; i < tramos.length; i++) {
+      const t = tramos[i];
+      await imprimirFormatoSolicitud({
+        numeroEmpleado: datosEmpleado.numero_empleado,
+        nombreEmpleado: nombreAutorizado || datosEmpleado.empleado_nombre,
+        departamento: datosEmpleado.departamento,
+        fechaIngreso: datosEmpleado.fecha_ingreso,
+        tipo: tipo,
+        dias: t.dias,
+        fechaInicio: t.fechaInicio,
+        fechaFin: t.fechaFin,
+        cubreA: cubreA,
+      });
+    }
+
+    setGuardando(false);
     onClose();
   };
 
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 overflow-y-auto">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-md relative my-8">
-        
         <div className="p-4 border-b flex justify-between items-center bg-slate-100 rounded-t-lg">
-          <h3 className="font-bold text-lg text-slate-800">Generar Solicitud</h3>
+          <div>
+            <h3 className="font-bold text-lg text-slate-800">Generar Solicitud</h3>
+            {esCentral && (
+              <span className="inline-block text-xs bg-indigo-100 text-indigo-700 font-semibold px-2 py-0.5 rounded mt-0.5">
+                Turno Central (Lunes a Viernes)
+              </span>
+            )}
+          </div>
           <button onClick={onClose} className="text-slate-500 hover:text-red-600"><X className="w-6 h-6" /></button>
         </div>
 
@@ -226,30 +301,43 @@ export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Pro
             </div>
           </div>
 
-          <div className="bg-blue-50 border border-blue-200 px-3 py-2 rounded text-sm font-bold text-blue-700 flex items-center gap-2">
-            <Calculator className="w-4 h-4" /> DÃ­as calculados: {dias !== "" ? dias : 0}
+          <div className="bg-blue-50 border border-blue-200 px-3 py-2 rounded text-sm font-bold text-blue-700 flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <Calculator className="w-4 h-4" /> Días calculados: {dias !== "" ? dias : 0}
+            </div>
+            {esCentral && tramos.length > 1 && (
+              <div className="text-xs font-normal text-indigo-800 bg-indigo-50 border border-indigo-200 rounded p-2 mt-1">
+                <strong>Se generarán {tramos.length} formatos (excluye Sáb/Dom):</strong>
+                <ul className="list-disc pl-4 mt-1 space-y-0.5">
+                  {tramos.map((t, idx) => (
+                    <li key={idx}>
+                      Formato {idx + 1}: {t.fechaInicio} al {t.fechaFin} ({t.dias} día{t.dias > 1 ? "s" : ""})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1">Â¿QuiÃ©n te cubrirÃ¡? (Opcional)</label>
-            <input type="text" value={cubreA} onChange={(e) => setCubreA(e.target.value)} placeholder="Ej. Juan PÃ©rez" className="w-full p-2 border rounded text-sm" />
+            <label className="block text-sm font-medium mb-1">¿Quién te cubrirá? (Opcional)</label>
+            <input type="text" value={cubreA} onChange={(e) => setCubreA(e.target.value)} placeholder="Ej. Juan Pérez" className="w-full p-2 border rounded text-sm" />
           </div>
 
-          <button onClick={generarPDF} className="mt-4 flex justify-center items-center gap-2 bg-blue-600 text-white px-4 py-3 rounded-md hover:bg-blue-700 font-bold transition-colors">
-            <Download className="w-5 h-5" /> Generar PDF y Guardar
+          <button
+            onClick={generarPDF}
+            disabled={guardando}
+            className="mt-4 flex justify-center items-center gap-2 bg-blue-600 text-white px-4 py-3 rounded-md hover:bg-blue-700 font-bold transition-colors disabled:opacity-60"
+          >
+            <Download className="w-5 h-5" />
+            {guardando
+              ? "Generando..."
+              : tramos.length > 1
+              ? `Generar ${tramos.length} PDFs y Guardar`
+              : "Generar PDF y Guardar"}
           </button>
         </div>
-
       </div>
-      
-      <iframe
-        ref={iframeRef}
-        src="/src/features/vacaciones/formatoOriginal.html"
-        style={{ display: "none", width: "8.5in", height: "11in" }}
-        title="Generador Oculto"
-        sandbox="allow-same-origin allow-scripts allow-modals"
-      />
     </div>
   );
 }
-
