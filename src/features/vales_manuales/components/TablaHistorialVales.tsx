@@ -44,7 +44,7 @@ export function TablaHistorialVales({
   setFechaDesde,
   fechaHasta = '',
   setFechaHasta,
-  ordenAscendente = true,
+  ordenAscendente = false,
   setOrdenAscendente,
   onCambiarEstado,
   onActualizarComentario,
@@ -63,7 +63,7 @@ export function TablaHistorialVales({
     if (vales.length > prevLengthRef.current) {
       const destino = ordenAscendente ? totalPaginas : 1;
       setPagina(destino);
-      window.setTimeout(() => finTablaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 120);
+      // sin scroll forzado hacia abajo
     } else if (pagina > totalPaginas) {
       setPagina(totalPaginas);
     }
@@ -133,7 +133,7 @@ export function TablaHistorialVales({
             Historial de Vales Manuales ({vales.length})
           </h2>
           <p className="text-xs text-slate-500">
-            Sin borrados Â· Trazabilidad por usuario de login, cierre y bitÃ¡cora de auditorÃ­a
+            Sin borrados · Trazabilidad por usuario de login, cierre y bitácora de auditoría
           </p>
         </div>
 
@@ -163,7 +163,7 @@ export function TablaHistorialVales({
             type="button"
             onClick={() => setPagina(totalPaginas)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
-            title="Ir a la Ãºltima pÃ¡gina donde aparecen los vales mÃ¡s recientes"
+            title="Ir a la página más reciente"
           >
             <ArrowDownToLine className="w-3.5 h-3.5" />
             Ir al final
@@ -191,7 +191,7 @@ export function TablaHistorialVales({
                 setBusqueda(e.target.value);
                 setPagina(1);
               }}
-              placeholder="Buscar vale, empleado, lÃ­nea, Ã¡rea, org..."
+              placeholder="Buscar vale, empleado, línea, área, org..."
               className="pl-8 pr-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-700 w-64"
             />
           </div>
@@ -247,11 +247,11 @@ export function TablaHistorialVales({
               <th className="py-3 px-2 w-12">#</th>
               <th className="py-3 px-3">Vale</th>
               <th className="py-3 px-3">Solicitante</th>
-              <th className="py-3 px-3">Ãrea / LÃ­nea / Org</th>
+              <th className="py-3 px-3">Área / Línea / Org</th>
               <th className="py-3 px-3">Materiales</th>
               <th className="py-3 px-3">Estado</th>
               <th className="py-3 px-3">Cierre / Responsable</th>
-              <th className="py-3 px-3">Comentarios y BitÃ¡cora</th>
+              <th className="py-3 px-3">Comentarios y Bitácora</th>
               <th className="py-3 px-3 text-right">Acciones</th>
             </tr>
           </thead>
@@ -288,7 +288,7 @@ export function TablaHistorialVales({
                     </td>
                     <td className="py-3 px-3">
                       <div className="font-medium text-slate-700">
-                        {vale.area} Â· {vale.linea}
+                        {vale.area} · {vale.linea}
                       </div>
                       <div className="text-[11px] text-slate-400">{vale.organizacion}</div>
                     </td>
@@ -298,7 +298,7 @@ export function TablaHistorialVales({
                           <span className="font-semibold">
                             {m.cantidad} {m.unidad}
                           </span>{' '}
-                          Â· {m.codigo} â€” {m.descripcion}
+                          - {m.codigo} - {m.descripcion}
                         </div>
                       ))}
                     </td>
@@ -357,7 +357,7 @@ export function TablaHistorialVales({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-slate-600">{vale.comentarios || 'â€”'}</span>
+                        <span className="text-slate-600">{vale.comentarios || '—'}</span>
                       )}
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
@@ -366,7 +366,7 @@ export function TablaHistorialVales({
                           type="button"
                           onClick={() => setModalHistorial(vale)}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-                          title="Ver historial de auditorÃ­a"
+                          title="Ver historial de auditoría"
                         >
                           <History className="w-4 h-4" />
                         </button>
@@ -414,7 +414,7 @@ export function TablaHistorialVales({
         <div className="inline-flex items-center gap-1.5">
           <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
           <span>
-            PÃ¡gina {pagina} de {totalPaginas} Â· Mostrando {filasPagina.length} de {vales.length} registros
+            Página {pagina} de {totalPaginas} · Mostrando {filasPagina.length} de {vales.length} registros
           </span>
         </div>
 

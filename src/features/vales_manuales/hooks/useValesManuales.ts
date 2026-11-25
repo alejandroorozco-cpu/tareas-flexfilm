@@ -51,7 +51,7 @@ export function useValesManuales() {
   const [busqueda, setBusqueda] = useState('');
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
-  const [ordenAscendente, setOrdenAscendente] = useState(true);
+  const [ordenAscendente, setOrdenAscendente] = useState(false);
   const busquedaDebounced = useDebounceLocal(busqueda, 200);
 
   const {

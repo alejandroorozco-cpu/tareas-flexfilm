@@ -48,9 +48,9 @@ export const ORGANIZACIONES_VALE = [
 export const UNIDADES_VALE = ['PZA', 'KG', 'LT', 'M', 'ROLLO', 'CAJA', 'PAQ'];
 export const JUSTIFICACIONES_VALE = [
   'Consumo operativo',
-  'ReposiciÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â³n por desgaste',
-  'Material de prÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©stamo',
-  'Falla / Paro de lÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â­nea',
+  'Reposición por desgaste',
+  'Material de préstamo',
+  'Falla / Paro de línea',
   'Mantenimiento preventivo',
 ];
 
@@ -229,7 +229,7 @@ export const valesManualesService = {
     });
 
     if (error) {
-      throw new Error(error.message || 'No se pudo crear el vale manual de forma atÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â³mica');
+      throw new Error(error.message || 'No se pudo crear el vale manual de forma atómica');
     }
 
     const fila = (Array.isArray(data) ? data[0] : data) as ValeManualRegistro;
