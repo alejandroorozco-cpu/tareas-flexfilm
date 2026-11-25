@@ -6,6 +6,7 @@ import {
   LINEAS_VALE,
   AREAS_VALE,
   ORGANIZACIONES_VALE,
+  JUSTIFICACIONES_VALE,
 } from '../services/valesManualesService';
 import type { ValeManualInput, EstadoVale } from '../types';
 
@@ -77,6 +78,7 @@ export function useValesManuales() {
       lineas: [...LINEAS_VALE],
       areas: [...AREAS_VALE],
       orgs: [...ORGANIZACIONES_VALE],
+      justificaciones: [...JUSTIFICACIONES_VALE],
     },
     refetch: recargarCatalogos,
   } = useQuery({
@@ -187,7 +189,7 @@ export function useValesManuales() {
     return emp;
   };
 
-  const agregarOpcionCatalogo = async (tipo: 'linea' | 'area' | 'org', valor: string) => {
+  const agregarOpcionCatalogo = async (tipo: 'linea' | 'area' | 'org' | 'justificacion', valor: string) => {
     const guardada = await valesManualesService.agregarOpcionCatalogo(tipo, valor, sesion.email);
     await queryClient.invalidateQueries({ queryKey: ['vales_manuales_catalogos'] });
     toast.success(`Agregado "${guardada}" a ${tipo.toUpperCase()}`);

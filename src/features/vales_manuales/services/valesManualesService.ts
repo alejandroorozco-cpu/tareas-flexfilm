@@ -84,11 +84,12 @@ function normalizarVale(row: any): ValeManualRegistro {
 }
 
 export const valesManualesService = {
-  async obtenerCatalogos(): Promise<{ lineas: string[]; areas: string[]; orgs: string[] }> {
+  async obtenerCatalogos(): Promise<{ lineas: string[]; areas: string[]; orgs: string[]; justificaciones: string[] }> {
     const base = {
       lineas: [...LINEAS_VALE],
       areas: [...AREAS_VALE],
       orgs: [...ORGANIZACIONES_VALE],
+      justificaciones: [...JUSTIFICACIONES_VALE],
     };
 
     const { data, error } = await supabase
@@ -100,7 +101,7 @@ export const valesManualesService = {
       return base;
     }
 
-    const unir = (iniciales: string[], tipo: 'linea' | 'area' | 'org') => {
+    const unir = (iniciales: string[], tipo: 'linea' | 'area' | 'org' | 'justificacion') => {
       const set = new Set<string>(iniciales);
       for (const row of data) {
         if (row?.tipo === tipo && typeof row?.valor === 'string' && row.valor.trim()) {
@@ -114,11 +115,12 @@ export const valesManualesService = {
       lineas: unir(LINEAS_VALE, 'linea'),
       areas: unir(AREAS_VALE, 'area'),
       orgs: unir(ORGANIZACIONES_VALE, 'org'),
+      justificaciones: unir(JUSTIFICACIONES_VALE, 'justificacion'),
     };
   },
 
   async agregarOpcionCatalogo(
-    tipo: 'linea' | 'area' | 'org',
+    tipo: 'linea' | 'area' | 'org' | 'justificacion',
     valor: string,
     usuario?: string | null
   ): Promise<string> {

@@ -14,8 +14,19 @@ import {
 } from '../services/valesManualesService';
 import type { ValeManualInput } from '../types';
 
+type TipoCatalogo = 'linea' | 'area' | 'org' | 'justificacion';
+
+interface CatalogosVale {
+  lineas: string[];
+  areas: string[];
+  orgs: string[];
+  justificaciones?: string[];
+}
+
 interface Props {
   empleadosMap: Record<string, string>;
+  catalogos?: CatalogosVale;
+  onAgregarCatalogo?: (tipo: TipoCatalogo, valor: string) => Promise<string>;
   onRegistrarEmpleado: (id: string, nombre: string) => Promise<unknown>;
   onCrearVale: (data: ValeManualInput) => Promise<unknown>;
 }
@@ -60,9 +71,55 @@ function extraerNombreEmpleado(rawId: string | undefined, mapa: Record<string, s
   return '';
 }
 
-export function FormularioValeManual({ empleadosMap, onRegistrarEmpleado, onCrearVale }: Props) {
+export function FormularioValeManual({
+  empleadosMap,
+  catalogos,
+  onAgregarCatalogo,
+  onRegistrarEmpleado,
+  onCrearVale,
+}: Props) {
   const [empleadoNoEncontrado, setEmpleadoNoEncontrado] = useState(false);
   const [guardandoEmpleado, setGuardandoEmpleado] = useState(false);
+  const [tipoAltaAbierto, setTipoAltaAbierto] = useState<TipoCatalogo | null>(null);
+  const [indiceFilaJust, setIndiceFilaJust] = useState<number>(0);
+  const [nuevoValorCatalogo, setNuevoValorCatalogo] = useState('');
+  const [guardandoCatalogo, setGuardandoCatalogo] = useState(false);
+
+  const opcionesLinea = catalogos?.lineas?.length ? catalogos.lineas : [...LINEAS_VALE];
+  const opcionesArea = catalogos?.areas?.length ? catalogos.areas : [...AREAS_VALE];
+  const opcionesOrg = catalogos?.orgs?.length ? catalogos.orgs : [...ORGANIZACIONES_VALE];
+  const opcionesJust = catalogos?.justificaciones?.length ? catalogos.justificaciones : [...JUSTIFICACIONES_VALE];
+
+  const abrirAltaCatalogo = (tipo: TipoCatalogo, filaIdx = 0) => {
+    setTipoAltaAbierto(tipo);
+    setIndiceFilaJust(filaIdx);
+    setNuevoValorCatalogo('');
+  };
+
+  const confirmarAltaCatalogo = async () => {
+    if (!tipoAltaAbierto || !onAgregarCatalogo) return;
+    const limpio = nuevoValorCatalogo.trim().toUpperCase();
+    if (!limpio) {
+      toast.error('Escribe un valor antes de guardar');
+      return;
+    }
+    try {
+      setGuardandoCatalogo(true);
+      const guardada = await onAgregarCatalogo(tipoAltaAbierto, limpio);
+      if (tipoAltaAbierto === 'linea') setValue('linea', guardada, { shouldValidate: true });
+      if (tipoAltaAbierto === 'area') setValue('area', guardada, { shouldValidate: true });
+      if (tipoAltaAbierto === 'org') setValue('organizacion', guardada, { shouldValidate: true });
+      if (tipoAltaAbierto === 'justificacion') {
+        setValue(`materiales.${indiceFilaJust}.justificacion`, guardada, { shouldValidate: true });
+      }
+      setTipoAltaAbierto(null);
+      setNuevoValorCatalogo('');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo agregar al catálogo');
+    } finally {
+      setGuardandoCatalogo(false);
+    }
+  };
 
   const {
     register,
@@ -226,25 +283,61 @@ export function FormularioValeManual({ empleadosMap, onRegistrarEmpleado, onCrea
 
         <div className="md:col-span-4 grid grid-cols-3 gap-2">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Línea *</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-600">Línea *</label>
+              {onAgregarCatalogo && (
+                <button
+                  type="button"
+                  onClick={() => abrirAltaCatalogo('linea')}
+                  className="text-[11px] font-bold text-blue-600 hover:text-blue-800 px-1"
+                  title="Agregar nueva línea"
+                >
+                  +
+                </button>
+              )}
+            </div>
             <select {...register('linea')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
-              {LINEAS_VALE.map((l) => (
+              {opcionesLinea.map((l) => (
                 <option key={l} value={l}>{l}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Área *</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-600">Área *</label>
+              {onAgregarCatalogo && (
+                <button
+                  type="button"
+                  onClick={() => abrirAltaCatalogo('area')}
+                  className="text-[11px] font-bold text-blue-600 hover:text-blue-800 px-1"
+                  title="Agregar nueva área"
+                >
+                  +
+                </button>
+              )}
+            </div>
             <select {...register('area')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
-              {AREAS_VALE.map((a) => (
+              {opcionesArea.map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Org *</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-600">Org *</label>
+              {onAgregarCatalogo && (
+                <button
+                  type="button"
+                  onClick={() => abrirAltaCatalogo('org')}
+                  className="text-[11px] font-bold text-blue-600 hover:text-blue-800 px-1"
+                  title="Agregar nueva organización"
+                >
+                  +
+                </button>
+              )}
+            </div>
             <select {...register('organizacion')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
-              {ORGANIZACIONES_VALE.map((o) => (
+              {opcionesOrg.map((o) => (
                 <option key={o} value={o}>{o}</option>
               ))}
             </select>
@@ -349,12 +442,24 @@ export function FormularioValeManual({ empleadosMap, onRegistrarEmpleado, onCrea
                 </div>
 
                 <div className="col-span-2 sm:col-span-2 lg:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Justificación *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600">Justificación *</label>
+                    {onAgregarCatalogo && (
+                      <button
+                        type="button"
+                        onClick={() => abrirAltaCatalogo('justificacion', index)}
+                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 px-1"
+                        title="Agregar nueva justificación"
+                      >
+                        +
+                      </button>
+                    )}
+                  </div>
                   <select
                     {...register(`materiales.${index}.justificacion`)}
                     className="w-full border rounded-lg px-1.5 py-1.5 text-xs bg-white"
                   >
-                    {JUSTIFICACIONES_VALE.map((j) => (
+                    {opcionesJust.map((j) => (
                       <option key={j} value={j}>{j}</option>
                     ))}
                   </select>
@@ -376,6 +481,39 @@ export function FormularioValeManual({ empleadosMap, onRegistrarEmpleado, onCrea
           );
         })}
       </div>
+
+      {tipoAltaAbierto && (
+        <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/70 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-blue-900">
+            Nueva opción para {tipoAltaAbierto.toUpperCase()}:
+          </span>
+          <input
+            type="text"
+            value={nuevoValorCatalogo}
+            onChange={(e) => setNuevoValorCatalogo(e.target.value)}
+            placeholder="Escribe el nuevo valor..."
+            className="flex-1 min-w-[180px] border border-blue-200 rounded-lg px-3 py-1.5 text-xs bg-white uppercase"
+          />
+          <button
+            type="button"
+            disabled={guardandoCatalogo}
+            onClick={confirmarAltaCatalogo}
+            className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+          >
+            {guardandoCatalogo ? 'Guardando...' : 'Guardar en catálogo'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTipoAltaAbierto(null);
+              setNuevoValorCatalogo('');
+            }}
+            className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
 
       <div>
         <label className="block text-xs font-semibold text-slate-600 mb-1">Observaciones / Comentarios</label>

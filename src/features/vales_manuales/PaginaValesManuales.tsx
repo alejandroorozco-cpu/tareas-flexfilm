@@ -8,6 +8,8 @@ export function PaginaValesManuales() {
     vales,
     valesFiltrados,
     empleadosMap,
+    catalogos,
+    agregarOpcionCatalogo,
     cargando,
     busqueda,
     setBusqueda,
@@ -50,6 +52,8 @@ export function PaginaValesManuales() {
 
       <FormularioValeManual
         empleadosMap={empleadosMap}
+        catalogos={catalogos}
+        onAgregarCatalogo={agregarOpcionCatalogo}
         onRegistrarEmpleado={registrarEmpleado}
         onCrearVale={crearVale}
       />
