@@ -1,7 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { Search, Edit3, CheckCircle2, RotateCcw, History, Download } from 'lucide-react';
-import { toast } from 'sonner';
+import {
+  Download,
+  Search,
+  History,
+  Pencil,
+  CheckCircle2,
+  RotateCcw,
+  FileSpreadsheet,
+  X,
+  ArrowUpDown,
+  ArrowDownToLine,
+} from 'lucide-react';
 import type { ValeManualRegistro, EstadoVale } from '../types';
 
 interface Props {
@@ -11,18 +21,17 @@ interface Props {
   setBusqueda: (v: string) => void;
   filtroEstado: EstadoVale | '';
   setFiltroEstado: (v: EstadoVale | '') => void;
-  onActualizarComentario: (id: number, comentarios: string) => Promise<void>;
-  onCambiarEstado: (id: number, estado: EstadoVale) => Promise<void>;
+  fechaDesde?: string;
+  setFechaDesde?: (v: string) => void;
+  fechaHasta?: string;
+  setFechaHasta?: (v: string) => void;
+  ordenAscendente?: boolean;
+  setOrdenAscendente?: (v: boolean | ((prev: boolean) => boolean)) => void;
+  onCambiarEstado: (id: number, estado: EstadoVale) => Promise<void> | void;
+  onActualizarComentario: (id: number, comentarios: string) => Promise<void> | void;
 }
 
 const POR_PAGINA = 25;
-
-function formatearFecha(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
-}
 
 export function TablaHistorialVales({
   vales,
@@ -31,79 +40,100 @@ export function TablaHistorialVales({
   setBusqueda,
   filtroEstado,
   setFiltroEstado,
-  onActualizarComentario,
+  fechaDesde = '',
+  setFechaDesde,
+  fechaHasta = '',
+  setFechaHasta,
+  ordenAscendente = true,
+  setOrdenAscendente,
   onCambiarEstado,
+  onActualizarComentario,
 }: Props) {
+  const [pagina, setPagina] = useState(1);
+  const [modalHistorial, setModalHistorial] = useState<ValeManualRegistro | null>(null);
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [textoComentario, setTextoComentario] = useState('');
-  const [historialAbiertoId, setHistorialAbiertoId] = useState<number | null>(null);
-  const [pagina, setPagina] = useState(1);
+  const [guardandoId, setGuardandoId] = useState<number | null>(null);
+
+  const prevLengthRef = useRef(vales.length);
+  const finTablaRef = useRef<HTMLDivElement | null>(null);
+  const totalPaginas = Math.max(1, Math.ceil(vales.length / POR_PAGINA));
 
   useEffect(() => {
-    setPagina(1);
-  }, [busqueda, filtroEstado, vales.length]);
+    if (vales.length > prevLengthRef.current) {
+      const destino = ordenAscendente ? totalPaginas : 1;
+      setPagina(destino);
+      window.setTimeout(() => finTablaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 120);
+    } else if (pagina > totalPaginas) {
+      setPagina(totalPaginas);
+    }
+    prevLengthRef.current = vales.length;
+  }, [vales.length, totalPaginas, pagina, ordenAscendente]);
 
-  const totalPaginas = Math.max(1, Math.ceil(vales.length / POR_PAGINA));
-  const paginaSegura = Math.min(pagina, totalPaginas);
-  const inicio = (paginaSegura - 1) * POR_PAGINA;
-  const valesPagina = vales.slice(inicio, inicio + POR_PAGINA);
-
-  const abrirEdicion = (v: ValeManualRegistro) => {
-    setEditandoId(v.id);
-    setTextoComentario(v.comentarios || '');
-  };
-
-  const guardarEdicion = async (id: number) => {
-    await onActualizarComentario(id, textoComentario);
-    setEditandoId(null);
-  };
+  const filasPagina = useMemo(() => {
+    const inicio = (pagina - 1) * POR_PAGINA;
+    return vales.slice(inicio, inicio + POR_PAGINA);
+  }, [vales, pagina]);
 
   const exportarExcel = () => {
-    if (vales.length === 0) {
-      toast.warning('No hay vales para exportar');
-      return;
-    }
-
-    const filas = vales.flatMap((v) => {
-      const listaMat = Array.isArray(v.materiales) && v.materiales.length > 0 ? v.materiales : [null];
-      return listaMat.map((m) => ({
-        'N° Vale': v.numero_vale,
-        'No. Empleado': v.numero_empleado,
-        Solicitante: v.nombre_empleado,
-        Área: v.area,
-        Línea: v.linea,
-        Organización: v.organizacion,
-        Estado: v.estado,
-        'Creado Por': v.creado_por || '',
-        'Fecha Alta': formatearFecha(v.creado_en),
-        'Cerrado Por': v.cerrado_por || '',
-        'Fecha Cierre': formatearFecha(v.fecha_cierre),
-        Cantidad: m ? m.cantidad : '',
-        Unidad: m ? m.unidad : '',
-        Código: m ? m.codigo : '',
-        Descripción: m ? m.descripcion : '',
-        Locación: m?.locacion || '',
-        Justificación: m?.justificacion || '',
-        Comentarios: v.comentarios || '',
-      }));
-    });
+    const filas = vales.map((v, idx) => ({
+      Consecutivo: idx + 1,
+      Vale: v.numero_vale,
+      No_Empleado: v.numero_empleado,
+      Solicitante: v.nombre_empleado,
+      Linea: v.linea,
+      Area: v.area,
+      Organizacion: v.organizacion,
+      Estado: v.estado,
+      Materiales: (v.materiales || [])
+        .map((m) => `${m.cantidad} ${m.unidad} Â· ${m.codigo} â€” ${m.descripcion}`)
+        .join(' | '),
+      Creado_Por: v.creado_por || '',
+      Cerrado_Por: v.cerrado_por || '',
+      Comentarios: v.comentarios || '',
+      Fecha_Creacion: v.creado_en || '',
+    }));
 
     const ws = XLSX.utils.json_to_sheet(filas);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Vales_Manuales');
-    XLSX.writeFile(wb, `Vales_Manuales_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    toast.success(`Exportados ${filas.length} renglones a Excel`);
+    XLSX.utils.book_append_sheet(wb, ws, 'Vales Manuales');
+    XLSX.writeFile(wb, `vales_manuales_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const abrirEdicionComentario = (vale: ValeManualRegistro) => {
+    setEditandoId(vale.id);
+    setTextoComentario(vale.comentarios || '');
+  };
+
+  const guardarComentario = async (id: number) => {
+    setGuardandoId(id);
+    try {
+      await onActualizarComentario(id, textoComentario);
+      setEditandoId(null);
+    } finally {
+      setGuardandoId(null);
+    }
+  };
+
+  const alternarEstado = async (vale: ValeManualRegistro) => {
+    const siguiente: EstadoVale = vale.estado === 'Abierto' ? 'Cerrado' : 'Abierto';
+    setGuardandoId(vale.id);
+    try {
+      await onCambiarEstado(vale.id, siguiente);
+    } finally {
+      setGuardandoId(null);
+    }
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
-          <h3 className="text-base font-bold text-slate-800">
+          <h2 className="text-lg font-bold text-slate-800">
             Historial de Vales Manuales ({vales.length})
-          </h3>
+          </h2>
           <p className="text-xs text-slate-500">
-            Sin borrados · Trazabilidad por usuario de login, cierre y bitácora de auditoría
+            Sin borrados Â· Trazabilidad por usuario de login, cierre y bitÃ¡cora de auditorÃ­a
           </p>
         </div>
 
@@ -111,16 +141,41 @@ export function TablaHistorialVales({
           <button
             type="button"
             onClick={exportarExcel}
-            className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Exportar Excel
           </button>
 
+          {setOrdenAscendente && (
+            <button
+              type="button"
+              onClick={() => setOrdenAscendente((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium transition cursor-pointer"
+              title="Cambiar orden de folios"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              {ordenAscendente ? 'Ascendente (nuevos abajo)' : 'Descendente'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setPagina(totalPaginas)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
+            title="Ir a la Ãºltima pÃ¡gina donde aparecen los vales mÃ¡s recientes"
+          >
+            <ArrowDownToLine className="w-3.5 h-3.5" />
+            Ir al final
+          </button>
+
           <select
             value={filtroEstado}
-            onChange={(e) => setFiltroEstado(e.target.value as EstadoVale | '')}
-            className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            onChange={(e) => {
+              setFiltroEstado(e.target.value as EstadoVale | '');
+              setPagina(1);
+            }}
+            className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white"
           >
             <option value="">Todos los estatus</option>
             <option value="Abierto">Abierto</option>
@@ -128,169 +183,223 @@ export function TablaHistorialVales({
           </select>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              type="text"
               value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar vale, empleado o responsable..."
-              className="border rounded-lg pl-8 pr-3 py-1.5 text-xs w-60"
+              onChange={(e) => {
+                setBusqueda(e.target.value);
+                setPagina(1);
+              }}
+              placeholder="Buscar vale, empleado, lÃ­nea, Ã¡rea, org..."
+              className="pl-8 pr-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-700 w-64"
             />
           </div>
         </div>
       </div>
 
+      {(setFechaDesde || setFechaHasta) && (
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs text-slate-600">
+          <span className="font-medium">Filtrar por fecha:</span>
+          {setFechaDesde && (
+            <input
+              type="date"
+              value={fechaDesde}
+              onChange={(e) => {
+                setFechaDesde(e.target.value);
+                setPagina(1);
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-700"
+            />
+          )}
+          <span>a</span>
+          {setFechaHasta && (
+            <input
+              type="date"
+              value={fechaHasta}
+              onChange={(e) => {
+                setFechaHasta(e.target.value);
+                setPagina(1);
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-700"
+            />
+          )}
+          {(fechaDesde || fechaHasta) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFechaDesde?.('');
+                setFechaHasta?.('');
+                setPagina(1);
+              }}
+              className="px-2 py-1 rounded text-blue-600 hover:bg-blue-50 font-medium cursor-pointer"
+            >
+              Limpiar fechas
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 text-slate-600 border-b">
-            <tr>
-              <th className="p-2.5">Vale</th>
-              <th className="p-2.5">Solicitante</th>
-              <th className="p-2.5">Área / Línea</th>
-              <th className="p-2.5">Materiales</th>
-              <th className="p-2.5">Estado</th>
-              <th className="p-2.5">Cierre / Responsable</th>
-              <th className="p-2.5">Comentarios y Bitácora</th>
-              <th className="p-2.5 text-right">Acciones</th>
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+              <th className="py-3 px-2 w-12">#</th>
+              <th className="py-3 px-3">Vale</th>
+              <th className="py-3 px-3">Solicitante</th>
+              <th className="py-3 px-3">Ãrea / LÃ­nea / Org</th>
+              <th className="py-3 px-3">Materiales</th>
+              <th className="py-3 px-3">Estado</th>
+              <th className="py-3 px-3">Cierre / Responsable</th>
+              <th className="py-3 px-3">Comentarios y BitÃ¡cora</th>
+              <th className="py-3 px-3 text-right">Acciones</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {cargando ? (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-slate-400">
-                  Cargando vales...
+                <td colSpan={9} className="py-8 text-center text-slate-400">
+                  Cargando vales manuales...
                 </td>
               </tr>
-            ) : valesPagina.length === 0 ? (
+            ) : filasPagina.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-slate-400">
-                  No hay vales registrados con los filtros actuales
+                <td colSpan={9} className="py-8 text-center text-slate-400">
+                  No se encontraron vales con los filtros actuales.
                 </td>
               </tr>
             ) : (
-              valesPagina.map((v) => {
-                const eventos = Array.isArray(v.historial) ? v.historial : [];
-                const estaAbiertoHistorial = historialAbiertoId === v.id;
+              filasPagina.map((vale, idx) => {
+                const consecutivo = (pagina - 1) * POR_PAGINA + idx + 1;
+                const estaOcupado = guardandoId === vale.id;
 
                 return (
-                  <tr key={v.id} className="hover:bg-slate-50 align-top">
-                    <td className="p-2.5 font-mono font-bold text-blue-700 whitespace-nowrap">
-                      #{v.numero_vale}
+                  <tr key={vale.id} className="hover:bg-slate-50/70 align-top">
+                    <td className="py-3 px-2 font-semibold text-slate-400">{consecutivo}</td>
+                    <td className="py-3 px-3 font-bold text-blue-600 whitespace-nowrap">
+                      #{vale.numero_vale}
                     </td>
-                    <td className="p-2.5">
-                      <div className="font-semibold text-slate-800">{v.nombre_empleado}</div>
-                      <div className="text-[11px] text-slate-500">ID: {v.numero_empleado}</div>
-                      {v.creado_por && (
-                        <div className="text-[10px] text-slate-400">Alta: {v.creado_por}</div>
+                    <td className="py-3 px-3">
+                      <div className="font-semibold text-slate-800">{vale.nombre_empleado}</div>
+                      <div className="text-slate-500">ID: {vale.numero_empleado}</div>
+                      {vale.creado_por && (
+                        <div className="text-[11px] text-slate-400">Alta: {vale.creado_por}</div>
                       )}
                     </td>
-                    <td className="p-2.5 text-slate-700 whitespace-nowrap">
-                      {v.area} · <span className="font-semibold">{v.linea}</span>
+                    <td className="py-3 px-3">
+                      <div className="font-medium text-slate-700">
+                        {vale.area} Â· {vale.linea}
+                      </div>
+                      <div className="text-[11px] text-slate-400">{vale.organizacion}</div>
                     </td>
-                    <td className="p-2.5">
-                      <ul className="space-y-0.5">
-                        {(v.materiales || []).map((m, i) => (
-                          <li key={m.id || i} className="text-slate-700">
-                            <span className="font-semibold">{m.cantidad} {m.unidad}</span> · {m.codigo} — {m.descripcion}
-                          </li>
-                        ))}
-                      </ul>
+                    <td className="py-3 px-3 max-w-xs">
+                      {(vale.materiales || []).map((m, mIdx) => (
+                        <div key={mIdx} className="text-slate-700 mb-1 last:mb-0">
+                          <span className="font-semibold">
+                            {m.cantidad} {m.unidad}
+                          </span>{' '}
+                          Â· {m.codigo} â€” {m.descripcion}
+                        </div>
+                      ))}
                     </td>
-                    <td className="p-2.5 whitespace-nowrap">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded-full font-semibold ${
-                          v.estado === 'Cerrado'
-                            ? 'bg-emerald-100 text-emerald-800'
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          vale.estado === 'Cerrado'
+                            ? 'bg-emerald-100 text-emerald-700'
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {v.estado}
+                        {vale.estado}
                       </span>
                     </td>
-                    <td className="p-2.5">
-                      {v.estado === 'Cerrado' ? (
-                        <div className="space-y-0.5">
-                          <div className="font-semibold text-slate-800">{v.cerrado_por || 'usuario_login'}</div>
-                          <div className="text-[11px] text-slate-500">{formatearFecha(v.fecha_cierre)}</div>
-                        </div>
+                    <td className="py-3 px-3 text-slate-600">
+                      {vale.estado === 'Cerrado' ? (
+                        <>
+                          <div className="font-medium text-slate-700">
+                            {vale.cerrado_por || 'Sistema'}
+                          </div>
+                          {vale.fecha_cierre && (
+                            <div className="text-[11px] text-slate-400">
+                              {new Date(vale.fecha_cierre).toLocaleString('es-MX')}
+                            </div>
+                          )}
+                        </>
                       ) : (
                         <span className="text-slate-400">Pendiente de cierre</span>
                       )}
                     </td>
-                    <td className="p-2.5 max-w-[260px]">
-                      {editandoId === v.id ? (
-                        <div className="flex gap-1">
+                    <td className="py-3 px-3 max-w-xs">
+                      {editandoId === vale.id ? (
+                        <div className="space-y-1.5">
                           <input
+                            type="text"
                             value={textoComentario}
                             onChange={(e) => setTextoComentario(e.target.value)}
-                            className="border rounded px-2 py-1 text-xs w-full"
+                            className="w-full px-2 py-1 rounded border border-slate-300 text-xs"
                           />
-                          <button
-                            type="button"
-                            onClick={() => guardarEdicion(v.id)}
-                            className="px-2 py-1 bg-blue-600 text-white rounded text-[11px] font-semibold"
-                          >
-                            OK
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={estaOcupado}
+                              onClick={() => guardarComentario(vale.id)}
+                              className="px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Guardar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditandoId(null)}
+                              className="px-2 py-1 rounded border border-slate-200 text-[11px] cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
                         </div>
                       ) : (
-                        <span className="text-slate-600">{v.comentarios || '—'}</span>
-                      )}
-
-                      {estaAbiertoHistorial && (
-                        <div className="mt-2 p-2 rounded-lg bg-slate-100 border border-slate-200 space-y-1">
-                          <div className="text-[11px] font-bold text-slate-700">Bitácora de auditoría</div>
-                          {eventos.length === 0 ? (
-                            <div className="text-[11px] text-slate-500">Sin eventos registrados</div>
-                          ) : (
-                            eventos.map((ev) => (
-                              <div key={ev.id} className="text-[11px] text-slate-600 border-t border-slate-200 pt-1">
-                                <span className="font-semibold text-slate-800">{ev.accion}</span> ·{' '}
-                                <span>{ev.usuario}</span> ·{' '}
-                                <span className="text-slate-500">{formatearFecha(ev.fecha)}</span>
-                                <div className="text-slate-700">{ev.detalle}</div>
-                              </div>
-                            ))
-                          )}
-                        </div>
+                        <span className="text-slate-600">{vale.comentarios || 'â€”'}</span>
                       )}
                     </td>
-                    <td className="p-2.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setHistorialAbiertoId(estaAbiertoHistorial ? null : v.id)}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded"
-                          title="Ver bitácora de auditoría"
+                          onClick={() => setModalHistorial(vale)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                          title="Ver historial de auditorÃ­a"
                         >
-                          <History className="w-3.5 h-3.5" />
+                          <History className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => abrirEdicion(v)}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded"
+                          onClick={() => abrirEdicionComentario(vale)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
                           title="Editar comentario"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Pencil className="w-4 h-4" />
                         </button>
-                        {v.estado === 'Abierto' ? (
-                          <button
-                            type="button"
-                            onClick={() => onCambiarEstado(v.id, 'Cerrado')}
-                            className="px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-semibold hover:bg-emerald-100 inline-flex items-center gap-1"
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            Cerrar
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onCambiarEstado(v.id, 'Abierto')}
-                            className="px-2 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[11px] font-semibold hover:bg-amber-100 inline-flex items-center gap-1"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            Reabrir
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={estaOcupado}
+                          onClick={() => alternarEstado(vale)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                            vale.estado === 'Abierto'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          }`}
+                        >
+                          {vale.estado === 'Abierto' ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Cerrar
+                            </>
+                          ) : (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              Reabrir
+                            </>
+                          )}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -301,31 +410,84 @@ export function TablaHistorialVales({
         </table>
       </div>
 
-      {totalPaginas > 1 && (
-        <div className="flex items-center justify-between pt-2 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
+        <div className="inline-flex items-center gap-1.5">
+          <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
           <span>
-            Mostrando {inicio + 1}–{Math.min(inicio + POR_PAGINA, vales.length)} de {vales.length} vales
+            PÃ¡gina {pagina} de {totalPaginas} Â· Mostrando {filasPagina.length} de {vales.length} registros
           </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={paginaSegura <= 1}
-              onClick={() => setPagina((p) => Math.max(1, p - 1))}
-              className="px-2.5 py-1 border rounded-lg disabled:opacity-40 bg-white"
-            >
-              Anterior
-            </button>
-            <span className="font-semibold">
-              Página {paginaSegura} / {totalPaginas}
-            </span>
-            <button
-              type="button"
-              disabled={paginaSegura >= totalPaginas}
-              onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
-              className="px-2.5 py-1 border rounded-lg disabled:opacity-40 bg-white"
-            >
-              Siguiente
-            </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={pagina <= 1}
+            onClick={() => setPagina(1)}
+            className="px-2.5 py-1 rounded border border-slate-200 disabled:opacity-40 cursor-pointer"
+          >
+            Inicio
+          </button>
+          <button
+            type="button"
+            disabled={pagina <= 1}
+            onClick={() => setPagina((p) => Math.max(1, p - 1))}
+            className="px-2.5 py-1 rounded border border-slate-200 disabled:opacity-40 cursor-pointer"
+          >
+            Anterior
+          </button>
+          <button
+            type="button"
+            disabled={pagina >= totalPaginas}
+            onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+            className="px-2.5 py-1 rounded border border-slate-200 disabled:opacity-40 cursor-pointer"
+          >
+            Siguiente
+          </button>
+          <button
+            type="button"
+            disabled={pagina >= totalPaginas}
+            onClick={() => setPagina(totalPaginas)}
+            className="px-2.5 py-1 rounded border border-slate-200 disabled:opacity-40 cursor-pointer"
+          >
+            Final
+          </button>
+        </div>
+        <div ref={finTablaRef} />
+      </div>
+
+      {modalHistorial && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-lg w-full p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="font-bold text-slate-800 text-sm">
+                Historial de Vale #{modalHistorial.numero_vale}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalHistorial(null)}
+                className="p-1 rounded hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-80 overflow-y-auto text-xs">
+              {(modalHistorial.historial || []).length === 0 ? (
+                <p className="text-slate-400">Sin eventos registrados.</p>
+              ) : (
+                (modalHistorial.historial || []).map((ev, idx) => (
+                  <div key={ev.id || idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <div className="flex items-center justify-between font-semibold text-slate-700">
+                      <span>{ev.accion}</span>
+                      <span className="text-[11px] text-slate-400">
+                        {ev.fecha ? new Date(ev.fecha).toLocaleString('es-MX') : ''}
+                      </span>
+                    </div>
+                    <div className="text-slate-600 mt-0.5">{ev.detalle}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">Usuario: {ev.usuario}</div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

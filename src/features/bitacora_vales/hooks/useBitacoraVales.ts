@@ -65,7 +65,7 @@ export function useBitacoraVales() {
       creadoPor: sesion.email,
     });
     queryClient.invalidateQueries({ queryKey: ['vales_manuales_bitacora'] });
-    toast.success(`Bitácora registrada para vale #${creado.numero_vale}`);
+    toast.success(`BitÃ¡cora registrada para vale #${creado.numero_vale}`);
     return creado;
   };
 
@@ -84,7 +84,7 @@ export function useBitacoraVales() {
       usuario: sesion.email,
     });
     queryClient.invalidateQueries({ queryKey: ['vales_manuales_bitacora'] });
-    toast.success('Comentario de bitácora actualizado');
+    toast.success('Comentario de bitÃ¡cora actualizado');
   };
 
   const cambiarEstado = async (id: number, estado: EstadoBitacora) => {
