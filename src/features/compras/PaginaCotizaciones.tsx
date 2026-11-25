@@ -1,4 +1,6 @@
-﻿import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as XLSX from "xlsx";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -15,6 +17,8 @@ import {
   X,
   BarChart3,
   Users,
+  FileSpreadsheet,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -24,6 +28,7 @@ import { ModalEnviarRfq } from "./ModalEnviarRfq";
 import { ModalCompararCotizaciones } from "./ModalCompararCotizaciones";
 import { TrackerRfq } from "./TrackerRfq";
 import { ModalGestionarCc } from "./ModalGestionarCc";
+import { ModalGestionarAlias } from "./ModalGestionarAlias";
 
 interface RfqItem {
   id: number;
@@ -46,13 +51,11 @@ interface RfqItem {
 
 export function PaginaCotizaciones() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { usuario } = useAuthStore();
   
-  const [rfqs, setRfqs] = useState<RfqItem[]>([]);
-  const [cargando, setCargando] = useState(true);
   const [expandido, setExpandido] = useState<string | null>(null);
   const [rfqEnviando, setRfqEnviando] = useState<RfqItem | null>(null);
-  const [contadoresRespuestas, setContadoresRespuestas] = useState<Record<string, number>>({});
   const [filtroEstado, setFiltroEstado] = useState<string | null>(null);
   
   // Estados para comparación
@@ -61,15 +64,14 @@ export function PaginaCotizaciones() {
 
   const [ccList, setCcList] = useState<Record<string, string[]>>({});
   const [modalCC, setModalCC] = useState<{ nombre: string; email: string } | null>(null);
+  const [modalAlias, setModalAlias] = useState(false);
 
-  async function cargar() {
-    setCargando(true);
-    try {
+  const { data: datosCot, isLoading: cargando, isFetching } = useQuery({
+    queryKey: ["compras_cotizaciones_erp", usuario?.rol, usuario?.email],
+    queryFn: async () => {
       let query = supabase
         .from("asignaciones_rfq")
-        .select(`
-          id, rfq_no, estado, creado_en, pr_item_id, proveedor_id, proveedor_temp_id, creado_por_email
-        `)
+        .select("id, rfq_no, estado, creado_en, pr_item_id, proveedor_id, proveedor_temp_id, creado_por_email")
         .order("creado_en", { ascending: false })
         .limit(500);
 
@@ -81,12 +83,9 @@ export function PaginaCotizaciones() {
       if (error) throw error;
 
       if (!asignaciones || asignaciones.length === 0) {
-        setRfqs([]);
-        setCargando(false);
-        return;
+        return { rfqs: [] as RfqItem[], contadores: {} as Record<string, number> };
       }
 
-      // Agrupar por rfq_no
       const grupos = new Map<string, any[]>();
       asignaciones.forEach((a) => {
         if (!a.rfq_no) return;
@@ -112,7 +111,7 @@ export function PaginaCotizaciones() {
           ? supabase.from("proveedores_temporales").select("id, vendor_name, email_address").in("id", Array.from(proveedorTempIds))
           : Promise.resolve({ data: [] }),
         prItemIds.size > 0
-          ? supabase.from("pr_items").select(`id, item_code, descripcion, cantidad, uom, pr:prs(req_no)`).in("id", Array.from(prItemIds))
+          ? supabase.from("pr_items").select("id, item_code, descripcion, cantidad, uom, pr:prs(req_no)").in("id", Array.from(prItemIds))
           : Promise.resolve({ data: [] }),
       ]);
 
@@ -166,38 +165,46 @@ export function PaginaCotizaciones() {
       });
 
       rfqsList.sort((a, b) => new Date(b.creado_en).getTime() - new Date(a.creado_en).getTime());
-      setRfqs(rfqsList);
 
+      const contadores: Record<string, number> = {};
       if (rfqsList.length > 0) {
         const rfqNos = rfqsList.map((r) => r.rfq_no);
         const { data: cots } = await supabase.from("cotizaciones_proveedor").select("rfq_no").in("rfq_no", rfqNos);
-        const contadores: Record<string, number> = {};
-        (cots || []).forEach((c) => {
+        (cots || []).forEach((c: any) => {
           contadores[c.rfq_no] = (contadores[c.rfq_no] || 0) + 1;
         });
-        setContadoresRespuestas(contadores);
       }
-    } catch (e: any) {
-      console.error(e);
-      toast.error("Error al cargar cotizaciones: " + e.message);
-    } finally {
-      setCargando(false);
-    }
-  }
 
-  useEffect(() => {
-    cargar();
-    // Cargar CCs
-    supabase.from("proveedores_cc").select("*").then(({ data }) => {
-      const agrupados: Record<string, string[]> = {};
-      (data || []).forEach((c: any) => {
-        if (!agrupados[c.proveedor_email]) agrupados[c.proveedor_email] = [];
-        agrupados[c.proveedor_email].push(c.cc_email);
-      });
-      setCcList(agrupados);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      return { rfqs: rfqsList, contadores };
+    },
+  });
+
+  const rfqs = datosCot?.rfqs ?? [];
+  const contadoresRespuestas = datosCot?.contadores ?? {};
+  const cargar = () => queryClient.invalidateQueries({ queryKey: ["compras_cotizaciones_erp"] });
+
+  const exportarCotizacionesExcel = () => {
+    if (rfqsFiltrados.length === 0) {
+      toast.warning("No hay cotizaciones para exportar.");
+      return;
+    }
+    const filas = rfqsFiltrados.map((r) => ({
+      "RFQ": r.rfq_no,
+      "Estado": r.estado,
+      "Proveedor": r.proveedor_nombre,
+      "Email Proveedor": r.proveedor_email,
+      "Tipo Proveedor": r.proveedor_origen,
+      "PRs Asociadas": r.prs.join(", "),
+      "Total Items": r.items.length,
+      "Respuestas Recibidas": contadoresRespuestas[r.rfq_no] || 0,
+      "Fecha Creación": new Date(r.creado_en).toLocaleDateString("es-MX"),
+    }));
+    const ws = XLSX.utils.json_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Cotizaciones_RFQs");
+    XLSX.writeFile(wb, `Cotizaciones_RFQs_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success(`Exportados ${filas.length} RFQs a Excel.`);
+  };
 
   const enviados = rfqs.filter((r) => r.estado === "enviada" || r.estado === "po_generada");
   const respondidos = rfqs.filter((r) => r.estado === "respondida");
@@ -217,9 +224,66 @@ export function PaginaCotizaciones() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1400px] mx-auto pb-24">
       {/* Header */}
-      <div>
-        
-        
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <button
+            onClick={() => navigate("/supervisor/compras")}
+            className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Regresar a Compras
+          </button>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <FileText className="w-8 h-8 text-slate-400" />
+            Cotizaciones (RFQs)
+          </h1>
+          <p className="text-slate-500 mt-1">
+            {rfqs.length} {rfqs.length === 1 ? "solicitud registrada" : "solicitudes registradas"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={exportarCotizacionesExcel}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition shadow-sm"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Exportar Excel
+          </button>
+          <button
+            onClick={() => cargar()}
+            title="Actualizar RFQs"
+            className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition"
+          >
+            <RefreshCw className={cn("w-4 h-4", (cargando || isFetching) && "animate-spin")} />
+          </button>
+          {usuario?.rol === "admin" && (
+            <button
+              onClick={() => setModalAlias(true)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 transition"
+            >
+              <Users className="w-4 h-4" />
+              Mapeo de Compradores (Alias)
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tarjetas de filtro por estado */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          onClick={() => setFiltroEstado(null)}
+          className={cn(
+            "bg-slate-50 border-2 rounded-xl p-4 text-left transition",
+            filtroEstado === null ? "border-slate-500 shadow-lg shadow-slate-500/10" : "border-slate-200 hover:border-slate-300"
+          )}
+        >
+          <div className="flex items-center gap-2 mb-1">
+            <Clock className="w-4 h-4 text-slate-600" />
+            <span className="text-xs font-semibold text-slate-700 uppercase">Todos los RFQs</span>
+          </div>
+          <p className="text-2xl font-bold text-slate-900">{rfqs.length}</p>
+        </button>
+
         <button
           onClick={() => setFiltroEstado(filtroEstado === "enviada" ? null : "enviada")}
           className={cn(
@@ -482,6 +546,7 @@ export function PaginaCotizaciones() {
       )}
 
       {/* Modales */}
+      <ModalGestionarAlias abierto={modalAlias} onCerrar={() => setModalAlias(false)} />
       {modalCC && (
         <ModalGestionarCc
           proveedorNombre={modalCC.nombre}

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as XLSX from "xlsx";
 import { useAuthStore } from "@/store/authStore";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
@@ -18,6 +20,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Filter,
+  FileSpreadsheet,
+  RefreshCw,
 } from "lucide-react";
 import type { PRItem } from "@/types/compras";
 import { cn } from "@/lib/utils";
@@ -31,13 +35,12 @@ type SortKey = "org_code" | "pr_item" | "descripcion" | "cantidad" | "req_date" 
 export function PaginaCompras() {
   const [tabActiva, setTabActiva] = useState<"pendientes" | "asignados" | "todos">("pendientes");
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { usuario } = useAuthStore();
-  const [items, setItems] = useState<PRItem[]>([]);
-  const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstatus, setFiltroEstatus] = useState("todos");
-  const [cargando, setCargando] = useState(true);
+
   const [filtroFecha, setFiltroFecha] = useState<FiltroFecha>("todas");
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
@@ -54,34 +57,26 @@ export function PaginaCompras() {
   const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
   const [modalAsignar, setModalAsignar] = useState(false);
 
-  // Cargar datos desde Supabase
-  async function cargar() {
-    if (!usuario) return;
-    setCargando(true);
-
-    try {
-      let query = supabase
+  const { data: items = [], isLoading: cargando, isFetching } = useQuery({
+    queryKey: ["compras_prs_erp", usuario?.uid, usuario?.rol, usuario?.email],
+    enabled: !!usuario,
+    queryFn: async () => {
+      const { data, error } = await supabase
         .from("pr_items")
         .select(`
           *,
           proveedor:proveedores(id, vendor_name, email_address, vendor_type),
           pr:prs(id, req_no, estatus)
-        `, { count: "exact" })
+        `)
         .limit(1000);
 
-      const { data, error } = await query;
       if (error) throw error;
 
-      let dataFiltrada = data || [];
-
-      // 1. FILTRO BASE
-      dataFiltrada = dataFiltrada.filter(item => {
+      let dataFiltrada = (data || []).filter((item) => {
         const estatus = (item.req_status || "").toString().trim().toLowerCase();
-        const esValido = estatus === "approved";
-        return esValido;
+        return estatus === "approved";
       });
 
-      // 2. FILTRO POR ROL
       if (usuario?.rol === "comprador" && usuario?.email) {
         const { data: aliasData } = await supabase
           .from("buyer_aliases")
@@ -89,124 +84,80 @@ export function PaginaCompras() {
           .ilike("email", usuario.email.trim())
           .maybeSingle();
 
-        if (aliasData && aliasData.alias_erp) {
+        if (aliasData?.alias_erp) {
           const aliasBuscado = aliasData.alias_erp.toLowerCase().trim();
-          dataFiltrada = dataFiltrada.filter(item => {
-            if (!item.assign_buyer_name) return false;
-            return item.assign_buyer_name.toLowerCase().trim().includes(aliasBuscado);
-          });
+          dataFiltrada = dataFiltrada.filter((item) =>
+            item.assign_buyer_name?.toLowerCase().trim().includes(aliasBuscado)
+          );
         } else {
           dataFiltrada = [];
         }
       }
 
-      // --- CRUZAR CON VERIFICACIONES DE STOCK ---
-      const itemIdsVerif = dataFiltrada.map(item => item.id);
-      if (itemIdsVerif.length > 0) {
-        const { data: verifData } = await supabase
-          .from("verificaciones_stock")
-          .select("*")
-          .in("pr_item_id", itemIdsVerif)
-          .eq("estatus", "verificado");
-          
-        if (verifData) {
-          const verifMap: Record<number, any> = {};
-          verifData.forEach(v => { verifMap[v.pr_item_id] = v; });
-          dataFiltrada = dataFiltrada.map(item => ({
-            ...item,
-            verificacion_stock: verifMap[item.id] || null
-          }));
+      const itemIds = dataFiltrada.map((item) => item.id);
+      const codes = Array.from(new Set(dataFiltrada.map((item) => item.item_code?.trim()).filter(Boolean)));
+
+      const [verifRes, stockRes, rfqsRes] = await Promise.all([
+        itemIds.length > 0
+          ? supabase.from("verificaciones_stock").select("*").in("pr_item_id", itemIds).eq("estatus", "verificado")
+          : Promise.resolve({ data: [] }),
+        codes.length > 0
+          ? supabase.from("stock_almacen").select("code, quantity, locator, description").in("code", codes)
+          : Promise.resolve({ data: [] }),
+        itemIds.length > 0
+          ? supabase.from("asignaciones_rfq").select("rfq_no, pr_item_id, proveedor_id, proveedor_temp_id, estado").in("pr_item_id", itemIds)
+          : Promise.resolve({ data: [] }),
+      ]);
+
+      const verifMap: Record<number, any> = {};
+      (verifRes.data || []).forEach((v: any) => { verifMap[v.pr_item_id] = v; });
+
+      const stockMap: Record<string, any> = {};
+      (stockRes.data || []).forEach((s: any) => { stockMap[s.code.trim().toUpperCase()] = s; });
+
+      const rfqsData = rfqsRes.data || [];
+      const provIds = Array.from(new Set(rfqsData.map((r: any) => r.proveedor_id).filter(Boolean)));
+      const tempIds = Array.from(new Set(rfqsData.map((r: any) => r.proveedor_temp_id).filter(Boolean)));
+
+      const [provsRes, tempsRes] = await Promise.all([
+        provIds.length > 0 ? supabase.from("proveedores").select("id, vendor_name").in("id", provIds) : Promise.resolve({ data: [] }),
+        tempIds.length > 0 ? supabase.from("proveedores_temporales").select("id, vendor_name").in("id", tempIds) : Promise.resolve({ data: [] }),
+      ]);
+
+      const provMap: Record<number, string> = {};
+      (provsRes.data || []).forEach((p: any) => { provMap[p.id] = p.vendor_name; });
+
+      const tempMap: Record<number, string> = {};
+      (tempsRes.data || []).forEach((t: any) => { tempMap[t.id] = t.vendor_name; });
+
+      const rfqsPorItem: Record<number, string[]> = {};
+      const asignadosPorItem: Record<number, boolean> = {};
+
+      rfqsData.forEach((r: any) => {
+        if (!rfqsPorItem[r.pr_item_id]) rfqsPorItem[r.pr_item_id] = [];
+        const nombre =
+          (r.proveedor_id ? provMap[r.proveedor_id] : null) ||
+          (r.proveedor_temp_id ? tempMap[r.proveedor_temp_id] : null) ||
+          "Proveedor desconocido";
+        asignadosPorItem[r.pr_item_id] = true;
+        if (!rfqsPorItem[r.pr_item_id].includes(nombre)) {
+          rfqsPorItem[r.pr_item_id].push(nombre);
         }
-      }
+      });
 
-      // --- CRUZAR CON STOCK ALMACEN ---
-      const codes = dataFiltrada.map(item => item.item_code?.trim()).filter(Boolean);
-      if (codes.length > 0) {
-        const { data: stockData } = await supabase
-          .from("stock_almacen")
-          .select("code, quantity, locator, description")
-          .in("code", codes);
+      return dataFiltrada.map((item) => ({
+        ...item,
+        verificacion_stock: verifMap[item.id] || null,
+        stock_almacen: stockMap[item.item_code?.trim().toUpperCase() || ""] || null,
+        rfqs: rfqsPorItem[item.id] || [],
+        tieneAsignacion:
+          !!asignadosPorItem[item.id] ||
+          (!!item.vendor_name && item.vendor_name !== "EMPTY" && item.vendor_name !== "N/A"),
+      })) as PRItem[];
+    },
+  });
 
-        const stockMap: Record<string, any> = {};
-        if (stockData) {
-          stockData.forEach(s => { stockMap[s.code.trim().toUpperCase()] = s; });
-        }
-
-        dataFiltrada = dataFiltrada.map(item => ({
-          ...item,
-          stock_almacen: stockMap[item.item_code?.trim().toUpperCase() || ""] || null
-        }));
-      }
-
-      // --- CRUZAR CON RFQs ---
-      const itemIds = dataFiltrada.map(item => item.id);
-
-      if (itemIds.length > 0) {
-        const { data: rfqsData } = await supabase
-          .from("asignaciones_rfq")
-          .select("rfq_no, pr_item_id, proveedor_id, proveedor_temp_id, estado")
-          .in("pr_item_id", itemIds);
-
-        if (rfqsData && rfqsData.length > 0) {
-          const provIds = rfqsData.map(r => r.proveedor_id).filter(id => id);
-          const tempIds = rfqsData.map(r => r.proveedor_temp_id).filter(id => id);
-
-          const provMap: Record<number, string> = {};
-          const tempMap: Record<number, string> = {};
-
-          if (provIds.length > 0) {
-            const { data: provs } = await supabase.from("proveedores").select("id, vendor_name").in("id", provIds);
-            provs?.forEach(p => { provMap[p.id] = p.vendor_name; });
-          }
-
-          if (tempIds.length > 0) {
-            const { data: temps } = await supabase.from("proveedores_temporales").select("id, vendor_name").in("id", tempIds);
-            temps?.forEach(t => { tempMap[t.id] = t.vendor_name; });
-          }
-
-          const rfqsPorItem: Record<number, string[]> = {};
-          const asignadosPorItem: Record<number, boolean> = {};
-          
-          rfqsData.forEach(r => {
-            if (!rfqsPorItem[r.pr_item_id]) rfqsPorItem[r.pr_item_id] = [];
-            const nombre = (r.proveedor_id ? provMap[r.proveedor_id] : null) ||
-                           (r.proveedor_temp_id ? tempMap[r.proveedor_temp_id] : null) ||
-                           "Proveedor desconocido";
-            asignadosPorItem[r.pr_item_id] = true;
-            if (!rfqsPorItem[r.pr_item_id].includes(nombre)) {
-              rfqsPorItem[r.pr_item_id].push(nombre);
-            }
-          });
-
-          dataFiltrada = dataFiltrada.map(item => ({
-            ...item,
-            rfqs: rfqsPorItem[item.id] || [],
-            tieneAsignacion: !!asignadosPorItem[item.id] || (!!item.vendor_name && item.vendor_name !== "EMPTY" && item.vendor_name !== "N/A")
-          }));
-        } else {
-          dataFiltrada = dataFiltrada.map(item => ({ ...item, rfqs: [] }));
-        }
-      } else {
-        dataFiltrada = dataFiltrada.map(item => ({ ...item, rfqs: [] }));
-      }
-
-      setItems(dataFiltrada);
-      setTotal(dataFiltrada.length);
-
-    } catch (e: any) {
-      console.error("EXCEPCIÓN EN CARGAR:", e);
-      toast.error("Error al cargar compras: " + (e.message || e));
-    } finally {
-      setCargando(false);
-    }
-  }
-
-  useEffect(() => {
-    cargar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuario]);
-
-  const totalPaginas = Math.ceil(total / POR_PAGINA);
+  const cargar = () => queryClient.invalidateQueries({ queryKey: ["compras_prs_erp"] });
 
   function toggleSeleccion(id: number) {
     const nuevo = new Set(seleccionados);
@@ -216,12 +167,12 @@ export function PaginaCompras() {
   }
 
   function toggleTodos() {
-    const todosEnPagina = items.every((i) => seleccionados.has(i.id));
+    const todosEnPagina = itemsPaginados.length > 0 && itemsPaginados.every((i) => seleccionados.has(i.id));
     const nuevo = new Set(seleccionados);
     if (todosEnPagina) {
-      items.forEach((i) => nuevo.delete(i.id));
+      itemsPaginados.forEach((i) => nuevo.delete(i.id));
     } else {
-      items.forEach((i) => nuevo.add(i.id));
+      itemsPaginados.forEach((i) => nuevo.add(i.id));
     }
     setSeleccionados(nuevo);
   }
@@ -334,6 +285,36 @@ export function PaginaCompras() {
     });
   }
 
+  const exportarComprasExcel = () => {
+    if (itemsFiltrados.length === 0) {
+      toast.warning("No hay items para exportar con los filtros actuales.");
+      return;
+    }
+    const filas = itemsFiltrados.map((item: any) => ({
+      "Org Code": item.org_code || "",
+      "PR": item.pr?.req_no || "",
+      "Código Item": item.item_code || "",
+      "Descripción": item.descripcion || "",
+      "Solicitante": item.requestor || "",
+      "Cantidad": item.cantidad ?? 0,
+      "UOM": item.uom || "",
+      "Fecha PR": item.req_date ? formatFecha(item.req_date) : "",
+      "Proveedor Asignado": item.proveedor?.vendor_name || "Sin asignar",
+      "Proveedores Cotizados": (item.rfqs || []).join(", "),
+      "Stock Almacén": item.stock_almacen?.quantity ?? 0,
+      "Ubicación": item.stock_almacen?.locator || "",
+      "Estatus": item.req_status || "",
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Compras_PRs");
+    XLSX.writeFile(wb, `Compras_PRs_${tabActiva}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success(`Exportados ${filas.length} items a Excel.`);
+  };
+
+  const totalFiltrado = itemsFiltrados.length;
+  const totalPaginas = Math.max(1, Math.ceil(totalFiltrado / POR_PAGINA));
   const itemsPaginados = itemsFiltrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   const hayFiltrosActivos = busqueda || filtroEstatus !== "todos" || filtroFecha !== "todas" || filtroOrgCode !== "todos";
 
@@ -361,7 +342,21 @@ export function PaginaCompras() {
             {seleccionados.size > 0 && ` · ${seleccionados.size} seleccionados`}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={exportarComprasExcel}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition shadow-sm"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Exportar Excel
+          </button>
+          <button
+            onClick={() => cargar()}
+            title="Actualizar lista"
+            className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition"
+          >
+            <RefreshCw className={cn("w-4 h-4", (cargando || isFetching) && "animate-spin")} />
+          </button>
           <button
             onClick={() => navigate("/supervisor/compras/proveedores")}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 transition"
@@ -548,9 +543,9 @@ export function PaginaCompras() {
           </div>
         )}
 
-        {!cargando && total > 0 && (
+        {!cargando && totalFiltrado > 0 && (
           <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 text-sm bg-slate-50">
-            <div className="text-slate-500 text-xs">Mostrando {((pagina - 1) * POR_PAGINA) + 1} - {Math.min(pagina * POR_PAGINA, total)} de {total.toLocaleString()}</div>
+            <div className="text-slate-500 text-xs">Mostrando {((pagina - 1) * POR_PAGINA) + 1} - {Math.min(pagina * POR_PAGINA, totalFiltrado)} de {totalFiltrado.toLocaleString()}</div>
             <div className="flex items-center gap-2">
               <button onClick={() => setPagina((p) => Math.max(1, p - 1))} disabled={pagina === 1} className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed"><ChevronLeft className="w-4 h-4" /></button>
               <span className="text-xs font-medium">Página {pagina} de {totalPaginas}</span>

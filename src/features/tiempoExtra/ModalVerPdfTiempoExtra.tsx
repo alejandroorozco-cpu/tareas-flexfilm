@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import { X, Printer, ExternalLink, Loader2 } from "lucide-react";
 import { generarHtmlTiempoExtra } from "@/lib/generarPdfTiempoExtra";
 import type { SolicitudTiempoExtra } from "@/lib/tiempoExtra";
@@ -47,7 +46,6 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
     };
   }, [solicitud]);
 
-  // Crear blob URL cuando html cambia
   useEffect(() => {
     if (!html) {
       setBlobUrl("");
@@ -59,7 +57,6 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
     return () => URL.revokeObjectURL(url);
   }, [html]);
 
-  // Cerrar con Escape
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
@@ -72,13 +69,17 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
 
   if (!solicitud) return null;
 
-
-
-  function abrirNuevaPestana() {
+  function abrirNuevaPestana(imprimirAuto = false) {
     if (!html) return;
     const blob = new Blob([html], { type: "text/html" });
     const url = URL.createObjectURL(blob);
-    window.open(url, "_blank");
+    const win = window.open(url, "_blank");
+    if (win && imprimirAuto) {
+      setTimeout(() => {
+        win.focus();
+        win.print();
+      }, 450);
+    }
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
@@ -91,7 +92,6 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
         className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[95vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-slate-200">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
@@ -102,6 +102,7 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
           >
@@ -109,7 +110,6 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
           </button>
         </div>
 
-        {/* Body */}
         <div className="flex-1 overflow-hidden bg-slate-100">
           {cargando ? (
             <div className="h-full flex items-center justify-center text-slate-400 gap-2">
@@ -137,17 +137,25 @@ export function ModalVerPdfTiempoExtra({ solicitud, onClose }: Props) {
           )}
         </div>
 
-        {/* Footer */}
         <div className="flex items-center justify-end gap-2 p-4 border-t border-slate-200">
           <button
-            onClick={abrirNuevaPestana}
+            type="button"
+            onClick={() => abrirNuevaPestana(false)}
             disabled={!html || cargando}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-brand hover:text-brand transition disabled:opacity-50"
           >
             <ExternalLink className="w-4 h-4" />
             Abrir en nueva pestaña
           </button>
-
+          <button
+            type="button"
+            onClick={() => abrirNuevaPestana(true)}
+            disabled={!html || cargando}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" />
+            Imprimir
+          </button>
         </div>
       </div>
     </div>

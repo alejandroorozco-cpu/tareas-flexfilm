@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { X, CheckCircle2, TrendingDown, Star, Loader2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
@@ -6,10 +6,11 @@ import { toast } from "sonner";
 
 interface Props {
   rfqsSeleccionados: string[];
+  rfqFiltroBase?: string;
   onClose: () => void;
 }
 
-export function ModalCompararCotizaciones({ rfqsSeleccionados, onClose }: Props) {
+export function ModalCompararCotizaciones({ rfqsSeleccionados, rfqFiltroBase, onClose }: Props) {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [items, setItems] = useState<any[]>([]);
@@ -91,7 +92,7 @@ export function ModalCompararCotizaciones({ rfqsSeleccionados, onClose }: Props)
       }
     }
     cargar();
-  }, [rfqsSeleccionados]);
+  }, [rfqsSeleccionados, rfqFiltroBase]);
 
   const mejorTotal = proveedores.length > 0 ? Math.min(...proveedores.map((p) => p.total)) : 0;
   const proveedorGanador = proveedores.find((p) => p.total === mejorTotal);

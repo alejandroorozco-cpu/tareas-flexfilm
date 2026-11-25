@@ -1,4 +1,6 @@
-const GAS_URL = "https://script.google.com/macros/s/AKfycbxmz8gpFIDlcogZpVRhk2LJLfpeJubkIiCjE4mmxse-M8SPfZ-fG2182wCM3hq-WIuxaA/exec";
+const GAS_URL =
+  import.meta.env.VITE_GAS_RESP_URL ||
+  "https://script.google.com/macros/s/AKfycbxmz8gpFIDlcogZpVRhk2LJLfpeJubkIiCjE4mmxse-M8SPfZ-fG2182wCM3hq-WIuxaA/exec";
 
 export async function apiResp<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const body = { ...payload, action };
@@ -10,6 +12,9 @@ export async function apiResp<T>(action: string, payload: Record<string, unknown
   });
   if (!response.ok) throw new Error("HTTP " + response.status);
   const text = await response.text();
-  try { return JSON.parse(text) as T; }
-  catch { throw new Error("Respuesta inválida del servidor"); }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error("Respuesta inválida del servidor");
+  }
 }

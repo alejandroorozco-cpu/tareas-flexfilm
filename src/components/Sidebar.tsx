@@ -22,6 +22,8 @@ import {
   ArrowLeftRight as IconoTurno,
   Trash2,
   Box as IconoEmpaque,
+  ClipboardCheck as IconoVales,
+  FileSpreadsheet as IconoBitacora,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rol } from "@/types";
@@ -47,13 +49,15 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
     { to: "/supervisor/empaque", label: "Material de Empaque", icon: IconoEmpaque },
-    { section: 'GESTIÓN GIN' },
+    { to: "/supervisor/vales-manuales", label: "Vales Manuales", icon: IconoVales },
+    { to: "/supervisor/bitacora-vales", label: "Bitácora Vales", icon: IconoBitacora },
+    { section: 'GESTIÃƒâ€œN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: 'GESTIÓN' },
+    { section: 'GESTIÃƒâ€œN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: 'MÓDULOS' },
+    { section: 'MÃƒâ€œDULOS' },
     { to: "/supervisor/resumen", label: "Resumen", icon: Calendar },
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
     { to: "/supervisor/historial", label: "Historial", icon: History },
@@ -64,7 +68,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/scrap", label: "Scrap", icon: Trash2 },
     { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
-    { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
+    { to: "/supervisor/auditoria", label: "AuditorÃƒÂ­a", icon: ClipboardCheck },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
     { to: "/supervisor/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/supervisor/equipos", label: "Equipos", icon: Scale },
@@ -80,13 +84,17 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { section: 'INVENTARIO' },
     { to: "/supervisor/stock", label: "Control de Stock", icon: IconoStock },
     { to: "/supervisor/empaque", label: "Material de Empaque", icon: IconoEmpaque },
-    { section: 'GESTIÓN GIN' },
+    { to: "/supervisor/vales-manuales", label: "Vales Manuales", icon: IconoVales },
+    { to: "/supervisor/bitacora-vales", label: "Bitácora Vales", icon: IconoBitacora },
+    { to: "/supervisor/vales-manuales", label: "Vales Manuales", icon: IconoVales },
+    { to: "/supervisor/bitacora-vales", label: "Bitácora Vales", icon: IconoBitacora },
+    { section: 'GESTIÃƒâ€œN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: 'GESTIÓN' },
+    { section: 'GESTIÃƒâ€œN' },
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
-    { section: 'MÓDULOS' },
+    { section: 'MÃƒâ€œDULOS' },
     { to: "/supervisor/resumen", label: "Resumen", icon: Calendar },
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
     { to: "/supervisor/historial", label: "Historial", icon: History },
@@ -105,12 +113,14 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
   operador: [
     { section: 'PRINCIPAL' },
     { to: "/operador", label: "Dashboard", icon: LayoutDashboard },
-    { section: 'MÓDULOS' },
+    { section: 'MÃƒâ€œDULOS' },
     { to: "/operador/inventario", label: "Mi inventario", icon: Package },
     { to: "/supervisor/entrada-proveedores", label: "Entrada Proveedores (FO-005)", icon: FileText },
     { to: "/operador/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/operador/tiempo-extra", label: "Tiempo Extra", icon: FileText },
     { to: "/operador/auditoria", label: "Mis No Conformidades", icon: ClipboardCheck },
+    { to: "/operador/vales-manuales", label: "Vales Manuales", icon: IconoVales },
+    { to: "/operador/bitacora-vales", label: "Bitácora Vales", icon: IconoBitacora },
     { to: "/operador/equipos", label: "Equipos", icon: Scale },
     { to: "/operador/historial", label: "Historial", icon: History },
     { to: "/operador/incidencias", label: "Incidencias", icon: AlertTriangle },
@@ -119,9 +129,9 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
   comprador: [
     { section: 'PRINCIPAL' },
     { to: "/supervisor", label: "Dashboard", icon: LayoutDashboard },
-    { section: 'GESTIÓN GIN' },
+    { section: 'GESTIÃƒâ€œN GIN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
-    { section: 'MÓDULOS' },
+    { section: 'MÃƒâ€œDULOS' },
     { to: "/supervisor/compras", label: "Compras", icon: ShoppingBag },
     { to: "/supervisor/scrap", label: "Scrap", icon: Trash2 },
     { to: "/supervisor/rol-turnos", label: "Rol de Turnos", icon: CalendarDays },
@@ -135,7 +145,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
   ],
   auditor: [
     { section: 'PRINCIPAL' },
-    { to: "/supervisor/auditoria", label: "Auditoría", icon: ClipboardCheck },
+    { to: "/supervisor/auditoria", label: "AuditorÃƒÂ­a", icon: ClipboardCheck },
     { to: "/supervisor/usuarios", label: "Usuarios", icon: Users },
     { to: "/supervisor/vacaciones", label: "Vacaciones", icon: CalendarDays },
   ],
@@ -232,7 +242,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                 }
               >
                 <Settings className="w-4 h-4" />
-                Configuración
+                ConfiguraciÃƒÂ³n
               </NavLink>
             </>
           )}
@@ -240,7 +250,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
 
         <div className="p-3 border-t border-slate-800">
           <div className="px-3 py-2 text-[11px] text-slate-500">
-            v1.0 Â· Producción
+            v1.0 Ãƒâ€šÃ‚Â· ProducciÃƒÂ³n
           </div>
         </div>
       </aside>

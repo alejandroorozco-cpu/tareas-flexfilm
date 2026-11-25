@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useState, useEffect } from "react";
 import { X, Printer, Ban } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -14,6 +15,8 @@ export function ModalHistorial({ onClose, empleado, onActualizado }: Props) {
   const { usuario } = useAuthStore();
   const [historial, setHistorial] = useState<any[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [solicitudCancelar, setSolicitudCancelar] = useState<any>(null);
+  const [motivoCancelacion, setMotivoCancelacion] = useState("");
 
   const cargarHistorial = async () => {
     setCargando(true);
@@ -51,15 +54,16 @@ export function ModalHistorial({ onClose, empleado, onActualizado }: Props) {
     });
   };
 
-  const handleCancelarSolicitud = async (h: any) => {
+  const abrirModalCancelar = (h: any) => {
     if (h.estatus === "CANCELADA") return;
+    setMotivoCancelacion("");
+    setSolicitudCancelar(h);
+  };
 
-    const motivo = prompt(
-      `Ingresa el motivo obligatorio para cancelar la solicitud del ${h.fecha_inicio} al ${h.fecha_fin}:`
-    );
-    if (motivo === null) return;
-    if (!motivo.trim()) {
-      alert("Debes escribir un motivo para poder cancelar la solicitud.");
+  const confirmarCancelacion = async () => {
+    if (!solicitudCancelar) return;
+    if (!motivoCancelacion.trim()) {
+      toast.warning("Debes escribir un motivo para poder cancelar la solicitud.");
       return;
     }
 
@@ -67,18 +71,18 @@ export function ModalHistorial({ onClose, empleado, onActualizado }: Props) {
       .from("vacaciones_solicitudes")
       .update({
         estatus: "CANCELADA",
-        motivo_cancelacion: motivo.trim(),
+        motivo_cancelacion: motivoCancelacion.trim(),
         cancelado_por: usuario?.nombre || usuario?.email || "Sistema",
         cancelado_en: new Date().toISOString(),
       })
-      .eq("id", h.id);
+      .eq("id", solicitudCancelar.id);
 
     if (error) {
-      alert("Error al cancelar la solicitud: " + error.message);
+      toast.error("Error al cancelar la solicitud: " + error.message);
       return;
     }
 
-    if (h.tipo === "VACACIONES" && empleado.id) {
+    if (solicitudCancelar.tipo === "VACACIONES" && empleado.id) {
       const { data: regActual } = await supabase
         .from("vacaciones_registros")
         .select("dias_actuales")
@@ -88,11 +92,14 @@ export function ModalHistorial({ onClose, empleado, onActualizado }: Props) {
       if (regActual) {
         await supabase
           .from("vacaciones_registros")
-          .update({ dias_actuales: Number(regActual.dias_actuales) + Number(h.dias) })
+          .update({ dias_actuales: Number(regActual.dias_actuales) + Number(solicitudCancelar.dias) })
           .eq("id", empleado.id);
       }
     }
 
+    toast.success("Solicitud cancelada y saldo reintegrado.");
+    setSolicitudCancelar(null);
+    setMotivoCancelacion("");
     await cargarHistorial();
     if (onActualizado) onActualizado();
   };
@@ -173,7 +180,7 @@ export function ModalHistorial({ onClose, empleado, onActualizado }: Props) {
                               <Printer className="w-3.5 h-3.5" /> Reimprimir
                             </button>
                             <button
-                              onClick={() => handleCancelarSolicitud(h)}
+                              onClick={() => abrirModalCancelar(h)}
                               className="flex items-center gap-1 text-xs bg-red-600 text-white px-2.5 py-1.5 rounded hover:bg-red-700"
                               title="Cancelar con motivo y quitar del calendario"
                             >
@@ -191,6 +198,36 @@ export function ModalHistorial({ onClose, empleado, onActualizado }: Props) {
             </table>
           )}
         </div>
+        {solicitudCancelar && (
+          <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+              <div className="flex justify-between items-center mb-3">
+                <h4 className="font-bold text-lg text-slate-800">Cancelar Solicitud</h4>
+                <button onClick={() => setSolicitudCancelar(null)} className="text-slate-500 hover:text-red-600"><X className="w-5 h-5" /></button>
+              </div>
+              <p className="text-sm text-slate-600 mb-3">
+                Periodo: <strong>{solicitudCancelar.fecha_inicio}</strong> al <strong>{solicitudCancelar.fecha_fin}</strong> ({solicitudCancelar.dias} día(s)).
+              </p>
+              <label className="block text-sm font-medium mb-1">Motivo obligatorio de cancelación</label>
+              <textarea
+                rows={3}
+                value={motivoCancelacion}
+                onChange={(e) => setMotivoCancelacion(e.target.value)}
+                placeholder="Ej. Cambio de fecha autorizado por supervisor..."
+                className="w-full p-2 border rounded-md text-sm mb-4"
+                autoFocus
+              />
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setSolicitudCancelar(null)} className="px-4 py-2 text-sm rounded-md bg-slate-200 hover:bg-slate-300 text-slate-700">
+                  Volver
+                </button>
+                <button onClick={confirmarCancelacion} className="px-4 py-2 text-sm rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold">
+                  Confirmar Cancelación
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

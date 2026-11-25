@@ -1,0 +1,401 @@
+import { useEffect, useState } from 'react';
+import { useForm, useFieldArray } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Plus, Trash2, Save, UserPlus } from 'lucide-react';
+import { toast } from 'sonner';
+import { normalizarIdEmpleado } from '../hooks/useValesManuales';
+import {
+  LINEAS_VALE,
+  AREAS_VALE,
+  ORGANIZACIONES_VALE,
+  UNIDADES_VALE,
+  JUSTIFICACIONES_VALE,
+} from '../services/valesManualesService';
+import type { ValeManualInput } from '../types';
+
+interface Props {
+  empleadosMap: Record<string, string>;
+  onRegistrarEmpleado: (id: string, nombre: string) => Promise<unknown>;
+  onCrearVale: (data: ValeManualInput) => Promise<unknown>;
+}
+
+const materialSchema = z
+  .object({
+    cantidad: z.coerce.number().positive('Cantidad > 0'),
+    unidad: z.string().min(1, 'Unidad requerida'),
+    codigo: z.string().trim().min(1, 'Código requerido'),
+    descripcion: z.string().trim().min(2, 'Descripción requerida'),
+    locacion: z.string().trim().optional(),
+    ordenCompra: z.string().trim().optional(),
+    idUrgencia: z.string().trim().optional(),
+    justificacion: z.string().min(1, 'Justificación requerida'),
+  })
+  .refine(
+    (m) => m.justificacion !== 'Material de préstamo' || Boolean(m.locacion && m.locacion.trim().length > 0),
+    {
+      message: 'Locación obligatoria en material de préstamo',
+      path: ['locacion'],
+    }
+  );
+
+const valeSchema = z.object({
+  numero_empleado: z.string().trim().min(1, 'No. de empleado requerido'),
+  nombre_empleado: z.string().trim().min(2, 'Nombre del empleado requerido'),
+  linea: z.string().min(1, 'Línea requerida'),
+  area: z.string().min(1, 'Área requerida'),
+  organizacion: z.string().min(1, 'Organización requerida'),
+  comentarios: z.string().trim().optional(),
+  materiales: z.array(materialSchema).min(1, 'Agrega al menos un material'),
+});
+
+type ValeFormValues = z.infer<typeof valeSchema>;
+
+function extraerNombreEmpleado(rawId: string | undefined, mapa: Record<string, string>): string {
+  const exacto = String(rawId || '').trim().toUpperCase();
+  if (!exacto) return '';
+  if (mapa[exacto]) return mapa[exacto].trim().toUpperCase();
+  const normalizado = normalizarIdEmpleado(exacto);
+  if (normalizado && mapa[normalizado]) return mapa[normalizado].trim().toUpperCase();
+  return '';
+}
+
+export function FormularioValeManual({ empleadosMap, onRegistrarEmpleado, onCrearVale }: Props) {
+  const [empleadoNoEncontrado, setEmpleadoNoEncontrado] = useState(false);
+  const [guardandoEmpleado, setGuardandoEmpleado] = useState(false);
+
+  const {
+    register,
+    control,
+    handleSubmit,
+    watch,
+    setValue,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ValeFormValues>({
+    resolver: zodResolver(valeSchema) as any,
+    defaultValues: {
+      numero_empleado: '',
+      nombre_empleado: '',
+      linea: LINEAS_VALE[0],
+      area: AREAS_VALE[0],
+      organizacion: ORGANIZACIONES_VALE[0],
+      comentarios: '',
+      materiales: [
+        {
+          cantidad: 1,
+          unidad: UNIDADES_VALE[0],
+          codigo: '',
+          descripcion: '',
+          locacion: '',
+          ordenCompra: '',
+          idUrgencia: '',
+          justificacion: JUSTIFICACIONES_VALE[0],
+        },
+      ],
+    },
+  });
+
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: 'materiales',
+  });
+
+  const numEmpWatch = watch('numero_empleado');
+  const nombreEncontrado = extraerNombreEmpleado(numEmpWatch, empleadosMap);
+
+  useEffect(() => {
+    const idLimpio = String(numEmpWatch || '').trim();
+    if (!idLimpio) {
+      setEmpleadoNoEncontrado(false);
+      setValue('nombre_empleado', '', { shouldValidate: false });
+      return;
+    }
+
+    if (nombreEncontrado) {
+      setEmpleadoNoEncontrado(false);
+      setValue('nombre_empleado', nombreEncontrado, { shouldValidate: true });
+    } else {
+      setEmpleadoNoEncontrado(true);
+    }
+  }, [numEmpWatch, nombreEncontrado, setValue]);
+
+  const handleAltaRapidaEmpleado = async () => {
+    const idNorm = normalizarIdEmpleado(watch('numero_empleado'));
+    const nomNorm = String(watch('nombre_empleado') || '').trim().toUpperCase();
+    if (!idNorm || !nomNorm) {
+      toast.error('Ingresa ID y nombre completo del empleado');
+      return;
+    }
+    try {
+      setGuardandoEmpleado(true);
+      await onRegistrarEmpleado(idNorm, nomNorm);
+      setEmpleadoNoEncontrado(false);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Error al registrar empleado');
+    } finally {
+      setGuardandoEmpleado(false);
+    }
+  };
+
+  const onSubmit = async (values: ValeFormValues) => {
+    try {
+      if (empleadoNoEncontrado) {
+        await onRegistrarEmpleado(values.numero_empleado, values.nombre_empleado);
+      }
+      await onCrearVale(values);
+      reset({
+        numero_empleado: '',
+        nombre_empleado: '',
+        linea: values.linea,
+        area: values.area,
+        organizacion: values.organizacion,
+        comentarios: '',
+        materiales: [
+          {
+            cantidad: 1,
+            unidad: UNIDADES_VALE[0],
+            codigo: '',
+            descripcion: '',
+            locacion: '',
+            ordenCompra: '',
+            idUrgencia: '',
+            justificacion: JUSTIFICACIONES_VALE[0],
+          },
+        ],
+      });
+      setEmpleadoNoEncontrado(false);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Error al guardar vale');
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)} className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 space-y-5">
+      <div className="flex items-center justify-between border-b pb-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-800">Nuevo Vale Manual / Almacén</h2>
+          <p className="text-xs text-slate-500">Captura rápida con validación de solicitante y materiales</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div className="md:col-span-3">
+          <label className="block text-xs font-semibold text-slate-600 mb-1">No. Empleado *</label>
+          <input
+            {...register('numero_empleado')}
+            placeholder="Ej. 8 o 269"
+            className="w-full border rounded-lg px-3 py-2 text-sm uppercase"
+          />
+          {errors.numero_empleado && (
+            <p className="text-xs text-red-600 mt-1">{errors.numero_empleado.message}</p>
+          )}
+        </div>
+
+        <div className="md:col-span-5">
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del Solicitante *</label>
+          <div className="flex gap-2">
+            <input
+              {...register('nombre_empleado')}
+              disabled={Boolean(nombreEncontrado)}
+              placeholder="Nombre completo"
+              className="w-full border rounded-lg px-3 py-2 text-sm uppercase disabled:bg-slate-100"
+            />
+            {empleadoNoEncontrado && (
+              <button
+                type="button"
+                onClick={handleAltaRapidaEmpleado}
+                disabled={guardandoEmpleado}
+                className="px-3 py-2 bg-amber-500 text-white rounded-lg text-xs font-semibold hover:bg-amber-600 flex items-center gap-1 shrink-0"
+                title="Registrar empleado nuevo"
+              >
+                <UserPlus className="w-4 h-4" />
+                Alta
+              </button>
+            )}
+          </div>
+          {empleadoNoEncontrado && (
+            <p className="text-xs text-amber-700 mt-1">
+              ID no encontrado en catálogo: escribe el nombre y pulsa Alta (o se registrará al enviar).
+            </p>
+          )}
+          {errors.nombre_empleado && (
+            <p className="text-xs text-red-600 mt-1">{errors.nombre_empleado.message}</p>
+          )}
+        </div>
+
+        <div className="md:col-span-4 grid grid-cols-3 gap-2">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Línea *</label>
+            <select {...register('linea')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
+              {LINEAS_VALE.map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Área *</label>
+            <select {...register('area')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
+              {AREAS_VALE.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Org *</label>
+            <select {...register('organizacion')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
+              {ORGANIZACIONES_VALE.map((o) => (
+                <option key={o} value={o}>{o}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-700">Materiales Solicitados ({fields.length})</h3>
+          <button
+            type="button"
+            onClick={() =>
+              append({
+                cantidad: 1,
+                unidad: UNIDADES_VALE[0],
+                codigo: '',
+                descripcion: '',
+                locacion: '',
+                ordenCompra: '',
+                idUrgencia: '',
+                justificacion: JUSTIFICACIONES_VALE[0],
+              })
+            }
+            className="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold hover:bg-blue-100 flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Agregar Fila
+          </button>
+        </div>
+
+        {fields.map((field, index) => {
+          const justActual = watch(`materiales.${index}.justificacion`);
+          const matErr = errors.materiales?.[index];
+          return (
+            <div key={field.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+              <div className="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-12 gap-2 items-start">
+                <div className="col-span-1 lg:col-span-1">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Cant *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    {...register(`materiales.${index}.cantidad`)}
+                    className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white"
+                  />
+                  {matErr?.cantidad && <p className="text-[11px] text-red-600">{matErr.cantidad.message}</p>}
+                </div>
+
+                <div className="col-span-1 lg:col-span-1">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Und *</label>
+                  <select
+                    {...register(`materiales.${index}.unidad`)}
+                    className="w-full border rounded-lg px-1.5 py-1.5 text-xs bg-white"
+                  >
+                    {UNIDADES_VALE.map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="col-span-2 lg:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Código *</label>
+                  <input
+                    {...register(`materiales.${index}.codigo`)}
+                    placeholder="MAT-001"
+                    className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white uppercase"
+                  />
+                  {matErr?.codigo && <p className="text-[11px] text-red-600">{matErr.codigo.message}</p>}
+                </div>
+
+                <div className="col-span-2 sm:col-span-3 lg:col-span-3">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Descripción *</label>
+                  <input
+                    {...register(`materiales.${index}.descripcion`)}
+                    placeholder="Descripción del material"
+                    className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white"
+                  />
+                  {matErr?.descripcion && <p className="text-[11px] text-red-600">{matErr.descripcion.message}</p>}
+                </div>
+
+                <div className="col-span-1 lg:col-span-1">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Locación{justActual === 'Material de préstamo' ? ' *' : ''}
+                  </label>
+                  <input
+                    {...register(`materiales.${index}.locacion`)}
+                    placeholder="Rack/Área"
+                    className={`w-full border rounded-lg px-2 py-1.5 text-xs bg-white ${
+                      justActual === 'Material de préstamo' ? 'border-amber-400' : ''
+                    }`}
+                  />
+                  {matErr?.locacion && <p className="text-[11px] text-red-600">{matErr.locacion.message}</p>}
+                </div>
+
+                <div className="col-span-1 lg:col-span-1">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">ID Urg</label>
+                  <input
+                    {...register(`materiales.${index}.idUrgencia`)}
+                    placeholder="URG"
+                    className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white"
+                  />
+                </div>
+
+                <div className="col-span-2 sm:col-span-2 lg:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Justificación *</label>
+                  <select
+                    {...register(`materiales.${index}.justificacion`)}
+                    className="w-full border rounded-lg px-1.5 py-1.5 text-xs bg-white"
+                  >
+                    {JUSTIFICACIONES_VALE.map((j) => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 lg:col-span-1 flex items-end justify-end pt-5">
+                  <button
+                    type="button"
+                    disabled={fields.length === 1}
+                    onClick={() => remove(index)}
+                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg disabled:opacity-30"
+                    title="Eliminar fila"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div>
+        <label className="block text-xs font-semibold text-slate-600 mb-1">Observaciones / Comentarios</label>
+        <input
+          {...register('comentarios')}
+          placeholder="Comentarios adicionales del vale (opcional)"
+          className="w-full border rounded-lg px-3 py-2 text-sm"
+        />
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="px-5 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2 shadow-sm"
+        >
+          <Save className="w-4 h-4" />
+          {isSubmitting ? 'Guardando Vale...' : 'Guardar Vale Manual'}
+        </button>
+      </div>
+    </form>
+  );
+}

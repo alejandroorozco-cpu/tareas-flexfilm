@@ -1,69 +1,181 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm, useFieldArray } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Drawer } from "vaul";
 import SignaturePad from "signature_pad";
+import { toast } from "sonner";
+import {
+  Plus,
+  Search,
+  UserCheck,
+  Wrench,
+  Camera,
+  Image as ImageIcon,
+  Users,
+  PenTool,
+  Send,
+  Trash2,
+  X,
+  FileText,
+  ExternalLink,
+  RotateCcw,
+  Loader2,
+  CheckCircle2,
+} from "lucide-react";
 import { apiResp } from "../utils/respApi";
-import { fileToBase64, initSignaturePad, normalizeEmpId } from "../utils/respUtils";
+import {
+  fileToBase64,
+  initSignaturePad,
+  normalizeEmpId,
+  resizeSignaturePad,
+} from "../utils/respUtils";
 import type {
-  CoResponsable, DatosBusquedaFolio, Empleado, InvItem,
-  ModalMode, RespInitialData, RespItemForm,
+  CoResponsable,
+  DatosBusquedaFolio,
+  Empleado,
+  InvItem,
+  ModalMode,
+  RespInitialData,
 } from "../utils/typesResp";
 
-const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
-const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
+const INP =
+  "w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition";
+const LBL = "block text-xs font-semibold text-slate-600 mb-1";
 
-interface ToastState { msg: string; type: "success" | "error" | "info"; }
+const coRespSchema = z.object({
+  id: z.string(),
+  nombre: z.string(),
+  firmaBase64: z.string(),
+});
+
+const itemSchema = z.object({
+  cant: z.coerce.number().min(1, "Mínimo 1"),
+  cod: z.string().trim().min(1, "Código obligatorio"),
+  desc: z.string().trim().min(1, "Descripción obligatoria"),
+  descLocked: z.boolean().default(false),
+  obs: z.string().default(""),
+  fotoNombre: z.string().nullable().default(null),
+  fotoB64: z.string().nullable().default(null),
+  responsables: z.array(coRespSchema).default([]),
+});
+
+const responsivaSchema = z.object({
+  empId: z.string().trim().min(1, "No. de empleado obligatorio"),
+  empNombre: z.string().trim().min(1, "Selecciona un empleado válido del catálogo"),
+  area: z.string().trim().min(1, "Selecciona un área"),
+  linea: z.string().default(""),
+  items: z.array(itemSchema).min(1, "Agrega al menos un material"),
+});
+
+type ResponsivaFormValues = z.infer<typeof responsivaSchema>;
+
+function itemVacio() {
+  return {
+    cant: 1,
+    cod: "",
+    desc: "",
+    descLocked: false,
+    obs: "",
+    fotoNombre: null,
+    fotoB64: null,
+    responsables: [] as CoResponsable[],
+  };
+}
 
 export function CartaResponsiva() {
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<"nueva" | "buscar">("nueva");
-  const [data, setData] = useState<RespInitialData | null>(null);
-  const [empId, setEmpId] = useState("");
-  const [empNombre, setEmpNombre] = useState("");
-  const [area, setArea] = useState("");
-  const [linea, setLinea] = useState("");
-  const [items, setItems] = useState<RespItemForm[]>([]);
-  const [enviando, setEnviando] = useState(false);
+  const [itemCodFocus, setItemCodFocus] = useState<number | null>(null);
+  const [historialPdfs, setHistorialPdfs] = useState<Array<{ id: string; url?: string; titular: string }>>([]);
 
-  const [folioBuscar, setFolioBuscar] = useState("");
-  const [resultadoBusqueda, setResultadoBusqueda] = useState<DatosBusquedaFolio[] | null>(null);
+  // Búsqueda de folio con caché en React Query
+  const [folioInput, setFolioInput] = useState("");
+  const [folioConsultado, setFolioConsultado] = useState("");
 
-  const [modalOpen, setModalOpen] = useState(false);
+  // Drawer táctil (Vaul) para firma de co-responsable
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>("new");
-  const [modalTargetItemId, setModalTargetItemId] = useState<number | null>(null);
+  const [modalTargetIdx, setModalTargetIdx] = useState<number | null>(null);
   const [modalFolio, setModalFolio] = useState("");
   const [modalCod, setModalCod] = useState("");
   const [modalEmpId, setModalEmpId] = useState("");
   const [modalEmpNombre, setModalEmpNombre] = useState("");
   const [guardandoCoResp, setGuardandoCoResp] = useState(false);
 
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimer = useRef<number | undefined>(undefined);
-
   const padMainRef = useRef<SignaturePad | null>(null);
   const padModalRef = useRef<SignaturePad | null>(null);
   const canvasMainRef = useRef<HTMLCanvasElement>(null);
   const canvasModalRef = useRef<HTMLCanvasElement>(null);
 
-  const showToast = (msg: string, type: ToastState["type"] = "success") => {
-    setToast({ msg, type });
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3800);
-  };
+  const {
+    register,
+    control,
+    handleSubmit,
+    watch,
+    setValue,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ResponsivaFormValues>({
+    resolver: zodResolver(responsivaSchema) as any,
+    defaultValues: {
+      empId: "",
+      empNombre: "",
+      area: "",
+      linea: "",
+      items: [itemVacio()],
+    },
+  });
 
-  // Cargar catálogos
-  useEffect(() => {
-    apiResp<RespInitialData>("getRespData", {})
-      .then((res) => {
-        if (!res.success) { showToast("Error: " + (res.message || "Sin datos"), "error"); return; }
-        setData(res);
-        if (items.length === 0) agregarItem();
-      })
-      .catch((e) => showToast("Error: " + (e as Error).message, "error"));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: "items",
+  });
 
-  // Inicializar firma principal con reintentos hasta que el canvas tenga dimensiones
+  const empIdVal = watch("empId");
+  const empNombreVal = watch("empNombre");
+  const itemsWatch = watch("items");
+
+  // Cargar catálogos con caché de React Query
+  const { data, isLoading: cargandoCatalogos } = useQuery({
+    queryKey: ["responsiva_catalogos"],
+    staleTime: 1000 * 60 * 10,
+    queryFn: async () => {
+      const res = await apiResp<RespInitialData>("getRespData", {});
+      if (!res.success) throw new Error(res.message || "Sin datos del servidor");
+      return res;
+    },
+  });
+
+  // Consulta de folio con caché de React Query
+  const {
+    data: resultadoBusqueda,
+    isFetching: buscandoFolio,
+  } = useQuery({
+    queryKey: ["responsiva_folio", folioConsultado],
+    enabled: folioConsultado.length > 0,
+    queryFn: async () => {
+      const res = await apiResp<{
+        success: boolean;
+        datos?: DatosBusquedaFolio[];
+        message?: string;
+      }>("buscarFolioResp", { folio: folioConsultado });
+      if (!res.success) {
+        toast.error(res.message || "Folio no encontrado");
+        return [] as DatosBusquedaFolio[];
+      }
+      if (!res.datos?.length) toast.info("Sin resultados para ese folio");
+      return res.datos || [];
+    },
+  });
+
+  // Inicializar firma principal y limpiar ref al desmontar / cambiar de pestaña
   useEffect(() => {
-    if (tab !== "nueva" || !canvasMainRef.current) return;
+    if (tab !== "nueva") return;
     let alive = true;
+    let timer: number | undefined;
+
     const tryInit = () => {
       if (!alive || !canvasMainRef.current) return;
       if (padMainRef.current) return;
@@ -72,17 +184,33 @@ export function CartaResponsiva() {
       if (w > 0 && h > 0) {
         padMainRef.current = initSignaturePad(canvasMainRef.current);
       } else {
-        window.setTimeout(tryInit, 100);
+        timer = window.setTimeout(tryInit, 80);
       }
     };
     tryInit();
-    return () => { alive = false; };
+
+    const onResize = () => {
+      if (canvasMainRef.current && padMainRef.current) {
+        resizeSignaturePad(canvasMainRef.current, padMainRef.current);
+      }
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+      padMainRef.current?.off();
+      padMainRef.current = null;
+    };
   }, [tab]);
 
-  // Inicializar firma del modal con reintentos
+  // Inicializar firma del Drawer táctil (Vaul)
   useEffect(() => {
-    if (!modalOpen || !canvasModalRef.current) return;
+    if (!drawerOpen) return;
     let alive = true;
+    let timer: number | undefined;
+
     const tryInit = () => {
       if (!alive || !canvasModalRef.current) return;
       if (padModalRef.current) return;
@@ -91,12 +219,18 @@ export function CartaResponsiva() {
       if (w > 0 && h > 0) {
         padModalRef.current = initSignaturePad(canvasModalRef.current);
       } else {
-        window.setTimeout(tryInit, 100);
+        timer = window.setTimeout(tryInit, 80);
       }
     };
     tryInit();
-    return () => { alive = false; padModalRef.current = null; };
-  }, [modalOpen]);
+
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+      padModalRef.current?.off();
+      padModalRef.current = null;
+    };
+  }, [drawerOpen]);
 
   const buscarEmpleado = (val: string): Empleado | undefined => {
     if (!data || !val) return undefined;
@@ -107,311 +241,710 @@ export function CartaResponsiva() {
     if (!emp && /^\d+$/.test(v)) emp = data.empleados.find((e) => parseFloat(e.id) === parseFloat(v));
     if (!emp) {
       const uv = v.toUpperCase();
-      emp = data.empleados.find((e) => (e.nombre || "").toUpperCase() === uv) ||
-        (uv.length >= 3 ? data.empleados.find((e) => (e.nombre || "").toUpperCase().indexOf(uv) === 0) || undefined : undefined);
+      emp =
+        data.empleados.find((e) => (e.nombre || "").toUpperCase() === uv) ||
+        (uv.length >= 3
+          ? data.empleados.find((e) => (e.nombre || "").toUpperCase().indexOf(uv) === 0)
+          : undefined);
     }
     return emp;
   };
 
-  const onEmpIdChange = (val: string) => {
-    setEmpId(val);
+  const onEmpIdInput = (val: string) => {
+    setValue("empId", val, { shouldValidate: true });
     const emp = buscarEmpleado(val);
-    setEmpNombre(emp ? emp.nombre : "");
+    setValue("empNombre", emp ? emp.nombre : "", { shouldValidate: !!emp });
   };
 
-  const agregarItem = () => {
-    setItems((prev) => prev.concat([{
-      id: Date.now(), cant: 1, cod: "", desc: "", descLocked: false,
-      obs: "", fotoFile: null, fotoB64: null, responsables: [],
-    }]));
-  };
-
-  const eliminarItem = (id: number) => {
-    setItems((prev) => {
-      if (prev.length <= 1) { showToast("Mínimo 1 material", "error"); return prev; }
-      return prev.filter((x) => x.id !== id);
-    });
-  };
-
-  const updItem = (id: number, patch: Partial<RespItemForm>) => {
-    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
-  };
-
-  const onCodChange = (id: number, val: string) => {
+  const onCodInput = (idx: number, val: string) => {
     const cod = val.toUpperCase();
-    const inv = data?.inventario.find((i) => i.cod === cod);
-    if (inv) updItem(id, { cod, desc: inv.desc, descLocked: true });
-    else updItem(id, { cod, descLocked: false });
+    setValue(`items.${idx}.cod`, cod, { shouldValidate: true });
+    const inv = data?.inventario.find((i) => i.cod.toUpperCase() === cod.trim());
+    if (inv) {
+      setValue(`items.${idx}.desc`, inv.desc, { shouldValidate: true });
+      setValue(`items.${idx}.descLocked`, true);
+    } else {
+      setValue(`items.${idx}.descLocked`, false);
+    }
   };
 
-  const onFotoSeleccionada = async (id: number, file: File | null) => {
-    if (!file) { updItem(id, { fotoFile: null, fotoB64: null }); return; }
+  const seleccionarSugerenciaCod = (idx: number, inv: InvItem) => {
+    setValue(`items.${idx}.cod`, inv.cod, { shouldValidate: true });
+    setValue(`items.${idx}.desc`, inv.desc, { shouldValidate: true });
+    setValue(`items.${idx}.descLocked`, true);
+    setItemCodFocus(null);
+  };
+
+  const onFotoSeleccionada = async (idx: number, file: File | null) => {
+    if (!file) {
+      setValue(`items.${idx}.fotoNombre`, null);
+      setValue(`items.${idx}.fotoB64`, null);
+      return;
+    }
     try {
       const b64 = await fileToBase64(file);
-      updItem(id, { fotoFile: file, fotoB64: b64 });
-    } catch { showToast("Error leyendo foto", "error"); }
+      setValue(`items.${idx}.fotoNombre`, file.name);
+      setValue(`items.${idx}.fotoB64`, b64);
+      toast.success("Foto adjuntada y comprimida");
+    } catch {
+      toast.error("Error procesando foto");
+    }
   };
 
-  const borrarCoResp = (itemId: number, idx: number) => {
-    setItems((prev) => prev.map((it) => {
-      if (it.id !== itemId) return it;
-      const r = it.responsables.slice();
-      r.splice(idx, 1);
-      return { ...it, responsables: r };
-    }));
+  const borrarCoResp = (itemIdx: number, respIdx: number) => {
+    const actuales = itemsWatch[itemIdx]?.responsables || [];
+    const filtrados = actuales.filter((_, i) => i !== respIdx);
+    setValue(`items.${itemIdx}.responsables`, filtrados);
   };
 
-  const abrirModalNuevo = (itemId: number) => {
+  const abrirDrawerNuevo = (itemIdx: number) => {
     setModalMode("new");
-    setModalTargetItemId(itemId);
-    setModalEmpId(""); setModalEmpNombre("");
-    setModalOpen(true);
+    setModalTargetIdx(itemIdx);
+    setModalEmpId("");
+    setModalEmpNombre("");
+    setDrawerOpen(true);
   };
 
-  const abrirModalUpdate = (folio: string, cod: string) => {
+  const abrirDrawerUpdate = (folio: string, cod: string) => {
     setModalMode("update");
     setModalFolio(folio);
     setModalCod(cod);
-    setModalEmpId(""); setModalEmpNombre("");
-    setModalOpen(true);
+    setModalEmpId("");
+    setModalEmpNombre("");
+    setDrawerOpen(true);
   };
 
-  const cerrarModal = () => { setModalOpen(false); padModalRef.current?.clear(); };
+  const cerrarDrawer = () => {
+    setDrawerOpen(false);
+    padModalRef.current?.clear();
+  };
 
   const guardarCoResp = async () => {
     const id = modalEmpId.trim();
     const nombre = modalEmpNombre.trim();
-    if (!id || !nombre) { showToast("Empleado inválido", "error"); return; }
-    if (!padModalRef.current) { showToast("Área de firma no cargó", "error"); return; }
-    if (padModalRef.current.isEmpty()) { showToast("Firma obligatoria", "error"); return; }
+    if (!id || !nombre) {
+      toast.error("Selecciona un empleado válido");
+      return;
+    }
+    if (!padModalRef.current || padModalRef.current.isEmpty()) {
+      toast.error("La firma del co-responsable es obligatoria");
+      return;
+    }
     const firma = padModalRef.current.toDataURL();
 
     if (modalMode === "new") {
-      if (modalTargetItemId === null) return;
-      setItems((prev) => prev.map((it) => {
-        if (it.id !== modalTargetItemId) return it;
-        return { ...it, responsables: it.responsables.concat([{ id, nombre, firmaBase64: firma }]) };
-      }));
-      cerrarModal();
+      if (modalTargetIdx === null) return;
+      const actuales = itemsWatch[modalTargetIdx]?.responsables || [];
+      setValue(
+        `items.${modalTargetIdx}.responsables`,
+        actuales.concat([{ id, nombre, firmaBase64: firma }])
+      );
+      toast.success("Co-responsable agregado");
+      cerrarDrawer();
       return;
     }
 
-    // update: agregar co-responsable tardío a folio existente
     setGuardandoCoResp(true);
     try {
       const res = await apiResp<{ success: boolean; error?: string }>("agregarCoRespTardio", {
-        data: { folio: modalFolio, codigoItem: modalCod, empleadoId: id, empleadoNombre: nombre, firmaBase64: firma },
+        data: {
+          folio: modalFolio,
+          codigoItem: modalCod,
+          empleadoId: id,
+          empleadoNombre: nombre,
+          firmaBase64: firma,
+        },
       });
-      if (res.success) { showToast("Co-responsable agregado"); cerrarModal(); }
-      else showToast("Error: " + (res.error || "Desconocido"), "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-    finally { setGuardandoCoResp(false); }
-  };
-
-  const buscarFolio = async () => {
-    const f = folioBuscar.trim();
-    if (!f) { showToast("Ingrese un folio", "error"); return; }
-    try {
-      const res = await apiResp<{ success: boolean; datos?: DatosBusquedaFolio[]; message?: string }>("buscarFolioResp", { folio: f });
-      if (!res.success) { setResultadoBusqueda([]); showToast(res.message || "No encontrado", "error"); return; }
-      setResultadoBusqueda(res.datos || []);
-      if (!res.datos?.length) showToast("Sin resultados", "info");
-    } catch (e) { showToast((e as Error).message, "error"); }
-  };
-
-  const enviarResponsiva = async () => {
-    const empIdV = empId.trim();
-    let empNomV = empNombre.trim();
-    if (!empNomV && empIdV) {
-      const emp = buscarEmpleado(empIdV);
-      if (emp) { empNomV = emp.nombre; setEmpNombre(emp.nombre); }
-    }
-    if (!empIdV || !empNomV) { showToast("Seleccione un empleado", "error"); return; }
-    if (!area) { showToast("Seleccione un área", "error"); return; }
-    const itemsValidos = items.filter((i) => i.cod);
-    if (!itemsValidos.length) { showToast("Agregue al menos un material con código", "error"); return; }
-    if (!padMainRef.current || padMainRef.current.isEmpty()) { showToast("La firma del responsable es obligatoria", "error"); return; }
-
-    setEnviando(true);
-    try {
-      const itemsFinal = await Promise.all(itemsValidos.map(async (h) => ({
-        cant: h.cant || 1, cod: h.cod, desc: h.desc, obs: h.obs,
-        fotoBase64: h.fotoB64 || null, responsables: h.responsables,
-      })));
-      const res = await apiResp<{ success: boolean; id?: string; error?: string; message?: string; pdfUrl?: string }>(
-        "procesarResponsiva",
-        {
-          form: {
-            empleadoId: empIdV, empleadoNombre: empNomV, area, linea,
-            firmaBase64: padMainRef.current.toDataURL(),
-            jsonItems: JSON.stringify(itemsFinal),
-          },
-        }
-      );
       if (res.success) {
-        showToast(`Responsiva registrada: ${res.id}`, "success");
-        setEmpId(""); setEmpNombre(""); setItems([]);
-        padMainRef.current?.clear();
-        setTimeout(agregarItem, 100);
-      } else showToast("Error: " + (res.error || res.message || "Desconocido"), "error");
-    } catch (e) { showToast((e as Error).message, "error"); }
-    finally { setEnviando(false); }
+        toast.success("Co-responsable agregado al folio");
+        queryClient.invalidateQueries({ queryKey: ["responsiva_folio", folioConsultado] });
+        cerrarDrawer();
+      } else {
+        toast.error("Error: " + (res.error || "Desconocido"));
+      }
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setGuardandoCoResp(false);
+    }
   };
 
-  const empSuggestions = data && empId.trim()
-    ? data.empleados.filter((e) => {
-        const v = empId.trim().toUpperCase();
-        return e.id.toUpperCase().includes(v) || e.nombre.toUpperCase().includes(v);
-      }).slice(0, 8)
-    : [];
+  const ejecutarBusquedaFolio = () => {
+    const f = folioInput.trim().toUpperCase();
+    if (!f) {
+      toast.error("Ingresa un folio para buscar");
+      return;
+    }
+    if (f === folioConsultado) {
+      queryClient.invalidateQueries({ queryKey: ["responsiva_folio", f] });
+    } else {
+      setFolioConsultado(f);
+    }
+  };
+
+  const onSubmitResponsiva = async (values: ResponsivaFormValues) => {
+    if (!padMainRef.current || padMainRef.current.isEmpty()) {
+      toast.error("La firma del responsable es obligatoria");
+      return;
+    }
+
+    try {
+      const itemsFinal = values.items.map((h) => ({
+        cant: h.cant,
+        cod: h.cod.trim(),
+        desc: h.desc.trim(),
+        obs: h.obs.trim(),
+        fotoBase64: h.fotoB64 || null,
+        responsables: h.responsables,
+      }));
+
+      const res = await apiResp<{
+        success: boolean;
+        id?: string;
+        error?: string;
+        message?: string;
+        pdfUrl?: string;
+      }>("procesarResponsiva", {
+        form: {
+          empleadoId: values.empId.trim(),
+          empleadoNombre: values.empNombre.trim(),
+          area: values.area,
+          linea: values.linea,
+          firmaBase64: padMainRef.current.toDataURL(),
+          jsonItems: JSON.stringify(itemsFinal),
+        },
+      });
+
+      if (res.success) {
+        toast.success(`Responsiva registrada: ${res.id}`);
+        if (res.id) {
+          setHistorialPdfs((prev) => [
+            { id: res.id!, url: res.pdfUrl, titular: values.empNombre.trim() },
+            ...prev,
+          ]);
+        }
+        reset({
+          empId: "",
+          empNombre: "",
+          area: "",
+          linea: "",
+          items: [itemVacio()],
+        });
+        padMainRef.current?.clear();
+      } else {
+        toast.error("Error: " + (res.error || res.message || "Desconocido"));
+      }
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const empSuggestions =
+    data && empIdVal.trim() && !empNombreVal
+      ? data.empleados
+          .filter((e) => {
+            const v = empIdVal.trim().toUpperCase();
+            return e.id.toUpperCase().includes(v) || e.nombre.toUpperCase().includes(v);
+          })
+          .slice(0, 8)
+      : [];
 
   return (
-    <div className="max-w-5xl mx-auto p-4 space-y-4">
-      <h1 className="text-xl font-bold text-slate-800">Carta Responsiva</h1>
+    <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-blue-600 text-white shadow-sm">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Carta Responsiva</h1>
+            <p className="text-xs text-slate-500">Asignación y resguardo de herramienta / equipo</p>
+          </div>
+        </div>
+        {cargandoCatalogos && (
+          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+            Cargando catálogos...
+          </span>
+        )}
+      </div>
+
+      {/* Historial de PDFs emitidos en la sesión */}
+      {historialPdfs.length > 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              Responsivas emitidas en esta sesión ({historialPdfs.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setHistorialPdfs([])}
+              className="text-xs text-emerald-700 hover:underline"
+            >
+              Limpiar historial
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {historialPdfs.map((doc) => (
+              <div
+                key={doc.id}
+                className="flex items-center gap-2 bg-white border border-emerald-200 rounded-lg px-3 py-1.5 text-xs"
+              >
+                <span className="font-mono font-bold text-emerald-800">{doc.id}</span>
+                <span className="text-slate-600 truncate max-w-[140px]">{doc.titular}</span>
+                {doc.url && (
+                  <a
+                    href={doc.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 text-white rounded font-semibold hover:bg-emerald-700"
+                  >
+                    PDF <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-slate-200">
-        <button onClick={() => setTab("nueva")}
-          className={"px-4 py-2 text-sm font-bold border-b-2 " + (tab === "nueva" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-700")}>
-          ➕ Nueva Responsiva
+        <button
+          type="button"
+          onClick={() => setTab("nueva")}
+          className={
+            "flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold border-b-2 transition " +
+            (tab === "nueva"
+              ? "border-blue-600 text-blue-600"
+              : "border-transparent text-slate-500 hover:text-slate-700")
+          }
+        >
+          <Plus className="w-4 h-4" />
+          Nueva Responsiva
         </button>
-        <button onClick={() => setTab("buscar")}
-          className={"px-4 py-2 text-sm font-bold border-b-2 " + (tab === "buscar" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-700")}>
-          🔎 Buscar / Co-Resp
+        <button
+          type="button"
+          onClick={() => setTab("buscar")}
+          className={
+            "flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold border-b-2 transition " +
+            (tab === "buscar"
+              ? "border-blue-600 text-blue-600"
+              : "border-transparent text-slate-500 hover:text-slate-700")
+          }
+        >
+          <Search className="w-4 h-4" />
+          Buscar / Co-Resp
         </button>
       </div>
 
       {/* TAB: Nueva */}
       {tab === "nueva" && (
-        <div className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmitResponsiva)} className="space-y-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">👤 Responsable Principal</div>
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+              <UserCheck className="w-4 h-4 text-blue-600" />
+              Responsable Principal
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
               <div className="md:col-span-2 relative">
-                <label className={LBL}>No. Empleado</label>
-                <input value={empId} onChange={(e) => onEmpIdChange(e.target.value)}
-                  placeholder="Buscar ID…" className={INP + " uppercase"} autoComplete="off" />
+                <label className={LBL}>No. Empleado *</label>
+                <input
+                  value={empIdVal}
+                  onChange={(e) => onEmpIdInput(e.target.value)}
+                  placeholder="Buscar ID o nombre…"
+                  className={INP + " uppercase"}
+                  autoComplete="off"
+                />
+                {errors.empId && (
+                  <p className="text-[11px] text-red-600 mt-1">{errors.empId.message}</p>
+                )}
                 {empSuggestions.length > 0 && (
                   <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
                     {empSuggestions.map((e) => (
-                      <button key={e.id} onClick={() => { setEmpId(e.id); setEmpNombre(e.nombre); }}
-                        className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-xs border-b border-slate-100 last:border-0">
+                      <button
+                        type="button"
+                        key={e.id}
+                        onClick={() => {
+                          setValue("empId", e.id, { shouldValidate: true });
+                          setValue("empNombre", e.nombre, { shouldValidate: true });
+                        }}
+                        className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-xs border-b border-slate-100 last:border-0"
+                      >
                         <span className="font-mono font-bold text-blue-600">{e.id}</span> — {e.nombre}
                       </button>
                     ))}
                   </div>
                 )}
               </div>
-              <div className="md:col-span-2"><label className={LBL}>Nombre</label>
-                <input value={empNombre} readOnly className={INP + " bg-slate-50"} /></div>
-              <div><label className={LBL}>Área</label>
-                <select value={area} onChange={(e) => setArea(e.target.value)} className={INP + " bg-white"}>
+
+              <div className="md:col-span-2">
+                <label className={LBL}>Nombre *</label>
+                <input
+                  {...register("empNombre")}
+                  readOnly
+                  className={INP + " bg-slate-50"}
+                />
+                {errors.empNombre && !errors.empId && (
+                  <p className="text-[11px] text-red-600 mt-1">{errors.empNombre.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className={LBL}>Área *</label>
+                <select {...register("area")} className={INP + " bg-white"}>
                   <option value="">Área…</option>
-                  {(data?.areas || []).map((a) => <option key={a} value={a}>{a}</option>)}
-                </select></div>
-              <div><label className={LBL}>Línea</label>
-                <select value={linea} onChange={(e) => setLinea(e.target.value)} className={INP + " bg-white"}>
+                  {(data?.areas || []).map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+                {errors.area && (
+                  <p className="text-[11px] text-red-600 mt-1">{errors.area.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className={LBL}>Línea</label>
+                <select {...register("linea")} className={INP + " bg-white"}>
                   <option value="">Línea…</option>
-                  {(data?.lineas || []).map((l) => <option key={l} value={l}>{l}</option>)}
-                </select></div>
+                  {(data?.lineas || []).map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
             <div className="flex items-center justify-between mb-3">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">🛠️ Materiales</div>
-              <button onClick={agregarItem} className="px-3 py-1 bg-green-600 text-white rounded-lg text-xs font-bold">➕ Agregar</button>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                <Wrench className="w-4 h-4 text-blue-600" />
+                Materiales ({fields.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => append(itemVacio())}
+                className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Agregar
+              </button>
             </div>
+
             <div className="space-y-3">
-              {items.map((it) => (
-                <div key={it.id} className="bg-white border border-slate-200 border-l-4 border-l-blue-500 rounded-lg p-3 relative">
-                  <button onClick={() => eliminarItem(it.id)} className="absolute top-2 right-2 text-red-500 hover:text-red-700">✕</button>
-                  <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-                    <div><label className={LBL}>Cant.</label>
-                      <input type="number" min={1} value={it.cant}
-                        onChange={(e) => updItem(it.id, { cant: parseInt(e.target.value) || 1 })}
-                        className={INP} /></div>
-                    <div className="md:col-span-2"><label className={LBL}>Código</label>
-                      <input value={it.cod} onChange={(e) => onCodChange(it.id, e.target.value)}
-                        placeholder="Buscar…" className={INP + " uppercase"} autoComplete="off" /></div>
-                    <div className="md:col-span-3"><label className={LBL}>Descripción</label>
-                      <input value={it.desc} disabled={it.descLocked}
-                        onChange={(e) => updItem(it.id, { desc: e.target.value.toUpperCase() })}
-                        className={INP + (it.descLocked ? " bg-slate-50" : "") + " uppercase"} /></div>
-                    <div className="md:col-span-6"><label className={LBL}>Observaciones</label>
-                      <input value={it.obs} onChange={(e) => updItem(it.id, { obs: e.target.value.toUpperCase() })}
-                        className={INP + " uppercase"} /></div>
-                    <div className="md:col-span-3">
-                      <label className={LBL}>📷 Foto Evidencia</label>
-                      <input type="file" accept="image/*" id={"foto-" + it.id} style={{ display: "none" }}
-                        onChange={(e) => { onFotoSeleccionada(it.id, e.target.files?.[0] || null); e.target.value = ""; }} />
-                      <div className="flex gap-2">
-                        <button type="button"
-                          onClick={() => { const inp = document.getElementById("foto-" + it.id) as HTMLInputElement; inp?.setAttribute("capture", "camera"); inp?.click(); }}
-                          className="flex-1 px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-bold">📷 Cámara</button>
-                        <button type="button"
-                          onClick={() => { const inp = document.getElementById("foto-" + it.id) as HTMLInputElement; inp?.removeAttribute("capture"); inp?.click(); }}
-                          className="flex-1 px-3 py-1.5 border border-slate-300 rounded text-xs font-semibold">🖼️ Galería</button>
+              {fields.map((field, idx) => {
+                const it = itemsWatch[idx] || field;
+                const codQuery = (it.cod || "").trim().toUpperCase();
+                const codSuggestions =
+                  itemCodFocus === idx && codQuery.length >= 2 && !it.descLocked && data?.inventario
+                    ? data.inventario
+                        .filter(
+                          (inv) =>
+                            inv.cod.toUpperCase().includes(codQuery) ||
+                            inv.desc.toUpperCase().includes(codQuery)
+                        )
+                        .slice(0, 8)
+                    : [];
+
+                return (
+                  <div
+                    key={field.id}
+                    className="bg-white border border-slate-200 border-l-4 border-l-blue-500 rounded-lg p-3 relative"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (fields.length <= 1) {
+                          toast.error("Mínimo 1 material");
+                          return;
+                        }
+                        remove(idx);
+                      }}
+                      title="Eliminar material"
+                      className="absolute top-2.5 right-2.5 p-1 text-slate-400 hover:text-red-600 rounded"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+
+                    <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+                      <div>
+                        <label className={LBL}>Cant. *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          {...register(`items.${idx}.cant`)}
+                          className={INP}
+                        />
+                        {errors.items?.[idx]?.cant && (
+                          <p className="text-[11px] text-red-600 mt-1">
+                            {errors.items[idx]?.cant?.message}
+                          </p>
+                        )}
                       </div>
-                      {it.fotoFile && <div className="text-xs text-green-600 mt-1">✅ {it.fotoFile.name}</div>}
-                    </div>
-                    <div className="md:col-span-3">
-                      <label className={LBL}>👥 Co-Responsables</label>
-                      <div className="border border-slate-200 rounded-lg p-2 bg-slate-50 min-h-[42px] flex items-center flex-wrap gap-1">
-                        {it.responsables.length === 0 && <span className="text-xs text-slate-400 italic">Nadie</span>}
-                        {it.responsables.map((r, i) => (
-                          <span key={i} className="inline-flex items-center gap-1 bg-slate-800 text-white text-xs px-2 py-0.5 rounded-full">
-                            {r.nombre.split(" ")[0]}
-                            <button onClick={() => borrarCoResp(it.id, i)} className="hover:text-red-300">✕</button>
-                          </span>
-                        ))}
-                        <button onClick={() => abrirModalNuevo(it.id)}
-                          className="ml-auto px-2 py-1 border border-slate-400 rounded text-xs font-semibold hover:bg-white">➕</button>
+
+                      <div className="md:col-span-2 relative">
+                        <label className={LBL}>Código *</label>
+                        <input
+                          value={it.cod || ""}
+                          onFocus={() => setItemCodFocus(idx)}
+                          onBlur={() => window.setTimeout(() => setItemCodFocus(null), 150)}
+                          onChange={(e) => onCodInput(idx, e.target.value)}
+                          placeholder="Buscar código o desc…"
+                          className={INP + " uppercase"}
+                          autoComplete="off"
+                        />
+                        {errors.items?.[idx]?.cod && (
+                          <p className="text-[11px] text-red-600 mt-1">
+                            {errors.items[idx]?.cod?.message}
+                          </p>
+                        )}
+                        {codSuggestions.length > 0 && (
+                          <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                            {codSuggestions.map((inv) => (
+                              <button
+                                type="button"
+                                key={inv.cod}
+                                onMouseDown={() => seleccionarSugerenciaCod(idx, inv)}
+                                className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-xs border-b border-slate-100 last:border-0"
+                              >
+                                <span className="font-mono font-bold text-blue-600">{inv.cod}</span> —{" "}
+                                <span className="text-slate-700">{inv.desc}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className={LBL}>Descripción *</label>
+                        <input
+                          {...register(`items.${idx}.desc`)}
+                          disabled={it.descLocked}
+                          onChange={(e) =>
+                            setValue(`items.${idx}.desc`, e.target.value.toUpperCase(), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className={INP + (it.descLocked ? " bg-slate-50" : "") + " uppercase"}
+                        />
+                        {errors.items?.[idx]?.desc && (
+                          <p className="text-[11px] text-red-600 mt-1">
+                            {errors.items[idx]?.desc?.message}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="md:col-span-6">
+                        <label className={LBL}>Observaciones</label>
+                        <input
+                          {...register(`items.${idx}.obs`)}
+                          onChange={(e) =>
+                            setValue(`items.${idx}.obs`, e.target.value.toUpperCase())
+                          }
+                          className={INP + " uppercase"}
+                        />
+                      </div>
+
+                      {/* Foto Evidencia + Miniatura */}
+                      <div className="md:col-span-3">
+                        <label className={LBL}>Foto Evidencia</label>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          id={"foto-" + field.id}
+                          style={{ display: "none" }}
+                          onChange={(e) => {
+                            onFotoSeleccionada(idx, e.target.files?.[0] || null);
+                            e.target.value = "";
+                          }}
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const inp = document.getElementById("foto-" + field.id) as HTMLInputElement;
+                              inp?.setAttribute("capture", "environment");
+                              inp?.click();
+                            }}
+                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold hover:bg-blue-700 transition"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            Cámara
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const inp = document.getElementById("foto-" + field.id) as HTMLInputElement;
+                              inp?.removeAttribute("capture");
+                              inp?.click();
+                            }}
+                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50 transition"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            Galería
+                          </button>
+                        </div>
+
+                        {it.fotoB64 && (
+                          <div className="mt-2 flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                            <img
+                              src={it.fotoB64}
+                              alt="Evidencia"
+                              className="w-12 h-12 object-cover rounded border border-slate-300"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-medium text-emerald-700 truncate">
+                                {it.fotoNombre || "Foto adjunta"}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => onFotoSeleccionada(idx, null)}
+                                className="inline-flex items-center gap-1 text-[11px] text-red-600 hover:underline mt-0.5"
+                              >
+                                <Trash2 className="w-3 h-3" /> Quitar foto
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Co-Responsables */}
+                      <div className="md:col-span-3">
+                        <label className={LBL}>Co-Responsables</label>
+                        <div className="border border-slate-200 rounded-lg p-2 bg-slate-50 min-h-[42px] flex items-center flex-wrap gap-1.5">
+                          {(it.responsables || []).length === 0 && (
+                            <span className="text-xs text-slate-400 italic flex items-center gap-1">
+                              <Users className="w-3.5 h-3.5" /> Ninguno
+                            </span>
+                          )}
+                          {(it.responsables || []).map((r, rIdx) => (
+                            <span
+                              key={rIdx}
+                              className="inline-flex items-center gap-1 bg-slate-800 text-white text-xs px-2.5 py-0.5 rounded-full"
+                            >
+                              {r.nombre.split(" ")[0]}
+                              <button
+                                type="button"
+                                onClick={() => borrarCoResp(idx, rIdx)}
+                                className="hover:text-red-300"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => abrirDrawerNuevo(idx)}
+                            className="ml-auto flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-300 rounded-md text-xs font-semibold hover:bg-slate-100"
+                          >
+                            <Plus className="w-3 h-3" /> Añadir
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           <div className="bg-white rounded-xl border-2 border-amber-400 shadow-sm p-4">
-            <div className="text-xs font-bold text-amber-600 uppercase tracking-wider mb-2">✍️ Firma del Responsable</div>
-            <canvas ref={canvasMainRef} className="w-full h-40 border-2 border-dashed border-slate-300 rounded-lg bg-white block" />
-            <button onClick={() => padMainRef.current?.clear()}
-              className="mt-2 px-3 py-1 border border-slate-300 rounded text-xs font-semibold hover:bg-slate-50">Limpiar</button>
+            <div className="flex items-center justify-between mb-2">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-amber-700 uppercase tracking-wider">
+                <PenTool className="w-4 h-4" />
+                Firma del Responsable *
+              </span>
+              <button
+                type="button"
+                onClick={() => padMainRef.current?.clear()}
+                className="flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Limpiar
+              </button>
+            </div>
+            <canvas
+              ref={canvasMainRef}
+              className="w-full h-40 border-2 border-dashed border-slate-300 rounded-lg bg-white block"
+            />
           </div>
 
-          <button onClick={enviarResponsiva} disabled={enviando}
-            className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-base hover:bg-blue-700 disabled:opacity-50">
-            {enviando ? "…" : "📨 Registrar y Enviar"}
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full py-3.5 bg-blue-600 text-white rounded-xl font-bold text-base hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20 transition"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Registrando y generando PDF…
+              </>
+            ) : (
+              <>
+                <Send className="w-5 h-5" />
+                Registrar y Enviar Responsiva
+              </>
+            )}
           </button>
-        </div>
+        </form>
       )}
 
       {/* TAB: Buscar / Co-Resp */}
       {tab === "buscar" && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">🔎 Buscar Folio</div>
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
+            <Search className="w-4 h-4 text-blue-600" />
+            Buscar Folio Existente
+          </div>
           <div className="flex gap-2">
-            <input value={folioBuscar} onChange={(e) => setFolioBuscar(e.target.value.toUpperCase())}
-              onKeyDown={(e) => { if (e.key === "Enter") buscarFolio(); }}
-              placeholder="Ej. CR105" className={INP + " uppercase"} />
-            <button onClick={buscarFolio} className="px-5 py-1.5 bg-blue-600 text-white rounded-lg font-bold text-sm">Buscar</button>
+            <input
+              value={folioInput}
+              onChange={(e) => setFolioInput(e.target.value.toUpperCase())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") ejecutarBusquedaFolio();
+              }}
+              placeholder="Ej. CR105"
+              className={INP + " uppercase"}
+            />
+            <button
+              type="button"
+              onClick={ejecutarBusquedaFolio}
+              disabled={buscandoFolio}
+              className="flex items-center gap-1.5 px-5 py-2 bg-blue-600 text-white rounded-lg font-bold text-sm disabled:opacity-50"
+            >
+              {buscandoFolio ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              Buscar
+            </button>
           </div>
           {resultadoBusqueda && (
             <div className="space-y-2 mt-2">
               {resultadoBusqueda.length === 0 && (
-                <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm">No encontrado</div>
+                <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm text-amber-900">
+                  No se encontraron registros para el folio {folioConsultado}.
+                </div>
               )}
               {resultadoBusqueda.map((d, i) => (
-                <div key={i} className="flex items-center justify-between bg-white border border-slate-200 rounded-lg p-3">
+                <div
+                  key={i}
+                  className="flex items-center justify-between bg-white border border-slate-200 rounded-lg p-3"
+                >
                   <div>
-                    <strong className="text-blue-600">{d.cod}</strong> — {d.desc}
+                    <strong className="font-mono text-blue-600">{d.cod}</strong> — {d.desc}
                     <div className="text-xs text-slate-500">{d.titular}</div>
                   </div>
-                  <button onClick={() => abrirModalUpdate(d.folio, d.cod)}
-                    className="px-3 py-1.5 bg-slate-800 text-white rounded text-xs font-bold">➕ Agregar Persona</button>
+                  <button
+                    type="button"
+                    onClick={() => abrirDrawerUpdate(d.folio, d.cod)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-900"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Agregar Co-Responsable
+                  </button>
                 </div>
               ))}
             </div>
@@ -419,52 +952,83 @@ export function CartaResponsiva() {
         </div>
       )}
 
-      {/* Modal Co-Responsable */}
-      {modalOpen && (
-        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-5">
+      {/* Drawer Táctil (Vaul) para Firma Co-Responsable */}
+      <Drawer.Root open={drawerOpen} onOpenChange={(open) => !open && cerrarDrawer()}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 bg-black/55 z-50" />
+          <Drawer.Content className="bg-white flex flex-col rounded-t-2xl fixed bottom-0 left-0 right-0 z-50 max-w-lg mx-auto p-5 outline-none shadow-2xl">
+            <div className="mx-auto w-12 h-1.5 flex-shrink-0 rounded-full bg-slate-300 mb-4" />
             <div className="flex justify-between items-center mb-3">
-              <h3 className="font-bold">Firma Co-Responsable</h3>
-              <button onClick={cerrarModal} className="text-slate-500">✕</button>
+              <Drawer.Title className="font-bold text-slate-900 flex items-center gap-2">
+                <PenTool className="w-4 h-4 text-blue-600" />
+                Firma Co-Responsable
+              </Drawer.Title>
+              <button
+                type="button"
+                onClick={cerrarDrawer}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
+
             <div className="grid grid-cols-5 gap-2 mb-3">
-              <div className="col-span-2"><label className={LBL}>No. Empleado</label>
-                <input value={modalEmpId}
+              <div className="col-span-2">
+                <label className={LBL}>No. Empleado</label>
+                <input
+                  value={modalEmpId}
                   onChange={(e) => {
                     setModalEmpId(e.target.value);
                     const emp = data ? buscarEmpleado(e.target.value) : null;
                     setModalEmpNombre(emp ? emp.nombre : "");
                   }}
-                  className={INP + " uppercase"} autoComplete="off" /></div>
-              <div className="col-span-3"><label className={LBL}>Nombre</label>
-                <input value={modalEmpNombre} readOnly className={INP + " bg-slate-50"} /></div>
+                  placeholder="ID…"
+                  className={INP + " uppercase"}
+                  autoComplete="off"
+                />
+              </div>
+              <div className="col-span-3">
+                <label className={LBL}>Nombre</label>
+                <input value={modalEmpNombre} readOnly className={INP + " bg-slate-50"} />
+              </div>
             </div>
-            <label className={LBL}>Firma</label>
-            <canvas ref={canvasModalRef} className="w-full h-36 border-2 border-dashed border-slate-300 rounded-lg bg-white block" />
-            <div className="flex justify-between mt-3">
-              <button onClick={() => padModalRef.current?.clear()}
-                className="px-3 py-1.5 border border-slate-300 rounded text-xs font-semibold">Borrar firma</button>
-              <button onClick={guardarCoResp} disabled={guardandoCoResp}
-                className="px-4 py-1.5 bg-slate-800 text-white rounded text-sm font-bold disabled:opacity-50">
-                {guardandoCoResp ? "…" : "Guardar"}
+
+            <div className="flex items-center justify-between mb-1">
+              <label className={LBL}>Firma táctil *</label>
+              <button
+                type="button"
+                onClick={() => padModalRef.current?.clear()}
+                className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" /> Borrar firma
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            <canvas
+              ref={canvasModalRef}
+              className="w-full h-40 border-2 border-dashed border-slate-300 rounded-lg bg-white block"
+            />
 
-      {/* Toast inline */}
-      {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] w-[90%] max-w-[360px] pointer-events-none">
-          <div className={"rounded-xl px-4 py-3 font-semibold text-sm flex items-center gap-2 shadow-lg " +
-            (toast.type === "success" ? "bg-green-50 text-green-800 border border-green-300"
-              : toast.type === "error" ? "bg-red-50 text-red-800 border border-red-300"
-              : "bg-blue-50 text-blue-800 border border-blue-300")}>
-            <span>{toast.type === "success" ? "✅" : toast.type === "error" ? "⛔" : "ℹ️"}</span>
-            <span>{toast.msg}</span>
-          </div>
-        </div>
-      )}
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={cerrarDrawer}
+                className="px-4 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={guardarCoResp}
+                disabled={guardandoCoResp}
+                className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-xl text-sm font-bold disabled:opacity-50"
+              >
+                {guardandoCoResp && <Loader2 className="w-4 h-4 animate-spin" />}
+                Guardar Firma
+              </button>
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
     </div>
   );
 }

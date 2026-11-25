@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useState, useEffect } from "react";
 import { Download, X, Calculator } from "lucide-react";
 import { doc, getDoc } from "firebase/firestore";
@@ -146,7 +147,7 @@ export async function imprimirFormatoSolicitud(params: {
     });
   } catch (error) {
     console.error("Error al cargar el formato:", error);
-    alert("Error al generar el PDF.");
+    toast.error("Error al generar el PDF.");
   }
 }
 
@@ -211,7 +212,7 @@ export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Pro
 
   const generarPDF = async () => {
     if (!fechaInicio || !fechaFin || !dias || tramos.length === 0) {
-      alert("Por favor, llena correctamente las fechas del periodo.");
+      toast.warning("Por favor, llena correctamente las fechas del periodo.");
       return;
     }
 
@@ -234,7 +235,7 @@ export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Pro
 
     if (error) {
       setGuardando(false);
-      alert("Error al guardar el historial: " + error.message);
+      toast.error("Error al guardar el historial: " + error.message);
       return;
     }
 

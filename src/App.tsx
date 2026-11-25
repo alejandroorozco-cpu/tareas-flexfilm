@@ -47,6 +47,8 @@ import { PaginaRespuestasRfq } from "@/features/compras/PaginaRespuestasRfq";
 import { PaginaHistorialTiempoExtra } from "@/features/tiempoExtra/PaginaHistorialTiempoExtra";
 import { PaginaVerificacion } from "@/features/verificacion_stock/PaginaVerificacion";
 import { PaginaEmpaque } from "@/features/empaque/PaginaEmpaque";
+import { PaginaValesManuales } from "@/features/vales_manuales";
+import { PaginaBitacoraVales } from "@/features/bitacora_vales";
 
 export default function App() {
   useAuthListener();
@@ -111,10 +113,12 @@ export default function App() {
             <Route path="/operador/equipos/escanear" element={<PaginaEscanearQr />} />
             <Route path="/operador/tiempo-extra/historial" element={<PaginaHistorialTiempoExtra />} />
             <Route path="/operador/auditoria" element={<PaginaAuditoria />} />
+            <Route path="/operador/vales-manuales" element={<PaginaValesManuales />} />
+            <Route path="/operador/bitacora-vales" element={<PaginaBitacoraVales />} />
           </Route>
         </Route>
 
-        {/* Grupo: Auditoría (Todos los roles) */}
+        {/* Grupo: AuditorÃƒÂ­a (Todos los roles) */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "auditor", "auditado", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/auditoria" element={<PaginaAuditoria />} />
@@ -127,6 +131,8 @@ export default function App() {
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/stock" element={<PaginaStock />} />
             <Route path="/supervisor/empaque" element={<PaginaEmpaque />} />
+            <Route path="/supervisor/vales-manuales" element={<PaginaValesManuales />} />
+            <Route path="/supervisor/bitacora-vales" element={<PaginaBitacoraVales />} />
           </Route>
         </Route>
         {/* Grupo: Usuarios (SOLO Admin y Auditor) */}
@@ -136,7 +142,7 @@ export default function App() {
           </Route>
         </Route>
 
-        {/* Grupo: Configuración (SOLO Admin) */}
+        {/* Grupo: ConfiguraciÃƒÂ³n (SOLO Admin) */}
         <Route element={<RutaProtegida rolesPermitidos={["admin", "supervisor", "operador", "auditor", "comprador"]} />}>
           <Route element={<PanelLayout />}>
             <Route path="/supervisor/vacaciones" element={<PaginaVacaciones />} />

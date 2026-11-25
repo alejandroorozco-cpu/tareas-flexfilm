@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -378,6 +378,7 @@ export function PaginaRespuestasRfq() {
       {modalComparar && (
         <ModalCompararCotizaciones
           rfqsSeleccionados={Array.from(seleccionados)}
+          rfqFiltroBase={decodeURIComponent(rfqNo || "")}
           onClose={() => setModalComparar(false)}
         />
       )}

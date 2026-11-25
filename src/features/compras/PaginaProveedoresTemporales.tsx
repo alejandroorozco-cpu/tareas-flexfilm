@@ -1,5 +1,7 @@
-﻿import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as XLSX from "xlsx";
 import {
   ArrowLeft,
   Plus,
@@ -11,6 +13,8 @@ import {
   Phone,
   User,
   Building2,
+  AlertTriangle,
+  FileSpreadsheet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
@@ -21,20 +25,20 @@ import { ModalEditarProveedorTemporal } from "./ModalEditarProveedorTemporal";
 
 export function PaginaProveedoresTemporales() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { usuario } = useAuthStore();
 
-  const [proveedores, setProveedores] = useState<ProveedorTemporal[]>([]);
-  const [cargando, setCargando] = useState(true);
   const [busqueda, setBusqueda] = useState("");
   const [modalCrear, setModalCrear] = useState(false);
   const [modalEditar, setModalEditar] = useState<ProveedorTemporal | null>(null);
-  const [eliminando, setEliminando] = useState<number | null>(null);
+  const [provADesactivar, setProvADesactivar] = useState<ProveedorTemporal | null>(null);
+  const [desactivando, setDesactivando] = useState(false);
 
   const puedeEditar = usuario?.rol === "admin" || usuario?.rol === "comprador";
 
-  async function cargar() {
-    setCargando(true);
-    try {
+  const { data: proveedores = [], isLoading: cargando } = useQuery({
+    queryKey: ["compras_proveedores_temporales"],
+    queryFn: async () => {
       const { data, error } = await supabase
         .from("proveedores_temporales")
         .select("*")
@@ -42,40 +46,32 @@ export function PaginaProveedoresTemporales() {
         .order("vendor_name", { ascending: true });
 
       if (error) throw error;
-      setProveedores(data || []);
-    } catch (e: any) {
-      console.error(e);
-      toast.error("Error al cargar: " + e.message);
-    } finally {
-      setCargando(false);
-    }
-  }
+      return (data || []) as ProveedorTemporal[];
+    },
+  });
 
-  useEffect(() => {
-    cargar();
-  }, []);
+  const refrescar = () =>
+    queryClient.invalidateQueries({ queryKey: ["compras_proveedores_temporales"] });
 
-  async function eliminar(prov: ProveedorTemporal) {
-    if (!confirm(`¿Desactivar "${prov.vendor_name}"?\n\nPodrás reactivarlo después editándolo.`)) {
-      return;
-    }
-
-    setEliminando(prov.id);
+  async function confirmarDesactivar() {
+    if (!provADesactivar) return;
+    setDesactivando(true);
     try {
       const { error } = await supabase
         .from("proveedores_temporales")
         .update({ activo: false })
-        .eq("id", prov.id);
+        .eq("id", provADesactivar.id);
 
       if (error) throw error;
 
       toast.success("Proveedor desactivado");
-      cargar();
+      setProvADesactivar(null);
+      refrescar();
     } catch (e: any) {
       console.error(e);
       toast.error("Error: " + e.message);
     } finally {
-      setEliminando(null);
+      setDesactivando(false);
     }
   }
 
@@ -88,6 +84,25 @@ export function PaginaProveedoresTemporales() {
       p.contact_person_name?.toLowerCase().includes(q)
     );
   });
+
+  const exportarExcel = () => {
+    if (filtrados.length === 0) {
+      toast.warning("No hay proveedores para exportar.");
+      return;
+    }
+    const filas = filtrados.map((p) => ({
+      Proveedor: p.vendor_name,
+      Email: p.email_address,
+      Teléfono: p.phone_number || "",
+      Contacto: p.contact_person_name || "",
+      Notas: p.notas || "",
+    }));
+    const ws = XLSX.utils.json_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Proveedores_Temporales");
+    XLSX.writeFile(wb, `Proveedores_Temporales_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success("Listado exportado a Excel.");
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1400px] mx-auto">
@@ -111,15 +126,24 @@ export function PaginaProveedoresTemporales() {
               {filtrados.length !== proveedores.length && ` de ${proveedores.length}`}
             </p>
           </div>
-          {puedeEditar && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setModalCrear(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition"
+              onClick={exportarExcel}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition shadow-sm"
             >
-              <Plus className="w-4 h-4" />
-              Nuevo proveedor
+              <FileSpreadsheet className="w-4 h-4" />
+              Excel
             </button>
-          )}
+            {puedeEditar && (
+              <button
+                onClick={() => setModalCrear(true)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition"
+              >
+                <Plus className="w-4 h-4" />
+                Nuevo proveedor
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -213,16 +237,11 @@ export function PaginaProveedoresTemporales() {
                       <Pencil className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => eliminar(prov)}
-                      disabled={eliminando === prov.id}
-                      className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 transition disabled:opacity-50"
+                      onClick={() => setProvADesactivar(prov)}
+                      className="p-2 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 transition"
                       title="Desactivar"
                     >
-                      {eliminando === prov.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-4 h-4" />
-                      )}
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 )}
@@ -238,7 +257,7 @@ export function PaginaProveedoresTemporales() {
           onClose={() => setModalCrear(false)}
           onCreado={() => {
             setModalCrear(false);
-            cargar();
+            refrescar();
           }}
         />
       )}
@@ -248,9 +267,51 @@ export function PaginaProveedoresTemporales() {
           onClose={() => setModalEditar(null)}
           onGuardado={() => {
             setModalEditar(null);
-            cargar();
+            refrescar();
           }}
         />
+      )}
+
+      {/* Modal limpio de confirmación (reemplaza confirm() nativo) */}
+      {provADesactivar && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
+          onClick={() => !desactivando && setProvADesactivar(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 text-amber-600">
+              <div className="p-2 bg-amber-100 rounded-lg">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-slate-900 text-base">
+                Desactivar proveedor temporal
+              </h3>
+            </div>
+            <p className="text-sm text-slate-600">
+              ¿Desactivar <strong>{provADesactivar.vendor_name}</strong>? Podrás reactivarlo después si lo necesitas.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setProvADesactivar(null)}
+                disabled={desactivando}
+                className="px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={confirmarDesactivar}
+                disabled={desactivando}
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50"
+              >
+                {desactivando && <Loader2 className="w-4 h-4 animate-spin" />}
+                Desactivar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

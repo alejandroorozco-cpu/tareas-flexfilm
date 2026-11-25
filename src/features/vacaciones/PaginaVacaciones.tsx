@@ -1,5 +1,8 @@
+import { toast } from "sonner";
 import { useState, useEffect } from "react";
-import { CalendarDays, Save, Trash2, Users, Gift, MinusCircle, FileText, Edit, X, AlertTriangle, Printer, History, Ban, ShieldCheck } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as XLSX from "xlsx";
+import { CalendarDays, Save, Trash2, Users, Gift, MinusCircle, FileText, Edit, X, AlertTriangle, Printer, History, Ban, ShieldCheck, FileSpreadsheet } from "lucide-react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { supabase } from "@/lib/supabase";
@@ -25,22 +28,16 @@ export function PaginaVacaciones() {
   const { usuario } = useAuthStore();
   const esAdmin = usuario?.rol === "admin";
 
+  const queryClient = useQueryClient();
   const [vista, setVista] = useState<"saldos" | "calendario" | "auditoria">("saldos");
-  const [registros, setRegistros] = useState<any[]>([]);
-  const [solicitudes, setSolicitudes] = useState<any[]>([]);
-  const [usuariosSistema, setUsuariosSistema] = useState<Usuario[]>([]);
   const [uidSeleccionado, setUidSeleccionado] = useState("");
-  const [cargando, setCargando] = useState(false);
   
   const [modalSolicitud, setModalSolicitud] = useState<any>(null);
   const [modalHistorial, setModalHistorial] = useState<any>(null);
   const [modalEditar, setModalEditar] = useState<any>(null);
   const [mostrarFormNuevo, setMostrarFormNuevo] = useState(false);
-
-  const miRegistro =
-    registros.find((r) => usuario?.noEmpleado && String(r.numero_empleado).trim() === String(usuario.noEmpleado).trim()) ||
-    registros.find((r) => usuario?.nombre && r.empleado_nombre?.toLowerCase().includes(usuario.nombre.toLowerCase())) ||
-    (!esAdmin ? registros.find((r) => r.user_id === usuario?.uid) : undefined);
+  const [modalAccion, setModalAccion] = useState<{ tipo: "cancelar" | "descontar" | "sumar" | "eliminar"; item: any; diasCalc?: number; aniosCalc?: number } | null>(null);
+  const [inputModal, setInputModal] = useState("");
   
   const [editNumero, setEditNumero] = useState("");
   const [editDepto, setEditDepto] = useState("");
@@ -52,114 +49,74 @@ export function PaginaVacaciones() {
   const [numeroEmpleado, setNumeroEmpleado] = useState("");
   const [departamento, setDepartamento] = useState("");
 
-  const cargarDatos = async () => {
-    if (!usuario) return;
-    setCargando(true);
-    
-    // 0. Obtener catálogo maestro de usuarios desde Firebase ("users")
-    let listaUsers: Usuario[] = [];
-    try {
-      const snapUsers = await getDocs(collection(db, "users"));
-      listaUsers = snapUsers.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<Usuario, "uid">) }));
-      setUsuariosSistema(listaUsers);
-    } catch (e) {
-      console.error("Error cargando users de Firebase:", e);
-    }
-
-    const sincronizarConUsers = async (listaRegs: any[]) => {
-      if (listaUsers.length === 0) return listaRegs;
-      const sincronizados = await Promise.all(
-        listaRegs.map(async (r) => {
-          const uOrig =
-            listaUsers.find((u) => r.user_id && u.uid === r.user_id) ||
-            listaUsers.find((u) => u.noEmpleado && String(u.noEmpleado).trim() === String(r.numero_empleado || "").trim()) ||
-            listaUsers.find((u) => u.nombre && u.nombre.toLowerCase().trim() === String(r.empleado_nombre || "").toLowerCase().trim());
-
-          if (!uOrig) return r;
-
-          const nombreOficial = uOrig.nombre || r.empleado_nombre;
-          const noEmpOficial = (uOrig.noEmpleado || r.numero_empleado || "").trim();
-          const deptoOficial = (uOrig.departamento || r.departamento || "").trim();
-          const uidOficial = uOrig.uid;
-
-          if (
-            r.empleado_nombre !== nombreOficial ||
-            String(r.numero_empleado || "").trim() !== noEmpOficial ||
-            String(r.departamento || "").trim() !== deptoOficial ||
-            r.user_id !== uidOficial
-          ) {
-            await supabase
-              .from("vacaciones_registros")
-              .update({
-                empleado_nombre: nombreOficial,
-                numero_empleado: noEmpOficial,
-                departamento: deptoOficial,
-                user_id: uidOficial,
-              })
-              .eq("id", r.id);
-
-            return {
-              ...r,
-              empleado_nombre: nombreOficial,
-              numero_empleado: noEmpOficial,
-              departamento: deptoOficial,
-              user_id: uidOficial,
-            };
-          }
-          return r;
-        })
-      );
-      return sincronizados;
-    };
-
-    // 1. Cargar Saldos y aplicar datos oficiales de Firebase "users"
-    if (esAdmin) {
-      const { data: regs } = await supabase
-        .from("vacaciones_registros")
-        .select("*")
-        .order("creado_en", { ascending: true });
-      const limpios = await sincronizarConUsers(regs || []);
-      setRegistros(limpios);
-    } else {
-      let { data: regs } = await supabase
-        .from("vacaciones_registros")
-        .select("*")
-        .eq("user_id", usuario.uid)
-        .order("creado_en", { ascending: true });
-
-      if ((!regs || regs.length === 0) && (usuario.noEmpleado || usuario.nombre)) {
-        const { data: todos } = await supabase
-          .from("vacaciones_registros")
-          .select("*")
-          .is("user_id", null);
-
-        const encontrado = (todos || []).find(
-          (r) =>
-            (usuario.noEmpleado && String(r.numero_empleado).trim() === String(usuario.noEmpleado).trim()) ||
-            (usuario.nombre && r.empleado_nombre?.toLowerCase().trim() === usuario.nombre.toLowerCase().trim())
-        );
-
-        if (encontrado) {
-          regs = [encontrado];
-        }
+  const { data: datosVacaciones, isLoading: cargando } = useQuery({
+    queryKey: ["vacaciones_erp", usuario?.uid, esAdmin],
+    enabled: !!usuario,
+    queryFn: async () => {
+      let listaUsers: Usuario[] = [];
+      try {
+        const snapUsers = await getDocs(collection(db, "users"));
+        listaUsers = snapUsers.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<Usuario, "uid">) }));
+      } catch (e) {
+        console.error("Error cargando users de Firebase:", e);
       }
-      const limpios = await sincronizarConUsers(regs || []);
-      setRegistros(limpios);
-    }
 
-    // 2. Cargar Solicitudes (SIEMPRE TODAS) y normalizar nombres/departamentos con Firebase "users"
-    const { data: sols } = await supabase
-      .from("vacaciones_solicitudes")
-      .select("*")
-      .order("fecha_inicio", { ascending: true });
+      const sincronizarConUsers = async (listaRegs: any[]) => {
+        if (listaUsers.length === 0) return listaRegs;
+        return Promise.all(
+          listaRegs.map(async (r) => {
+            const uOrig =
+              listaUsers.find((u) => r.user_id && u.uid === r.user_id) ||
+              listaUsers.find((u) => u.noEmpleado && String(u.noEmpleado).trim() === String(r.numero_empleado || "").trim()) ||
+              listaUsers.find((u) => u.nombre && u.nombre.toLowerCase().trim() === String(r.empleado_nombre || "").toLowerCase().trim());
 
-    if (sols) {
-      const solsNormalizadas = sols.map((s) => {
+            if (!uOrig) return r;
+            const nombreOficial = uOrig.nombre || r.empleado_nombre;
+            const noEmpOficial = (uOrig.noEmpleado || r.numero_empleado || "").trim();
+            const deptoOficial = (uOrig.departamento || r.departamento || "").trim();
+            const uidOficial = uOrig.uid;
+
+            if (
+              r.empleado_nombre !== nombreOficial ||
+              String(r.numero_empleado || "").trim() !== noEmpOficial ||
+              String(r.departamento || "").trim() !== deptoOficial ||
+              r.user_id !== uidOficial
+            ) {
+              await supabase
+                .from("vacaciones_registros")
+                .update({ empleado_nombre: nombreOficial, numero_empleado: noEmpOficial, departamento: deptoOficial, user_id: uidOficial })
+                .eq("id", r.id);
+              return { ...r, empleado_nombre: nombreOficial, numero_empleado: noEmpOficial, departamento: deptoOficial, user_id: uidOficial };
+            }
+            return r;
+          })
+        );
+      };
+
+      let regsLimpios: any[] = [];
+      if (esAdmin) {
+        const { data: regs } = await supabase.from("vacaciones_registros").select("*").order("creado_en", { ascending: true });
+        regsLimpios = await sincronizarConUsers(regs || []);
+      } else {
+        let { data: regs } = await supabase.from("vacaciones_registros").select("*").eq("user_id", usuario!.uid).order("creado_en", { ascending: true });
+        if ((!regs || regs.length === 0) && (usuario!.noEmpleado || usuario!.nombre)) {
+          const { data: todos } = await supabase.from("vacaciones_registros").select("*").is("user_id", null);
+          const encontrado = (todos || []).find(
+            (r) =>
+              (usuario!.noEmpleado && String(r.numero_empleado).trim() === String(usuario!.noEmpleado).trim()) ||
+              (usuario!.nombre && r.empleado_nombre?.toLowerCase().trim() === usuario!.nombre.toLowerCase().trim())
+          );
+          if (encontrado) regs = [encontrado];
+        }
+        regsLimpios = await sincronizarConUsers(regs || []);
+      }
+
+      const { data: sols } = await supabase.from("vacaciones_solicitudes").select("*").order("fecha_inicio", { ascending: true });
+      const solsNormalizadas = (sols || []).map((s) => {
         const uOrig =
           listaUsers.find((u) => s.empleado_id && u.uid === s.empleado_id) ||
           listaUsers.find((u) => u.noEmpleado && String(u.noEmpleado).trim() === String(s.numero_empleado || "").trim()) ||
           listaUsers.find((u) => u.nombre && u.nombre.toLowerCase().trim() === String(s.empleado_nombre || "").toLowerCase().trim());
-
         if (!uOrig) return s;
         return {
           ...s,
@@ -168,14 +125,60 @@ export function PaginaVacaciones() {
           numero_empleado: (uOrig.noEmpleado || s.numero_empleado || "").trim(),
         };
       });
-      setSolicitudes(solsNormalizadas);
-    }
 
-    setCargando(false);
+      return { registros: regsLimpios, solicitudes: solsNormalizadas, usuariosSistema: listaUsers };
+    },
+  });
+
+  const registros = datosVacaciones?.registros ?? [];
+  const solicitudes = datosVacaciones?.solicitudes ?? [];
+  const usuariosSistema = datosVacaciones?.usuariosSistema ?? [];
+  const cargarDatos = () => queryClient.invalidateQueries({ queryKey: ["vacaciones_erp"] });
+
+  const miRegistro =
+    registros.find((r) => usuario?.noEmpleado && String(r.numero_empleado).trim() === String(usuario.noEmpleado).trim()) ||
+    registros.find((r) => usuario?.nombre && r.empleado_nombre?.toLowerCase().includes(usuario.nombre.toLowerCase())) ||
+    (!esAdmin ? registros.find((r) => r.user_id === usuario?.uid) : undefined);
+
+  const exportarSaldosExcel = () => {
+    if (registros.length === 0) { toast.warning("No hay saldos para exportar."); return; }
+    const filas = registros.map((r) => ({
+      "No. Empleado": r.numero_empleado || "-",
+      "Empleado": r.empleado_nombre,
+      "Departamento": r.departamento || "-",
+      "Fecha Ingreso": r.fecha_ingreso || "-",
+      "Días Disponibles": Number(r.dias_actuales ?? 0),
+    }));
+    const ws = XLSX.utils.json_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Saldos");
+    XLSX.writeFile(wb, `Saldos_Vacaciones_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success("Archivo Excel de saldos descargado.");
   };
 
-  useEffect(() => { cargarDatos(); }, [usuario, esAdmin]);
-
+  const exportarAuditoriaExcel = () => {
+    if (solicitudes.length === 0) { toast.warning("No hay solicitudes para exportar."); return; }
+    const filas = [...solicitudes]
+      .sort((a, b) => b.fecha_inicio.localeCompare(a.fecha_inicio))
+      .map((s) => ({
+        "No. Empleado": s.numero_empleado || "-",
+        "Empleado": s.empleado_nombre,
+        "Departamento": s.departamento || "-",
+        "Tipo": s.tipo,
+        "Fecha Inicio": s.fecha_inicio,
+        "Fecha Fin": s.fecha_fin,
+        "Días": Number(s.dias ?? 0),
+        "Cubre A": s.comentarios || "-",
+        "Estatus": s.estatus || "ACTIVA",
+        "Motivo Cancelación": s.motivo_cancelacion || "",
+        "Cancelado Por": s.cancelado_por || "",
+      }));
+    const ws = XLSX.utils.json_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Auditoria");
+    XLSX.writeFile(wb, `Auditoria_Vacaciones_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success("Archivo Excel de auditoría descargado.");
+  };
   useEffect(() => {
     if (usuario) {
       setNombre(usuario.nombre || "");
@@ -203,7 +206,7 @@ export function PaginaVacaciones() {
       setMostrarFormNuevo(false);
       cargarDatos();
     } else {
-      alert("Error al guardar: " + error.message);
+      toast.error("Error al guardar: " + error.message);
     }
   };
 
@@ -226,11 +229,11 @@ export function PaginaVacaciones() {
       setModalEditar(null);
       cargarDatos();
     } else {
-      alert("Error al guardar: " + error.message);
+      toast.error("Error al guardar: " + error.message);
     }
   };
 
-  const handleSumarAnio = async (r: any) => {
+  const handleSumarAnio = (r: any) => {
     const ingreso = new Date(r.fecha_ingreso + "T12:00:00");
     const hoy = new Date();
     let anios = hoy.getFullYear() - ingreso.getFullYear();
@@ -239,73 +242,87 @@ export function PaginaVacaciones() {
     }
     const antiguedad = Math.max(1, anios);
     const diasAgregar = diasPorAnio(antiguedad);
-    if (!confirm(`¿Sumar ${diasAgregar} días por aniversario (${antiguedad} año(s) de antigüedad) a ${r.empleado_nombre}?`)) return;
-    const { error } = await supabase.from("vacaciones_registros").update({ dias_actuales: Number(r.dias_actuales) + diasAgregar }).eq("id", r.id);
-    if (!error) cargarDatos();
-    else alert("Error al sumar días: " + error.message);
+    setModalAccion({ tipo: "sumar", item: r, diasCalc: diasAgregar, aniosCalc: antiguedad });
   };
 
-  const handleDescontarDias = async (r: any) => {
-    const entrada = prompt(`¿Cuántos días deseas descontar a ${r.empleado_nombre}? (Actuales: ${r.dias_actuales})`);
-    if (!entrada) return;
-    const cant = Number(entrada);
-    if (isNaN(cant) || cant <= 0) { alert("Ingresa un número válido mayor a 0."); return; }
-    const nuevoSaldo = Math.max(0, Number(r.dias_actuales) - cant);
-    const { error } = await supabase.from("vacaciones_registros").update({ dias_actuales: nuevoSaldo }).eq("id", r.id);
-    if (!error) cargarDatos();
-    else alert("Error al descontar: " + error.message);
+  const handleDescontarDias = (r: any) => {
+    setInputModal("");
+    setModalAccion({ tipo: "descontar", item: r });
   };
 
-  const handleCancelarSolicitud = async (s: any) => {
+  const handleCancelarSolicitud = (s: any) => {
     if (s.estatus === "CANCELADA") return;
-
-    const motivo = prompt(
-      `Ingresa el motivo obligatorio para cancelar la solicitud del ${s.fecha_inicio} al ${s.fecha_fin}:`
-    );
-    if (motivo === null) return;
-    if (!motivo.trim()) {
-      alert("Debes escribir un motivo para poder cancelar la solicitud.");
-      return;
-    }
-
-    const { error } = await supabase
-      .from("vacaciones_solicitudes")
-      .update({
-        estatus: "CANCELADA",
-        motivo_cancelacion: motivo.trim(),
-        cancelado_por: usuario?.nombre || usuario?.email || "Sistema",
-        cancelado_en: new Date().toISOString(),
-      })
-      .eq("id", s.id);
-
-    if (error) {
-      alert("Error al cancelar la solicitud: " + error.message);
-      return;
-    }
-
-    if (s.tipo === "VACACIONES") {
-      const regEmp = registros.find(
-        (r) =>
-          (s.empleado_id && r.user_id === s.empleado_id) ||
-          (s.numero_empleado && String(r.numero_empleado).trim() === String(s.numero_empleado).trim())
-      ) || miRegistro;
-
-      if (regEmp) {
-        await supabase
-          .from("vacaciones_registros")
-          .update({ dias_actuales: Number(regEmp.dias_actuales) + Number(s.dias) })
-          .eq("id", regEmp.id);
-      }
-    }
-
-    cargarDatos();
+    setInputModal("");
+    setModalAccion({ tipo: "cancelar", item: s });
   };
 
-  const handleEliminarRegistro = async (r: any) => {
-    if (!confirm(`¿Seguro que deseas eliminar el registro de ${r.empleado_nombre} (No. ${r.numero_empleado || "-"})?`)) return;
-    const { error } = await supabase.from("vacaciones_registros").delete().eq("id", r.id);
-    if (!error) cargarDatos();
-    else alert("Error al eliminar: " + error.message);
+  const handleEliminarRegistro = (r: any) => {
+    setModalAccion({ tipo: "eliminar", item: r });
+  };
+
+  const ejecutarModalAccion = async () => {
+    if (!modalAccion) return;
+    const { tipo, item, diasCalc } = modalAccion;
+
+    if (tipo === "sumar" && diasCalc) {
+      const { error } = await supabase.from("vacaciones_registros").update({ dias_actuales: Number(item.dias_actuales) + diasCalc }).eq("id", item.id);
+      if (!error) { toast.success(`Se sumaron ${diasCalc} días a ${item.empleado_nombre}.`); cargarDatos(); }
+      else toast.error("Error al sumar días: " + error.message);
+      setModalAccion(null);
+      return;
+    }
+
+    if (tipo === "descontar") {
+      const cant = Number(inputModal);
+      if (isNaN(cant) || cant <= 0) { toast.warning("Ingresa un número válido mayor a 0."); return; }
+      const nuevoSaldo = Math.max(0, Number(item.dias_actuales) - cant);
+      const { error } = await supabase.from("vacaciones_registros").update({ dias_actuales: nuevoSaldo }).eq("id", item.id);
+      if (!error) { toast.success(`Se descontaron ${cant} día(s) a ${item.empleado_nombre}.`); cargarDatos(); }
+      else toast.error("Error al descontar: " + error.message);
+      setModalAccion(null);
+      return;
+    }
+
+    if (tipo === "cancelar") {
+      if (!inputModal.trim()) { toast.warning("Debes escribir un motivo para poder cancelar la solicitud."); return; }
+      const { error } = await supabase
+        .from("vacaciones_solicitudes")
+        .update({
+          estatus: "CANCELADA",
+          motivo_cancelacion: inputModal.trim(),
+          cancelado_por: usuario?.nombre || usuario?.email || "Sistema",
+          cancelado_en: new Date().toISOString(),
+        })
+        .eq("id", item.id);
+
+      if (error) { toast.error("Error al cancelar la solicitud: " + error.message); return; }
+
+      if (item.tipo === "VACACIONES") {
+        const regEmp = registros.find(
+          (r) =>
+            (item.empleado_id && r.user_id === item.empleado_id) ||
+            (item.numero_empleado && String(r.numero_empleado).trim() === String(item.numero_empleado).trim())
+        ) || miRegistro;
+
+        if (regEmp) {
+          await supabase
+            .from("vacaciones_registros")
+            .update({ dias_actuales: Number(regEmp.dias_actuales) + Number(item.dias) })
+            .eq("id", regEmp.id);
+        }
+      }
+      toast.success("Solicitud cancelada correctamente.");
+      setModalAccion(null);
+      cargarDatos();
+      return;
+    }
+
+    if (tipo === "eliminar") {
+      const { error } = await supabase.from("vacaciones_registros").delete().eq("id", item.id);
+      if (!error) { toast.success("Registro eliminado."); cargarDatos(); }
+      else toast.error("Error al eliminar: " + error.message);
+      setModalAccion(null);
+    }
   };
 
   const solicitudesActivas = solicitudes.filter((s) => s.estatus !== "CANCELADA");
@@ -708,6 +725,7 @@ export function PaginaVacaciones() {
             <h2 className="text-xl font-semibold flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-blue-600" /> Auditoría Global de Solicitudes ({solicitudes.length})
             </h2>
+            <button onClick={exportarAuditoriaExcel} className="flex items-center gap-1.5 text-sm bg-emerald-600 text-white px-3 py-1.5 rounded-md hover:bg-emerald-700"><FileSpreadsheet className="w-4 h-4" /> Exportar Excel</button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -833,13 +851,92 @@ export function PaginaVacaciones() {
               height="auto"
               eventClick={(info) => {
                 const data = info.event.extendedProps;
-                alert(`Empleado: ${data.empleado_nombre}\nTipo: ${data.tipo}\nDías: ${data.dias}\nDel: ${data.fecha_inicio} al ${data.fecha_fin}`);
+                toast.info(`${data.empleado_nombre} (${data.tipo})`, { description: `${data.dias} días — Del ${data.fecha_inicio} al ${data.fecha_fin}` });
               }}
             />
+          </div>
+        </div>
+      )}
+      {modalAccion && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="font-bold text-lg text-slate-800">
+                {modalAccion.tipo === "cancelar" && "Cancelar Solicitud"}
+                {modalAccion.tipo === "descontar" && "Descontar Días"}
+                {modalAccion.tipo === "sumar" && "Sumar Días por Aniversario"}
+                {modalAccion.tipo === "eliminar" && "Eliminar Registro"}
+              </h3>
+              <button onClick={() => setModalAccion(null)} className="text-slate-500 hover:text-red-600"><X className="w-5 h-5" /></button>
+            </div>
+
+            {modalAccion.tipo === "cancelar" && (
+              <>
+                <p className="text-sm text-slate-600 mb-3">
+                  Periodo: <strong>{modalAccion.item.fecha_inicio}</strong> al <strong>{modalAccion.item.fecha_fin}</strong> ({modalAccion.item.dias} día(s)).
+                </p>
+                <label className="block text-sm font-medium mb-1">Motivo obligatorio de cancelación</label>
+                <textarea
+                  rows={3}
+                  value={inputModal}
+                  onChange={(e) => setInputModal(e.target.value)}
+                  placeholder="Ej. Cambio de fecha autorizado..."
+                  className="w-full p-2 border rounded-md text-sm mb-4"
+                  autoFocus
+                />
+              </>
+            )}
+
+            {modalAccion.tipo === "descontar" && (
+              <>
+                <p className="text-sm text-slate-600 mb-3">
+                  Empleado: <strong>{modalAccion.item.empleado_nombre}</strong> (Saldo actual: <strong>{modalAccion.item.dias_actuales}</strong> días).
+                </p>
+                <label className="block text-sm font-medium mb-1">Cantidad de días a descontar</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={inputModal}
+                  onChange={(e) => setInputModal(e.target.value)}
+                  placeholder="Ej. 1"
+                  className="w-full p-2 border rounded-md text-sm mb-4"
+                  autoFocus
+                />
+              </>
+            )}
+
+            {modalAccion.tipo === "sumar" && (
+              <p className="text-sm text-slate-700 mb-5">
+                ¿Sumar <strong>{modalAccion.diasCalc} días</strong> por aniversario ({modalAccion.aniosCalc} año(s) de antigüedad) a <strong>{modalAccion.item.empleado_nombre}</strong>?
+              </p>
+            )}
+
+            {modalAccion.tipo === "eliminar" && (
+              <p className="text-sm text-slate-700 mb-5">
+                ¿Seguro que deseas eliminar el registro de <strong>{modalAccion.item.empleado_nombre}</strong> (No. {modalAccion.item.numero_empleado || "-"})? Esta acción no se puede deshacer.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setModalAccion(null)} className="px-4 py-2 text-sm rounded-md bg-slate-200 hover:bg-slate-300 text-slate-700">
+                Volver
+              </button>
+              <button
+                onClick={ejecutarModalAccion}
+                className={`px-4 py-2 text-sm rounded-md text-white font-semibold ${
+                  modalAccion.tipo === "cancelar" || modalAccion.tipo === "eliminar"
+                    ? "bg-red-600 hover:bg-red-700"
+                    : modalAccion.tipo === "descontar"
+                    ? "bg-orange-600 hover:bg-orange-700"
+                    : "bg-purple-600 hover:bg-purple-700"
+                }`}
+              >
+                Confirmar
+              </button>
+            </div>
           </div>
         </div>
       )}
     </div>
   );
 }
-

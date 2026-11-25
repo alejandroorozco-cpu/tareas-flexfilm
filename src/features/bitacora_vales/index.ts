@@ -1,0 +1,1 @@
+export { PaginaBitacoraVales } from './PaginaBitacoraVales';
