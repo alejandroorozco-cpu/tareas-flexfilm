@@ -38,7 +38,7 @@ function obtenerSesionActual(): { uid: string | null; email: string | null } {
       }
     }
   } catch {
-    // ignorar errores de lectura de sesiÃƒÂ³n
+    // ignorar errores de lectura de sesión
   }
   return { uid: null, email: null };
 }

@@ -86,7 +86,7 @@ export function TablaHistorialVales({
       Organizacion: v.organizacion,
       Estado: v.estado,
       Materiales: (v.materiales || [])
-        .map((m) => `${m.cantidad} ${m.unidad} Â· ${m.codigo} â€” ${m.descripcion}`)
+        .map((m) => `${m.cantidad} ${m.unidad} - ${m.codigo} - ${m.descripcion}`)
         .join(' | '),
       Creado_Por: v.creado_por || '',
       Cerrado_Por: v.cerrado_por || '',
