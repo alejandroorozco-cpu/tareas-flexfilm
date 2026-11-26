@@ -307,4 +307,67 @@ export const valesManualesService = {
         description: String(row.description || '').trim(),
       }));
   },
+  async obtenerDescripcionCatalogoExacta(codigo: string): Promise<string | null> {
+    const limpio = codigo.trim().toUpperCase();
+    if (!limpio) return null;
+
+    const { data, error } = await supabase
+      .from('catalogo_hallazgos')
+      .select('code, description')
+      .ilike('code', limpio)
+      .limit(1);
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return null;
+    }
+
+    const desc = String(data[0]?.description || '').trim();
+    return desc || null;
+  },
+
+  async consultarStockAlmacen(
+    codigo: string
+  ): Promise<{
+    totalCantidad: number;
+    sugerenciaOrigen: string;
+    ubicaciones: Array<{ org: string; locator: string; quantity: number; uom: string; description: string }>;
+  }> {
+    const limpio = codigo.trim().toUpperCase();
+    if (!limpio) {
+      return { totalCantidad: 0, sugerenciaOrigen: '', ubicaciones: [] };
+    }
+
+    const { data, error } = await supabase
+      .from('stock_almacen')
+      .select('*')
+      .ilike('code', limpio)
+      .limit(50);
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return { totalCantidad: 0, sugerenciaOrigen: '', ubicaciones: [] };
+    }
+
+    const ubicaciones = data
+      .map((row: any) => {
+        const orgRaw =
+          row?.organization_code ?? row?.organization ?? row?.org ?? row?.organizacion ?? 'ALMACEN';
+        return {
+          org: String(orgRaw || 'ALMACEN').trim(),
+          locator: String(row?.locator || 'SIN LOCACION').trim(),
+          quantity: Number(row?.quantity) || 0,
+          uom: String(row?.uom || 'PZA').trim(),
+          description: String(row?.description || '').trim(),
+        };
+      })
+      .filter((u) => u.quantity > 0)
+      .sort((a, b) => b.quantity - a.quantity);
+
+    const totalCantidad = ubicaciones.reduce((acc, item) => acc + item.quantity, 0);
+    const mejor = ubicaciones[0];
+    const sugerenciaOrigen = mejor
+      ? `${mejor.org} (${mejor.locator}) con ${mejor.quantity} ${mejor.uom}`
+      : '';
+
+    return { totalCantidad, sugerenciaOrigen, ubicaciones };
+  },
 };

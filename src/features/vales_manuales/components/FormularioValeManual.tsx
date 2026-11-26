@@ -96,6 +96,43 @@ export function FormularioValeManual({
     fila: number;
     items: Array<{ code: string; description: string }>;
   } | null>(null);
+  const [stockPorFila, setStockPorFila] = useState<
+    Record<
+      number,
+      {
+        totalCantidad: number;
+        sugerenciaOrigen: string;
+        ubicaciones: Array<{ org: string; locator: string; quantity: number; uom: string; description: string }>;
+      }
+    >
+  >({});
+
+  const resolverMaterialPorCodigo = async (filaIdx: number, codigoRaw: string) => {
+    const limpio = codigoRaw.trim().toUpperCase();
+    if (limpio.length < 2) {
+      setStockPorFila((prev) => {
+        const copia = { ...prev };
+        delete copia[filaIdx];
+        return copia;
+      });
+      return;
+    }
+
+    const [descCatalogo, infoStock] = await Promise.all([
+      valesManualesService.obtenerDescripcionCatalogoExacta(limpio),
+      valesManualesService.consultarStockAlmacen(limpio),
+    ]);
+
+    const descripcionAuto = descCatalogo || infoStock.ubicaciones[0]?.description || '';
+    if (descripcionAuto) {
+      setValue(`materiales.${filaIdx}.descripcion`, descripcionAuto, { shouldValidate: true });
+    }
+
+    setStockPorFila((prev) => ({
+      ...prev,
+      [filaIdx]: infoStock,
+    }));
+  };
 
   const buscarSugerenciaMaterial = async (filaIdx: number, texto: string) => {
     const limpio = texto.trim();
@@ -429,10 +466,15 @@ export function FormularioValeManual({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Código *</label>
                   <input
                     {...register(`materiales.${index}.codigo`, {
-                      onChange: (e) => void buscarSugerenciaMaterial(index, e.target.value),
+                      onChange: (e) => {
+                        void buscarSugerenciaMaterial(index, e.target.value);
+                        void resolverMaterialPorCodigo(index, e.target.value);
+                      },
                     })}
-                    onFocus={(e) => void buscarSugerenciaMaterial(index, e.target.value)}
-                    placeholder="Ej. B-PNN o MAT-001"
+                    onBlur={(e) => {
+                      void resolverMaterialPorCodigo(index, e.target.value);
+                    }}
+                    placeholder="Ej. SP2500261"
                     autoComplete="off"
                     className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white uppercase"
                   />
@@ -451,6 +493,21 @@ export function FormularioValeManual({
                     className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white"
                   />
                   {matErr?.descripcion && <p className="text-[11px] text-red-600">{matErr.descripcion.message}</p>}
+                  {stockPorFila[index] && stockPorFila[index].totalCantidad > 0 && (
+                    <div className="mt-1.5 p-2 rounded-lg border border-blue-300 bg-blue-50 text-[11px] text-blue-950 space-y-0.5">
+                      <div className="font-bold">
+                        Hay {stockPorFila[index].totalCantidad} en el ERP, haz el vale electrónico.
+                      </div>
+                      <div>
+                        Disponible en:{' '}
+                        <span className="font-semibold">
+                          {stockPorFila[index].ubicaciones
+                            .map((u) => `${u.quantity} ${u.uom} en Org ${u.org} / Locación ${u.locator}`)
+                            .join(' · ')}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   {sugerenciasFila?.fila === index && sugerenciasFila.items.length > 0 && (
                     <div className="absolute z-30 left-0 right-0 mt-1 max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg divide-y divide-slate-100">
                       {sugerenciasFila.items.map((item) => (
@@ -461,6 +518,7 @@ export function FormularioValeManual({
                             setValue(`materiales.${index}.codigo`, item.code, { shouldValidate: true });
                             setValue(`materiales.${index}.descripcion`, item.description, { shouldValidate: true });
                             setSugerenciasFila(null);
+                            void resolverMaterialPorCodigo(index, item.code);
                           }}
                           className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 transition"
                         >
