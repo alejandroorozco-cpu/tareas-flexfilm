@@ -5,7 +5,11 @@ import { useValesManuales } from './hooks/useValesManuales';
 import { FormularioValeManual } from './components/FormularioValeManual';
 import { TablaHistorialVales } from './components/TablaHistorialVales';
 
-export function PaginaValesManuales() {
+interface PaginaValesManualesProps {
+  soloPublico?: boolean;
+}
+
+export function PaginaValesManuales({ soloPublico = false }: PaginaValesManualesProps) {
   const {
     valesFiltrados,
     misVales,
@@ -32,7 +36,7 @@ export function PaginaValesManuales() {
     recargarVales,
   } = useValesManuales();
 
-  const obtenerLinkValesManuales = () => `${window.location.origin}${window.location.pathname}`;
+  const obtenerLinkValesManuales = () => `${window.location.origin}/vales-manuales-publico`;
 
   const copiarLinkValesManuales = async () => {
     const url = obtenerLinkValesManuales();
@@ -200,6 +204,7 @@ export function PaginaValesManuales() {
         )}
       </div>
 
+      {!soloPublico && (
       <TablaHistorialVales
         vales={valesFiltrados}
         cargando={cargando}
@@ -216,6 +221,7 @@ export function PaginaValesManuales() {
         onActualizarComentario={actualizarComentario}
         onCambiarEstado={cambiarEstadoVale}
       />
+      )}
     </div>
   );
 }
