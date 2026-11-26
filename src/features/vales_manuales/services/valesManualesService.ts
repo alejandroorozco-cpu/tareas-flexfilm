@@ -282,4 +282,29 @@ export const valesManualesService = {
       throw new Error(error.message || 'No se pudo cambiar el estado del vale');
     }
   },
+  async buscarCatalogoHallazgos(
+    termino: string,
+    limite = 25
+  ): Promise<Array<{ code: string; description: string }>> {
+    const limpio = termino.trim();
+    if (!limpio) return [];
+
+    const patron = `%${limpio.replace(/[%_]/g, '')}%`;
+    const { data, error } = await supabase
+      .from('catalogo_hallazgos')
+      .select('code, description')
+      .or(`code.ilike.${patron},description.ilike.${patron}`)
+      .limit(limite);
+
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+
+    return data
+      .filter((row) => row?.code)
+      .map((row) => ({
+        code: String(row.code).trim().toUpperCase(),
+        description: String(row.description || '').trim(),
+      }));
+  },
 };
