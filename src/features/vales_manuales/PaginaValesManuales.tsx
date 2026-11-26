@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { RefreshCw, ClipboardList } from 'lucide-react';
+import { toast } from 'sonner';
+import { RefreshCw, ClipboardList, Link2 } from 'lucide-react';
 import { useValesManuales } from './hooks/useValesManuales';
 import { FormularioValeManual } from './components/FormularioValeManual';
 import { TablaHistorialVales } from './components/TablaHistorialVales';
@@ -30,6 +31,18 @@ export function PaginaValesManuales() {
     cambiarEstadoVale,
     recargarVales,
   } = useValesManuales();
+
+  const obtenerLinkValesManuales = () => `${window.location.origin}${window.location.pathname}`;
+
+  const copiarLinkValesManuales = async () => {
+    const url = obtenerLinkValesManuales();
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(`Link copiado: ${url}`);
+    } catch {
+      window.prompt('Copia el enlace de vales manuales:', url);
+    }
+  };
 
   const armarLinkVale = (vale: any) =>
     `${window.location.origin}${window.location.pathname}?vale=${encodeURIComponent(String(vale?.numero_vale ?? ''))}`;
@@ -90,14 +103,25 @@ export function PaginaValesManuales() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void recargarVales()}
-          className="px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Actualizar
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void copiarLinkValesManuales()}
+            className="px-3.5 py-2 bg-blue-50 border border-blue-200 rounded-lg text-xs font-semibold text-blue-700 hover:bg-blue-100 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            Link vales manuales
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void recargarVales()}
+            className="px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Actualizar
+          </button>
+        </div>
       </div>
 
       <FormularioValeManual
