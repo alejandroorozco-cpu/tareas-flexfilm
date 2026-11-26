@@ -6,6 +6,7 @@ import { Plus, Trash2, Save, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { normalizarIdEmpleado } from '../hooks/useValesManuales';
 import {
+  valesManualesService,
   LINEAS_VALE,
   AREAS_VALE,
   ORGANIZACIONES_VALE,
@@ -91,6 +92,20 @@ export function FormularioValeManual({
   const [indiceFilaJust, setIndiceFilaJust] = useState<number>(0);
   const [nuevoValorCatalogo, setNuevoValorCatalogo] = useState('');
   const [guardandoCatalogo, setGuardandoCatalogo] = useState(false);
+  const [sugerenciasFila, setSugerenciasFila] = useState<{
+    fila: number;
+    items: Array<{ code: string; description: string }>;
+  } | null>(null);
+
+  const buscarSugerenciaMaterial = async (filaIdx: number, texto: string) => {
+    const limpio = texto.trim();
+    if (limpio.length < 2) {
+      if (sugerenciasFila?.fila === filaIdx) setSugerenciasFila(null);
+      return;
+    }
+    const items = await valesManualesService.buscarCatalogoHallazgos(limpio, 15);
+    setSugerenciasFila({ fila: filaIdx, items });
+  };
 
   const opcionesLinea = catalogos?.lineas?.length ? catalogos.lineas : [...LINEAS_VALE];
   const opcionesArea = catalogos?.areas?.length ? catalogos.areas : [...AREAS_VALE];
@@ -410,24 +425,51 @@ export function FormularioValeManual({
                   </select>
                 </div>
 
-                <div className="col-span-2 lg:col-span-2">
+                <div className="col-span-2 lg:col-span-2 relative">
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Código *</label>
                   <input
-                    {...register(`materiales.${index}.codigo`)}
-                    placeholder="MAT-001"
+                    {...register(`materiales.${index}.codigo`, {
+                      onChange: (e) => void buscarSugerenciaMaterial(index, e.target.value),
+                    })}
+                    onFocus={(e) => void buscarSugerenciaMaterial(index, e.target.value)}
+                    placeholder="Ej. B-PNN o MAT-001"
+                    autoComplete="off"
                     className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white uppercase"
                   />
                   {matErr?.codigo && <p className="text-[11px] text-red-600">{matErr.codigo.message}</p>}
                 </div>
 
-                <div className="col-span-2 sm:col-span-3 lg:col-span-3">
+                <div className="col-span-2 sm:col-span-3 lg:col-span-3 relative">
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Descripción *</label>
                   <input
-                    {...register(`materiales.${index}.descripcion`)}
+                    {...register(`materiales.${index}.descripcion`, {
+                      onChange: (e) => void buscarSugerenciaMaterial(index, e.target.value),
+                    })}
+                    onFocus={(e) => void buscarSugerenciaMaterial(index, e.target.value)}
                     placeholder="Descripción del material"
+                    autoComplete="off"
                     className="w-full border rounded-lg px-2 py-1.5 text-xs bg-white"
                   />
                   {matErr?.descripcion && <p className="text-[11px] text-red-600">{matErr.descripcion.message}</p>}
+                  {sugerenciasFila?.fila === index && sugerenciasFila.items.length > 0 && (
+                    <div className="absolute z-30 left-0 right-0 mt-1 max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg divide-y divide-slate-100">
+                      {sugerenciasFila.items.map((item) => (
+                        <button
+                          key={`${item.code}-${item.description.slice(0, 12)}`}
+                          type="button"
+                          onClick={() => {
+                            setValue(`materiales.${index}.codigo`, item.code, { shouldValidate: true });
+                            setValue(`materiales.${index}.descripcion`, item.description, { shouldValidate: true });
+                            setSugerenciasFila(null);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 transition"
+                        >
+                          <div className="text-[11px] font-bold text-blue-700">{item.code}</div>
+                          <div className="text-[11px] text-slate-700 line-clamp-2">{item.description}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="col-span-1 lg:col-span-1">
