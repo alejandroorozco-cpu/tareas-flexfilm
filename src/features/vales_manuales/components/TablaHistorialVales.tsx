@@ -11,6 +11,7 @@ import {
   X,
   ArrowUpDown,
   ArrowDownToLine,
+  Printer,
 } from 'lucide-react';
 import type { ValeManualRegistro, EstadoVale } from '../types';
 
@@ -51,6 +52,7 @@ export function TablaHistorialVales({
 }: Props) {
   const [pagina, setPagina] = useState(1);
   const [modalHistorial, setModalHistorial] = useState<ValeManualRegistro | null>(null);
+  const [valeImprimir, setValeImprimir] = useState<ValeManualRegistro | null>(null);
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [textoComentario, setTextoComentario] = useState('');
   const [guardandoId, setGuardandoId] = useState<number | null>(null);
@@ -113,6 +115,83 @@ export function TablaHistorialVales({
     } finally {
       setGuardandoId(null);
     }
+  };
+
+  const imprimirValePdf = (vale: ValeManualRegistro) => {
+    setValeImprimir(vale);
+    const ventana = window.open('', '_blank', 'width=850,height=700');
+    if (!ventana) {
+      window.setTimeout(() => window.print(), 200);
+      return;
+    }
+
+    const filasMat = (vale.materiales || [])
+      .map(
+        (m) => `
+          <tr>
+            <td>${m.cantidad}</td>
+            <td>${m.unidad}</td>
+            <td><strong>${m.codigo}</strong></td>
+            <td>${m.descripcion}</td>
+            <td>${m.justificacion}</td>
+          </tr>`
+      )
+      .join('');
+
+    ventana.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Vale Manual #${vale.numero_vale}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
+    h1 { font-size: 18px; margin: 0 0 4px 0; }
+    .sub { color: #64748b; font-size: 11px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 700; }
+    .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; text-align: center; font-size: 11px; }
+    .linea-firma { border-top: 1px solid #475569; padding-top: 6px; }
+    @media print { body { margin: 12px; } }
+  </style>
+</head>
+<body>
+  <h1>Comprobante de Vale Manual #${vale.numero_vale}</h1>
+  <div class="sub">Registro operativo en Supabase · Conciliacion final en ERP Oracle</div>
+  <div class="grid">
+    <div><strong>Solicitante:</strong> ${vale.nombre_empleado} (ID: ${vale.numero_empleado})</div>
+    <div><strong>Estado:</strong> ${vale.estado}</div>
+    <div><strong>Area / Linea:</strong> ${vale.area} · ${vale.linea}</div>
+    <div><strong>Organizacion:</strong> ${vale.organizacion}</div>
+    <div><strong>Creado por:</strong> ${vale.creado_por || '—'}</div>
+    <div><strong>Cerrado por:</strong> ${vale.cerrado_por || 'Pendiente'}</div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Cant.</th>
+        <th>Und</th>
+        <th>Codigo</th>
+        <th>Descripcion</th>
+        <th>Justificacion</th>
+      </tr>
+    </thead>
+    <tbody>${filasMat}</tbody>
+  </table>
+  <div><strong>Comentarios:</strong> ${vale.comentarios || 'Sin comentarios'}</div>
+  <div class="firmas">
+    <div class="linea-firma">Firma Solicitante / Operacion</div>
+    <div class="linea-firma">Firma Almacen / Revision</div>
+  </div>
+  <script>
+    window.onload = function() {
+      window.print();
+    };
+  </script>
+</body>
+</html>`);
+    ventana.document.close();
   };
 
   const alternarEstado = async (vale: ValeManualRegistro) => {
@@ -368,6 +447,14 @@ export function TablaHistorialVales({
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => imprimirValePdf(vale)}
+                          className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 cursor-pointer"
+                          title="Imprimir / Guardar PDF del vale"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setModalHistorial(vale)}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
                           title="Ver historial de auditoría"
@@ -458,6 +545,85 @@ export function TablaHistorialVales({
         </div>
         <div ref={finTablaRef} />
       </div>
+
+      {valeImprimir && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
+          <div className="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl space-y-4 print:shadow-none print:max-w-none print:rounded-none">
+            <style>{`@media print { body * { visibility: hidden; } .comprobante-vale-print, .comprobante-vale-print * { visibility: visible; } .comprobante-vale-print { position: absolute; left: 0; top: 0; width: 100%; } .no-print { display: none !important; } }`}</style>
+            <div className="comprobante-vale-print space-y-4 text-xs text-slate-800">
+              <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Comprobante de Vale Manual #{valeImprimir.numero_vale}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Registro operativo en Supabase · Conciliación final en ERP Oracle
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 no-print">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
+                  >
+                    Imprimir / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setValeImprimir(null)}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4 text-slate-500" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <div><span className="font-semibold">Solicitante:</span> {valeImprimir.nombre_empleado} (ID: {valeImprimir.numero_empleado})</div>
+                <div><span className="font-semibold">Estado:</span> {valeImprimir.estado}</div>
+                <div><span className="font-semibold">Área / Línea:</span> {valeImprimir.area} · {valeImprimir.linea}</div>
+                <div><span className="font-semibold">Organización:</span> {valeImprimir.organizacion}</div>
+                <div><span className="font-semibold">Creado por:</span> {valeImprimir.creado_por || '—'}</div>
+                <div><span className="font-semibold">Cerrado por:</span> {valeImprimir.cerrado_por || 'Pendiente'}</div>
+              </div>
+
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-100 text-slate-700">
+                    <tr>
+                      <th className="py-2 px-2.5">Cant.</th>
+                      <th className="py-2 px-2.5">Und</th>
+                      <th className="py-2 px-2.5">Código</th>
+                      <th className="py-2 px-2.5">Descripción</th>
+                      <th className="py-2 px-2.5">Justificación</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(valeImprimir.materiales || []).map((m, i) => (
+                      <tr key={m.id || i}>
+                        <td className="py-2 px-2.5 font-semibold">{m.cantidad}</td>
+                        <td className="py-2 px-2.5">{m.unidad}</td>
+                        <td className="py-2 px-2.5 font-semibold">{m.codigo}</td>
+                        <td className="py-2 px-2.5">{m.descripcion}</td>
+                        <td className="py-2 px-2.5">{m.justificacion}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div>
+                <span className="font-semibold">Comentarios:</span> {valeImprimir.comentarios || 'Sin comentarios'}
+              </div>
+
+              <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] text-slate-600">
+                <div className="border-t border-slate-400 pt-1">Firma Solicitante / Operación</div>
+                <div className="border-t border-slate-400 pt-1">Firma Almacén / Revisión</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {modalHistorial && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
