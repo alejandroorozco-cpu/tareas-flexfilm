@@ -47,11 +47,18 @@ export const ORGANIZACIONES_VALE = [
 ];
 export const UNIDADES_VALE = ['PZA', 'KG', 'LT', 'M', 'ROLLO', 'CAJA', 'PAQ'];
 export const JUSTIFICACIONES_VALE = [
-  'Consumo operativo',
-  'Reposición por desgaste',
+  'Cierre de mes',
+  'Fallo del ERP',
+  'Muestras',
+  'Garantia',
+  'RGP',
+  'JW',
+  'CG',
+  'Materiales urgentes con remisión',
+  'Materiales no inventariados',
+  'Errores en factura u orden de compra (PO)',
   'Material de préstamo',
-  'Falla / Paro de línea',
-  'Mantenimiento preventivo',
+  'Expensive',
 ];
 
 function leerLocal<T>(clave: string): T[] {
