@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { useAuthStore } from '@/store/authStore';
 import {
   valesManualesService,
   LINEAS_VALE,
@@ -26,27 +27,16 @@ function useDebounceLocal<T>(value: T, delayMs = 200): T {
   return debounced;
 }
 
-function obtenerSesionActual(): { uid: string | null; email: string | null } {
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i) || '';
-      if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
-        const parsed = JSON.parse(localStorage.getItem(k) || 'null');
-        const user = parsed?.user || parsed?.currentSession?.user;
-        if (user) {
-          return { uid: user.id || null, email: user.email || null };
-        }
-      }
-    }
-  } catch {
-    // ignorar errores de lectura de sesión
-  }
-  return { uid: null, email: null };
-}
-
 export function useValesManuales() {
   const queryClient = useQueryClient();
-  const sesion = useMemo(() => obtenerSesionActual(), []);
+  const { usuario } = useAuthStore();
+  const sesion = useMemo(
+    () => ({
+      uid: usuario?.uid ?? null,
+      email: usuario?.email ?? null,
+    }),
+    [usuario?.uid, usuario?.email]
+  );
 
   const [filtroEstado, setFiltroEstado] = useState<EstadoVale | ''>('');
   const [busqueda, setBusqueda] = useState('');

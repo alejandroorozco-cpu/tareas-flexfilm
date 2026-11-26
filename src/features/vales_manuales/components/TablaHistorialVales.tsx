@@ -117,6 +117,10 @@ export function TablaHistorialVales({
 
   const alternarEstado = async (vale: ValeManualRegistro) => {
     const siguiente: EstadoVale = vale.estado === 'Abierto' ? 'Cerrado' : 'Abierto';
+    const accionTexto = siguiente === 'Cerrado' ? 'cerrar' : 'reabrir';
+    if (!window.confirm(`¿Seguro que deseas ${accionTexto} el vale #${vale.numero_vale}?`)) {
+      return;
+    }
     setGuardandoId(vale.id);
     try {
       await onCambiarEstado(vale.id, siguiente);

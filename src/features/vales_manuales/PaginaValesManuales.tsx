@@ -5,8 +5,8 @@ import { TablaHistorialVales } from './components/TablaHistorialVales';
 
 export function PaginaValesManuales() {
   const {
-    vales,
     valesFiltrados,
+    estadisticas,
     empleadosMap,
     catalogos,
     agregarOpcionCatalogo,
@@ -15,15 +15,20 @@ export function PaginaValesManuales() {
     setBusqueda,
     filtroEstado,
     setFiltroEstado,
+    fechaDesde,
+    setFechaDesde,
+    fechaHasta,
+    setFechaHasta,
+    ordenAscendente,
+    setOrdenAscendente,
     crearVale,
     registrarEmpleado,
     actualizarComentario,
-    cambiarEstado,
-    recargar,
+    cambiarEstadoVale,
+    recargarVales,
   } = useValesManuales();
 
-  const abiertos = vales.filter((v) => v.estado === 'Abierto').length;
-  const cerrados = vales.filter((v) => v.estado === 'Cerrado').length;
+  const { total, abiertos, cerrados } = estadisticas;
 
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
@@ -35,14 +40,14 @@ export function PaginaValesManuales() {
           <div>
             <h1 className="text-2xl font-bold text-slate-800">Vales Manuales de Almacén</h1>
             <p className="text-xs text-slate-500">
-              Módulo aislado · Total: <strong>{vales.length}</strong> · Abiertos: <strong>{abiertos}</strong> · Cerrados: <strong>{cerrados}</strong>
+              Módulo aislado · Total: <strong>{total}</strong> · Abiertos: <strong>{abiertos}</strong> · Cerrados: <strong>{cerrados}</strong>
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={recargar}
+          onClick={recargarVales}
           className="px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -65,8 +70,14 @@ export function PaginaValesManuales() {
         setBusqueda={setBusqueda}
         filtroEstado={filtroEstado}
         setFiltroEstado={setFiltroEstado}
+        fechaDesde={fechaDesde}
+        setFechaDesde={setFechaDesde}
+        fechaHasta={fechaHasta}
+        setFechaHasta={setFechaHasta}
+        ordenAscendente={ordenAscendente}
+        setOrdenAscendente={setOrdenAscendente}
         onActualizarComentario={actualizarComentario}
-        onCambiarEstado={cambiarEstado}
+        onCambiarEstado={cambiarEstadoVale}
       />
     </div>
   );

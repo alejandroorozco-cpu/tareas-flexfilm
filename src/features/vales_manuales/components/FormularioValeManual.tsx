@@ -43,7 +43,14 @@ const materialSchema = z
     justificacion: z.string().min(1, 'Justificación requerida'),
   })
   .refine(
-    (m) => m.justificacion !== 'Material de préstamo' || Boolean(m.locacion && m.locacion.trim().length > 0),
+    (m) => {
+      const norm = m.justificacion
+        .trim()
+        .toUpperCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return norm !== 'MATERIAL DE PRESTAMO' || Boolean(m.locacion && m.locacion.trim().length > 0);
+    },
     {
       message: 'Locación obligatoria en material de préstamo',
       path: ['locacion'],
@@ -204,9 +211,9 @@ export function FormularioValeManual({
       reset({
         numero_empleado: '',
         nombre_empleado: '',
-        linea: values.linea,
-        area: values.area,
-        organizacion: values.organizacion,
+        linea: values.linea || opcionesLinea[0],
+        area: values.area || opcionesArea[0],
+        organizacion: values.organizacion || opcionesOrg[0],
         comentarios: '',
         materiales: [
           {
@@ -217,7 +224,7 @@ export function FormularioValeManual({
             locacion: '',
             ordenCompra: '',
             idUrgencia: '',
-            justificacion: JUSTIFICACIONES_VALE[0],
+            justificacion: opcionesJust[0] || JUSTIFICACIONES_VALE[0],
           },
         ],
       });
@@ -370,7 +377,12 @@ export function FormularioValeManual({
         </div>
 
         {fields.map((field, index) => {
-          const justActual = watch(`materiales.${index}.justificacion`);
+          const justActual = (watch(`materiales.${index}.justificacion`) || '')
+            .trim()
+            .toUpperCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          const esPrestamo = justActual === 'MATERIAL DE PRESTAMO';
           const matErr = errors.materiales?.[index];
           return (
             <div key={field.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
@@ -420,13 +432,13 @@ export function FormularioValeManual({
 
                 <div className="col-span-1 lg:col-span-1">
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Locación{justActual === 'Material de préstamo' ? ' *' : ''}
+                    Locación{esPrestamo ? ' *' : ''}
                   </label>
                   <input
                     {...register(`materiales.${index}.locacion`)}
                     placeholder="Rack/Área"
                     className={`w-full border rounded-lg px-2 py-1.5 text-xs bg-white ${
-                      justActual === 'Material de préstamo' ? 'border-amber-400' : ''
+                      esPrestamo ? 'border-amber-400' : ''
                     }`}
                   />
                   {matErr?.locacion && <p className="text-[11px] text-red-600">{matErr.locacion.message}</p>}
