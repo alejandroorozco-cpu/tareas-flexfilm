@@ -53,6 +53,44 @@ export function TablaHistorialVales({
   const [pagina, setPagina] = useState(1);
   const [modalHistorial, setModalHistorial] = useState<ValeManualRegistro | null>(null);
   const [valeImprimir, setValeImprimir] = useState<ValeManualRegistro | null>(null);
+  const [responsableSurtido, setResponsableSurtido] = useState('');
+  const [guardandoSurtido, setGuardandoSurtido] = useState(false);
+
+  const construirEnlaceVale = (vale: ValeManualRegistro) => {
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    return `${baseUrl}?vale=${encodeURIComponent(String(vale.numero_vale))}`;
+  };
+
+  const abrirWhatsAppVale = (vale: ValeManualRegistro) => {
+    const link = construirEnlaceVale(vale);
+    const resumenMat = (vale.materiales || [])
+      .map((m) => `- ${m.cantidad} ${m.unidad} | ${m.codigo} | ${m.descripcion}`)
+      .join('%0A');
+    const texto =
+      `Vale Manual #${vale.numero_vale}%0A` +
+      `Solicitante: ${vale.nombre_empleado} (${vale.numero_empleado})%0A` +
+      `Area/Linea: ${vale.area} / ${vale.linea} (${vale.organizacion})%0A` +
+      `Materiales:%0A${resumenMat}%0A` +
+      `Abrir vale con folio: ${encodeURIComponent(link)}`;
+    window.open(`https://wa.me/?text=${texto}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const registrarResponsableSurtido = async (vale: ValeManualRegistro) => {
+    const limpio = responsableSurtido.trim().toUpperCase();
+    if (!limpio) return;
+    setGuardandoSurtido(true);
+    try {
+      const notaPrevia = (vale.comentarios || '').trim();
+      const marcaSurtido = `SURTIDO POR: ${limpio}`;
+      const nuevoComentario = notaPrevia.includes(marcaSurtido)
+        ? notaPrevia
+        : [notaPrevia, marcaSurtido].filter(Boolean).join(' · ');
+      await onActualizarComentario(vale.id, nuevoComentario);
+      setValeImprimir({ ...vale, comentarios: nuevoComentario });
+    } finally {
+      setGuardandoSurtido(false);
+    }
+  };
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [textoComentario, setTextoComentario] = useState('');
   const [guardandoId, setGuardandoId] = useState<number | null>(null);
@@ -119,7 +157,9 @@ export function TablaHistorialVales({
 
   const imprimirValePdf = (vale: ValeManualRegistro) => {
     setValeImprimir(vale);
-    const ventana = window.open('', '_blank', 'width=850,height=700');
+    setResponsableSurtido('');
+    const linkVale = construirEnlaceVale(vale);
+    const ventana = window.open('', '_blank', 'width=760,height=960');
     if (!ventana) {
       window.setTimeout(() => window.print(), 200);
       return;
@@ -144,21 +184,24 @@ export function TablaHistorialVales({
   <meta charset="utf-8" />
   <title>Vale Manual #${vale.numero_vale}</title>
   <style>
-    body { font-family: Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
-    h1 { font-size: 18px; margin: 0 0 4px 0; }
-    .sub { color: #64748b; font-size: 11px; margin-bottom: 16px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    @page { size: portrait; margin: 12mm; }
+    body { font-family: Arial, sans-serif; color: #0f172a; margin: 0; font-size: 12px; }
+    h1 { font-size: 18px; margin: 0 0 6px 0; }
+    .folio-box { background: #eff6ff; border: 1px solid #93c5fd; padding: 10px 12px; border-radius: 6px; margin-bottom: 14px; font-size: 11px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px; border-radius: 6px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
     th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
     th { background: #f1f5f9; font-weight: 700; }
     .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; text-align: center; font-size: 11px; }
     .linea-firma { border-top: 1px solid #475569; padding-top: 6px; }
-    @media print { body { margin: 12px; } }
   </style>
 </head>
 <body>
   <h1>Comprobante de Vale Manual #${vale.numero_vale}</h1>
-  <div class="sub">Registro operativo en Supabase · Conciliacion final en ERP Oracle</div>
+  <div class="folio-box">
+    <div><strong>Folio de activacion:</strong> #${vale.numero_vale}</div>
+    <div><strong>Enlace del vale:</strong> ${linkVale}</div>
+  </div>
   <div class="grid">
     <div><strong>Solicitante:</strong> ${vale.nombre_empleado} (ID: ${vale.numero_empleado})</div>
     <div><strong>Estado:</strong> ${vale.estado}</div>
@@ -179,10 +222,10 @@ export function TablaHistorialVales({
     </thead>
     <tbody>${filasMat}</tbody>
   </table>
-  <div><strong>Comentarios:</strong> ${vale.comentarios || 'Sin comentarios'}</div>
+  <div><strong>Comentarios y surtido:</strong> ${vale.comentarios || 'Sin comentarios'}</div>
   <div class="firmas">
     <div class="linea-firma">Firma Solicitante / Operacion</div>
-    <div class="linea-firma">Firma Almacen / Revision</div>
+    <div class="linea-firma">Responsable de Surtido / Almacen</div>
   </div>
   <script>
     window.onload = function() {
@@ -549,18 +592,25 @@ export function TablaHistorialVales({
       {valeImprimir && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
           <div className="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl space-y-4 print:shadow-none print:max-w-none print:rounded-none">
-            <style>{`@media print { body * { visibility: hidden; } .comprobante-vale-print, .comprobante-vale-print * { visibility: visible; } .comprobante-vale-print { position: absolute; left: 0; top: 0; width: 100%; } .no-print { display: none !important; } }`}</style>
+            <style>{`@page { size: portrait; margin: 12mm; } @media print { body * { visibility: hidden; } .comprobante-vale-print, .comprobante-vale-print * { visibility: visible; } .comprobante-vale-print { position: absolute; left: 0; top: 0; width: 100%; } .no-print { display: none !important; } }`}</style>
             <div className="comprobante-vale-print space-y-4 text-xs text-slate-800">
               <div className="flex items-start justify-between border-b border-slate-200 pb-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     Comprobante de Vale Manual #{valeImprimir.numero_vale}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Registro operativo en Supabase · Conciliación final en ERP Oracle
+                  <p className="text-[11px] text-slate-600 break-all">
+                    Enlace: {construirEnlaceVale(valeImprimir)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 no-print">
+                  <button
+                    type="button"
+                    onClick={() => abrirWhatsAppVale(valeImprimir)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+                  >
+                    Enviar por WhatsApp
+                  </button>
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -614,6 +664,29 @@ export function TablaHistorialVales({
 
               <div>
                 <span className="font-semibold">Comentarios:</span> {valeImprimir.comentarios || 'Sin comentarios'}
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2 no-print">
+                <div className="font-semibold text-slate-700">
+                  Asignar responsable de surtido (trazabilidad por folio #{valeImprimir.numero_vale})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={responsableSurtido}
+                    onChange={(e) => setResponsableSurtido(e.target.value)}
+                    placeholder="Nombre o ID de quien surtio"
+                    className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white uppercase"
+                  />
+                  <button
+                    type="button"
+                    disabled={guardandoSurtido || !responsableSurtido.trim()}
+                    onClick={() => void registrarResponsableSurtido(valeImprimir)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-semibold hover:bg-slate-900 disabled:opacity-40 cursor-pointer"
+                  >
+                    {guardandoSurtido ? 'Guardando...' : 'Registrar surtido'}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] text-slate-600">

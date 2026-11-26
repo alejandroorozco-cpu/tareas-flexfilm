@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { RefreshCw, ClipboardList } from 'lucide-react';
 import { useValesManuales } from './hooks/useValesManuales';
 import { FormularioValeManual } from './components/FormularioValeManual';
@@ -29,6 +30,14 @@ export function PaginaValesManuales() {
   } = useValesManuales();
 
   const { total, abiertos, cerrados } = estadisticas;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const folioParam = (params.get('vale') || params.get('folio') || '').trim();
+    if (folioParam && !busqueda) {
+      setBusqueda(folioParam);
+    }
+  }, [busqueda, setBusqueda]);
 
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
