@@ -38,7 +38,18 @@ export function useValesManuales() {
     [usuario?.uid, usuario?.email]
   );
 
+  const LS_MIS_VALES = 'erp_vales_manuales_mis_vales_v1';
   const [filtroEstado, setFiltroEstado] = useState<EstadoVale | ''>('');
+  const [misVales, setMisVales] = useState<any[]>(() => {
+    try {
+      const raw = localStorage.getItem('erp_vales_manuales_mis_vales_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [ultimoValeCreado, setUltimoValeCreado] = useState<any | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
@@ -161,10 +172,32 @@ export function useValesManuales() {
         userId: sesion.uid,
         creadoPor: sesion.email,
       }),
-    onSuccess: (creado) => {
+    onSuccess: (creado, variables) => {
+      const registroLocal = {
+        ...creado,
+        numero_vale: creado?.numero_vale ?? Date.now(),
+        numero_empleado: creado?.numero_empleado ?? variables.numero_empleado,
+        nombre_empleado: creado?.nombre_empleado ?? variables.nombre_empleado,
+        linea: creado?.linea ?? variables.linea,
+        area: creado?.area ?? variables.area,
+        organizacion: creado?.organizacion ?? variables.organizacion,
+        comentarios: creado?.comentarios ?? variables.comentarios ?? '',
+        materiales: Array.isArray(creado?.materiales) ? creado.materiales : variables.materiales || [],
+        creado_en: creado?.creado_en ?? new Date().toISOString(),
+      };
+      setUltimoValeCreado(registroLocal);
+      setMisVales((prev) => {
+        const actualizada = [registroLocal, ...prev.filter((item) => item?.numero_vale !== registroLocal.numero_vale)];
+        try {
+          localStorage.setItem(LS_MIS_VALES, JSON.stringify(actualizada));
+        } catch {
+          // ignorar errores de cuota en localStorage
+        }
+        return actualizada;
+      });
       queryClient.invalidateQueries({ queryKey: ['vales_manuales_registros'] });
       queryClient.invalidateQueries({ queryKey: ['vales_manuales_empleados'] });
-      toast.success(`Vale #${creado.numero_vale} registrado correctamente`);
+      toast.success(`Vale #${registroLocal.numero_vale} registrado correctamente`);
     },
   });
 
@@ -209,6 +242,8 @@ export function useValesManuales() {
   return {
     vales,
     valesFiltrados,
+    misVales,
+    ultimoValeCreado,
     cargando,
     estadisticas,
     filtroEstado,
