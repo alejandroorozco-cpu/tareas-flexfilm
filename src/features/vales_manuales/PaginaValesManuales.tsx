@@ -51,19 +51,31 @@ export function PaginaValesManuales({ soloPublico = false }: PaginaValesManuales
   const armarLinkVale = (vale: any) =>
     `${window.location.origin}${window.location.pathname}?vale=${encodeURIComponent(String(vale?.numero_vale ?? ''))}`;
 
-  const enviarWhatsApp = (vale: any) => {
-    const link = armarLinkVale(vale);
-    const mats = (vale?.materiales || [])
-      .map((m: any) => `- ${m.cantidad} ${m.unidad} | ${m.codigo} | ${m.descripcion}`)
-      .join('%0A');
-    const msg =
-      `Vale Manual #${vale?.numero_vale ?? ''}%0A` +
-      `Solicitante: ${vale?.nombre_empleado ?? ''} (${vale?.numero_empleado ?? ''})%0A` +
-      `Area/Linea: ${vale?.area ?? ''} / ${vale?.linea ?? ''} (${vale?.organizacion ?? ''})%0A` +
-      `Materiales:%0A${mats}%0A` +
-      `Folio/Enlace: ${encodeURIComponent(link)}`;
-    window.open(`https://wa.me/?text=${msg}`, '_blank', 'noopener,noreferrer');
-  };
+const enviarWhatsApp = (vale: any) => {
+const folio = vale?.numero_vale ?? 'S/F';
+const link = armarLinkVale(vale);
+const mats = (vale?.materiales || [])
+  .map((m: any) => {
+    const cant = m?.cantidad ?? '';
+    const und = m?.unidad ?? '';
+    const cod = m?.codigo ? `${m.codigo} - ` : '';
+    const desc = m?.descripcion ?? '';
+    return `• ${cant} ${und}: ${cod}${desc}`.trim();
+  })
+  .filter(Boolean)
+  .join('\n');
+
+const textoPlano = [
+  `Vale Manual #${folio}`,
+  `Solicitante: ${vale?.nombre_empleado ?? '—'} (${vale?.numero_empleado ?? '—'})`,
+  `Area/Linea: ${vale?.area ?? '—'} / ${vale?.linea ?? '—'}`,
+  `Materiales pedidos:`,
+  mats || '• Sin detalle de materiales',
+  `Enlace: ${link}`,
+].join('\n');
+
+window.open(`https://wa.me/?text=${encodeURIComponent(textoPlano)}`, '_blank', 'noopener,noreferrer');
+};
 
   const imprimirComprobante = (vale: any) => {
     const link = armarLinkVale(vale);

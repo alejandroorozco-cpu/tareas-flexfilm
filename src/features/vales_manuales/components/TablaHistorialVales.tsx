@@ -63,19 +63,28 @@ export function TablaHistorialVales({
     return `${baseUrl}?vale=${encodeURIComponent(String(vale.numero_vale))}`;
   };
 
-  const abrirWhatsAppVale = (vale: ValeManualRegistro) => {
-    const link = construirEnlaceVale(vale);
-    const resumenMat = (vale.materiales || [])
-      .map((m) => `- ${m.cantidad} ${m.unidad} | ${m.codigo} | ${m.descripcion}`)
-      .join('%0A');
-    const texto =
-      `Vale Manual #${vale.numero_vale}%0A` +
-      `Solicitante: ${vale.nombre_empleado} (${vale.numero_empleado})%0A` +
-      `Area/Linea: ${vale.area} / ${vale.linea} (${vale.organizacion})%0A` +
-      `Materiales:%0A${resumenMat}%0A` +
-      `Abrir vale con folio: ${encodeURIComponent(link)}`;
-    window.open(`https://wa.me/?text=${texto}`, '_blank', 'noopener,noreferrer');
-  };
+const abrirWhatsAppVale = (vale: ValeManualRegistro) => {
+const folio = vale.numero_vale ?? 'S/F';
+const link = construirEnlaceVale(vale);
+const resumenMat = (vale.materiales || [])
+  .map((m) => {
+    const cod = m.codigo ? `${m.codigo} - ` : '';
+    return `• ${m.cantidad} ${m.unidad}: ${cod}${m.descripcion}`.trim();
+  })
+  .filter(Boolean)
+  .join('\n');
+
+const textoPlano = [
+  `Vale Manual #${folio}`,
+  `Solicitante: ${vale.nombre_empleado} (${vale.numero_empleado})`,
+  `Area/Linea: ${vale.area} / ${vale.linea}`,
+  `Materiales pedidos:`,
+  resumenMat || '• Sin detalle de materiales',
+  `Enlace: ${link}`,
+].join('\n');
+
+window.open(`https://wa.me/?text=${encodeURIComponent(textoPlano)}`, '_blank', 'noopener,noreferrer');
+};
 
   const registrarResponsableSurtido = async (vale: ValeManualRegistro) => {
     const limpio = responsableSurtido.trim().toUpperCase();
