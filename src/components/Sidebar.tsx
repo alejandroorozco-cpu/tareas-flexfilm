@@ -25,7 +25,9 @@ import {
   ClipboardCheck as IconoVales,
   FileSpreadsheet as IconoBitacora,
 } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { MenuPermisosModulo } from "@/components/MenuPermisosModulo";
 import type { Rol } from "@/types";
 
 interface Props {
@@ -154,6 +156,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
   const items = itemsPorRol[rolNormalizado] || [];
 
   const puedeConfig = rolNormalizado === "admin";
+  const [menuModulo, setMenuModulo] = useState<{ abierto: boolean; x: number; y: number; key: string; label: string }>({ abierto: false, x: 0, y: 0, key: "", label: "" });
 
   return (
     <>
@@ -207,6 +210,15 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                 to={navItem.to}
                 end={navItem.to === "/supervisor" || navItem.to === "/operador"}
                 onClick={onCerrar}
+                onContextMenu={(e) => {
+                  if (rolNormalizado === "admin") {
+                    e.preventDefault();
+                    const textoEnlace = (e.currentTarget.textContent || "").trim();
+                    const hrefEnlace = e.currentTarget.getAttribute("href") || "";
+                    const modKey = `${hrefEnlace}::${textoEnlace}`;
+                    setMenuModulo({ abierto: true, x: e.clientX, y: e.clientY, key: modKey, label: textoEnlace || "Módulo" });
+                  }
+                }}
                 className={({ isActive }) =>
                   cn(
                     "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all",
@@ -230,6 +242,15 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
               <NavLink
                 to="/supervisor/configuracion"
                 onClick={onCerrar}
+                onContextMenu={(e) => {
+                  if (rolNormalizado === "admin") {
+                    e.preventDefault();
+                    const textoEnlace = (e.currentTarget.textContent || "").trim();
+                    const hrefEnlace = e.currentTarget.getAttribute("href") || "";
+                    const modKey = `${hrefEnlace}::${textoEnlace}`;
+                    setMenuModulo({ abierto: true, x: e.clientX, y: e.clientY, key: modKey, label: textoEnlace || "Módulo" });
+                  }
+                }}
                 className={({ isActive }) =>
                   cn(
                     "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all",
@@ -245,6 +266,15 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
             </>
           )}
         </nav>
+
+        <MenuPermisosModulo
+          abierto={menuModulo.abierto}
+          x={menuModulo.x}
+          y={menuModulo.y}
+          moduloKey={menuModulo.key}
+          moduloLabel={menuModulo.label}
+          onCerrar={() => setMenuModulo((prev) => ({ ...prev, abierto: false }))}
+        />
 
         <div className="p-3 border-t border-slate-800">
           <div className="px-3 py-2 text-[11px] text-slate-500">
