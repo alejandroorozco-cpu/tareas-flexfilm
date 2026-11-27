@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../utils/gasClient";
+import { buscarPOEnSupabase } from "../utils/poSupabaseService";
 import {
   buscarPOEnCache, buscarUbicacionPorCodigo, normalizarItem,
   preloadEntradas, preloadInventario, preloadPOIndex,
@@ -81,16 +82,31 @@ export function RegistroEntradas() {
   };
 
   const searchPO = async () => {
-    const po = poInput.trim();
+    const po = poInput.trim().toUpperCase();
     if (!po) { showToast("Ingrese número de PO", "error"); return; }
-    const local = buscarPOEnCache(po);
-    if (local && local.items) {
-      applyPOResult(local.items, po, local.buyer || "", local.supplier || "", local.currency || "MXN");
-      showToast(local.items.length + " items — caché local", "info");
-      return;
-    }
+
     setBuscandoPO(true);
     try {
+      const desdeSupabase = await buscarPOEnSupabase(po);
+      if (desdeSupabase && desdeSupabase.items.length > 0) {
+        applyPOResult(
+          desdeSupabase.items,
+          desdeSupabase.po,
+          desdeSupabase.buyer,
+          desdeSupabase.supplier,
+          desdeSupabase.currency
+        );
+        showToast(desdeSupabase.items.length + " item(s) — Supabase gin_po_index");
+        return;
+      }
+
+      const local = buscarPOEnCache(po);
+      if (local && local.items) {
+        applyPOResult(local.items, po, local.buyer || "", local.supplier || "", local.currency || "MXN");
+        showToast(local.items.length + " items — caché local", "info");
+        return;
+      }
+
       const res = await api<{
         success: boolean; message?: string; items?: ItemPO[];
         buyer?: string; supplier?: string; currency?: string;
@@ -107,7 +123,6 @@ export function RegistroEntradas() {
       setBuscandoPO(false);
     }
   };
-
   const updEntry = (i: number, key: "qty" | "ubicacion" | "imprimir" | "copies", value: string) => {
     const item = curData[i];
     if (!item) return;
