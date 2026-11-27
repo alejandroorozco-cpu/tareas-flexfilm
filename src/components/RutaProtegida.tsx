@@ -1,8 +1,10 @@
 // ============================================================
-// Guard de rutas por rol
+// Guard de rutas por rol y permisos por usuario
 // ============================================================
-import { Navigate, Outlet } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
+import { usePermisosModuloStore } from "@/store/permisosModuloStore";
 import type { Rol } from "@/types";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -14,6 +16,14 @@ interface Props {
 
 export function RutaProtegida({ rolesPermitidos }: Props) {
   const { usuario, cargando } = useAuthStore();
+  const location = useLocation();
+  const { overrides, cargarUsuariosFirebase, usuariosFirebase } = usePermisosModuloStore();
+
+  useEffect(() => {
+    if (usuario && usuariosFirebase.length === 0) {
+      void cargarUsuariosFirebase();
+    }
+  }, [usuario, usuariosFirebase.length, cargarUsuariosFirebase]);
 
   if (cargando) {
     return (
@@ -27,7 +37,6 @@ export function RutaProtegida({ rolesPermitidos }: Props) {
     return <Navigate to="/login" replace />;
   }
 
-  // Bloquear si está inactivo o eliminado
   if (usuario.estatus === "inactivo" || (usuario.estatus as string) === "eliminado") {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50">
@@ -49,6 +58,16 @@ export function RutaProtegida({ rolesPermitidos }: Props) {
   }
 
   if (!rolesPermitidos.includes(usuario.rol)) {
+    return <Navigate to="/sin-permiso" replace />;
+  }
+
+  const overridesUsuario = overrides[usuario.uid] || {};
+  const rutaActual = location.pathname;
+  const permisoBloqueado = Object.entries(overridesUsuario).some(
+    ([claveModulo, nivel]) => nivel === "none" && claveModulo.startsWith(`${rutaActual}::`)
+  );
+
+  if (permisoBloqueado) {
     return <Navigate to="/sin-permiso" replace />;
   }
 
