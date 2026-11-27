@@ -86,8 +86,6 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/empaque", label: "Material de Empaque", icon: IconoEmpaque },
     { to: "/supervisor/vales-manuales", label: "Vales Manuales", icon: IconoVales },
     { to: "/supervisor/bitacora-vales", label: "Bitácora Vales", icon: IconoBitacora },
-    { to: "/supervisor/vales-manuales", label: "Vales Manuales", icon: IconoVales },
-    { to: "/supervisor/bitacora-vales", label: "Bitácora Vales", icon: IconoBitacora },
     { section: 'GESTIÓN' },
     { to: "/supervisor/gin", label: "Pendientes GIN", icon: IconoGin },
     { section: 'GESTIÓN' },
