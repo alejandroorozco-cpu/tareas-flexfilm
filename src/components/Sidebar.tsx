@@ -25,7 +25,9 @@ import {
   ClipboardCheck as IconoVales,
   FileSpreadsheet as IconoBitacora,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuthStore } from "@/store/authStore";
+import { usePermisosModuloStore } from "@/store/permisosModuloStore";
 import { cn } from "@/lib/utils";
 import { MenuPermisosModulo } from "@/components/MenuPermisosModulo";
 import type { Rol } from "@/types";
@@ -157,6 +159,29 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
 
   const puedeConfig = rolNormalizado === "admin";
   const [menuModulo, setMenuModulo] = useState<{ abierto: boolean; x: number; y: number; key: string; label: string }>({ abierto: false, x: 0, y: 0, key: "", label: "" });
+  const usuarioActivo = useAuthStore((state) => state.usuario);
+  const { overrides, usuariosFirebase, cargarUsuariosFirebase } = usePermisosModuloStore();
+
+  useEffect(() => {
+    if (usuarioActivo && usuariosFirebase.length === 0) {
+      void cargarUsuariosFirebase();
+    }
+  }, [usuarioActivo, usuariosFirebase.length, cargarUsuariosFirebase]);
+
+  const overridesUsuario = usuarioActivo ? (overrides[usuarioActivo.uid] || {}) : {};
+  const estaBloqueadoPorUsuario = (to: string, label: string) => {
+    if (!usuarioActivo) return false;
+    if (overridesUsuario[`${to}::${label}`] === "none") return true;
+    return Object.entries(overridesUsuario).some(
+      ([clave, nivel]) => nivel === "none" && clave.startsWith(`${to}::`)
+    );
+  };
+
+  const itemsFiltrados = items.filter((entry) => {
+    if ("section" in entry && !("to" in entry)) return true;
+    const nav = entry as { to: string; label: string; icon: any };
+    return !estaBloqueadoPorUsuario(nav.to, nav.label);
+  });
 
   return (
     <>
@@ -190,7 +215,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {items.map((it, idx) => {
+          {itemsFiltrados.map((it, idx) => {
             if ('section' in it && !('to' in it)) {
               return (
                 <p
