@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
+import DOMPurify from 'dompurify';
+import { toast } from 'sonner';
 import {
   Download,
   Search,
@@ -237,18 +239,24 @@ export function TablaHistorialVales({
     ventana.document.close();
   };
 
-  const alternarEstado = async (vale: ValeManualRegistro) => {
-    const siguiente: EstadoVale = vale.estado === 'Abierto' ? 'Cerrado' : 'Abierto';
-    const accionTexto = siguiente === 'Cerrado' ? 'cerrar' : 'reabrir';
-    if (!window.confirm(`¿Seguro que deseas ${accionTexto} el vale #${vale.numero_vale}?`)) {
-      return;
-    }
+  const ejecutarCambioEstado = async (vale: ValeManualRegistro, siguiente: EstadoVale) => {
     setGuardandoId(vale.id);
     try {
       await onCambiarEstado(vale.id, siguiente);
     } finally {
       setGuardandoId(null);
     }
+  };
+
+  const alternarEstado = (vale: ValeManualRegistro) => {
+    const siguiente: EstadoVale = vale.estado === 'Abierto' ? 'Cerrado' : 'Abierto';
+    const accionTexto = siguiente === 'Cerrado' ? 'cerrar' : 'reabrir';
+    toast(`¿Confirmas ${accionTexto} el vale #${vale.numero_vale}?`, {
+      action: {
+        label: siguiente === 'Cerrado' ? 'Cerrar' : 'Reabrir',
+        onClick: () => void ejecutarCambioEstado(vale, siguiente),
+      },
+    });
   };
 
   return (
@@ -514,25 +522,27 @@ export function TablaHistorialVales({
                         </button>
                         <button
                           type="button"
+                          role="switch"
+                          aria-checked={vale.estado === 'Cerrado'}
                           disabled={estaOcupado}
                           onClick={() => alternarEstado(vale)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-                            vale.estado === 'Abierto'
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                          }`}
+                          className="inline-flex items-center gap-2 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                          title={vale.estado === 'Abierto' ? 'Cambiar a Cerrado' : 'Cambiar a Abierto'}
                         >
-                          {vale.estado === 'Abierto' ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Cerrar
-                            </>
-                          ) : (
-                            <>
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              Reabrir
-                            </>
-                          )}
+                          <span
+                            className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                              vale.estado === 'Cerrado' ? 'bg-emerald-600' : 'bg-amber-500'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                                vale.estado === 'Cerrado' ? 'translate-x-3.5' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-700">
+                            {vale.estado === 'Abierto' ? 'Abierto' : 'Cerrado'}
+                          </span>
                         </button>
                       </div>
                     </td>
