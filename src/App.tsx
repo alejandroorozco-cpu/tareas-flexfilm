@@ -65,6 +65,7 @@ export default function App() {
         <Route path="/manifiestos-scrap" element={<PaginaManifiestosScrapPublica />} />
         <Route path="/vigilancia-entrada" element={<PaginaVigilanciaPublica />} />
         <Route path="/vales-manuales-publico" element={<PaginaValesManuales soloPublico={true} />} />
+        <Route path="/bitacora-vales-publico" element={<PaginaBitacoraVales soloPublico={true} />} />
         <Route path="/test-rfq-pdf" element={<TestRfqPdf />} />
         <Route path="/sin-permiso" element={<SinPermiso />} />
 

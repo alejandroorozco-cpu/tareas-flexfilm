@@ -5,13 +5,16 @@ import { z } from 'zod';
 import { Save, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { normalizarIdEmpleado } from '@/features/vales_manuales/hooks/useValesManuales';
-import { LINEAS_BITACORA, AREAS_BITACORA, ORGS_BITACORA } from '../services/bitacoraService';
+import { LINEAS_VALE, AREAS_VALE, ORGANIZACIONES_VALE } from '@/features/vales_manuales/services/valesManualesService';
 import type { BitacoraInput } from '../types';
 
 interface Props {
   empleadosMap: Record<string, string>;
   onRegistrarEmpleado: (id: string, nombre: string) => Promise<unknown>;
   onCrearRegistro: (data: BitacoraInput) => Promise<unknown>;
+  lineas?: string[];
+  areas?: string[];
+  organizaciones?: string[];
 }
 
 const schema = z.object({
@@ -21,7 +24,6 @@ const schema = z.object({
   linea: z.string().min(1, 'Línea requerida'),
   area: z.string().min(1, 'Área requerida'),
   organizacion: z.string().min(1, 'ORG requerida'),
-  descontado: z.boolean().optional(),
   comentarios: z.string().trim().optional(),
 });
 
@@ -35,8 +37,11 @@ function buscarNombre(rawId: string | undefined, mapa: Record<string, string>): 
   return norm && mapa[norm] ? mapa[norm].trim().toUpperCase() : '';
 }
 
-export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearRegistro }: Props) {
+export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearRegistro, lineas, areas, organizaciones }: Props) {
   const [noEncontrado, setNoEncontrado] = useState(false);
+  const opcionesLinea = lineas?.length ? lineas : [...LINEAS_VALE];
+  const opcionesArea = areas?.length ? areas : [...AREAS_VALE];
+  const opcionesOrg = organizaciones?.length ? organizaciones : [...ORGANIZACIONES_VALE];
 
   const {
     register,
@@ -51,10 +56,9 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
       numero_vale: '' as any,
       numero_empleado: '',
       nombre_empleado: '',
-      linea: LINEAS_BITACORA[5],
-      area: AREAS_BITACORA[0],
-      organizacion: ORGS_BITACORA[0],
-      descontado: false,
+      linea: opcionesLinea[0] || '',
+      area: opcionesArea[0] || '',
+      organizacion: opcionesOrg[0] || '',
       comentarios: '',
     },
   });
@@ -77,15 +81,19 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
   }, [idWatch, nombreHallado, setValue]);
 
   const handleAltaEmpleado = async () => {
-    const idNorm = normalizarIdEmpleado(watch('numero_empleado'));
-    const nom = String(watch('nombre_empleado') || '').trim().toUpperCase();
-    if (!idNorm || !nom) {
-      toast.error('Ingresa ID y nombre del empleado');
-      return;
-    }
-    await onRegistrarEmpleado(idNorm, nom);
-    setNoEncontrado(false);
-  };
+const idNorm = normalizarIdEmpleado(watch('numero_empleado'));
+const nom = String(watch('nombre_empleado') || '').trim().toUpperCase();
+if (!idNorm || !nom) {
+  toast.error('Ingresa ID y nombre del empleado');
+  return;
+}
+try {
+  await onRegistrarEmpleado(idNorm, nom);
+  setNoEncontrado(false);
+} catch (e) {
+  toast.error(e instanceof Error ? e.message : 'No se pudo registrar el empleado');
+}
+};
 
   const onSubmit = async (values: FormValues) => {
     try {
@@ -100,7 +108,6 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
         linea: values.linea,
         area: values.area,
         organizacion: values.organizacion,
-        descontado: false,
         comentarios: '',
       });
       setNoEncontrado(false);
@@ -165,7 +172,7 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Línea *</label>
             <select {...register('linea')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
-              {LINEAS_BITACORA.map((l) => (
+              {opcionesLinea.map((l) => (
                 <option key={l} value={l}>{l}</option>
               ))}
             </select>
@@ -173,7 +180,7 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Área *</label>
             <select {...register('area')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
-              {AREAS_BITACORA.map((a) => (
+              {opcionesArea.map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
             </select>
@@ -181,7 +188,7 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">ORG *</label>
             <select {...register('organizacion')} className="w-full border rounded-lg px-2 py-2 text-sm bg-white">
-              {ORGS_BITACORA.map((o) => (
+              {opcionesOrg.map((o) => (
                 <option key={o} value={o}>{o}</option>
               ))}
             </select>
@@ -190,19 +197,13 @@ export function FormularioBitacora({ empleadosMap, onRegistrarEmpleado, onCrearR
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-        <div className="md:col-span-9">
+        <div className="md:col-span-12">
           <label className="block text-xs font-semibold text-slate-600 mb-1">Comentarios</label>
           <input
             {...register('comentarios')}
             placeholder="Lugar de entrega u observaciones..."
             className="w-full border rounded-lg px-3 py-2 text-sm"
           />
-        </div>
-        <div className="md:col-span-3 pt-5">
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-            <input type="checkbox" {...register('descontado')} className="rounded" />
-            Marcar VG V (Atendido)
-          </label>
         </div>
       </div>
 
