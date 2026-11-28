@@ -71,9 +71,9 @@ setPagina(1);
 const usarServidor = typeof totalRegistros === 'number' && typeof onCambiarPagina === 'function';
 const porPaginaEfectivo = usarServidor ? (tamanoPaginaServidor || POR_PAGINA) : POR_PAGINA;
 const totalElementos = usarServidor ? totalRegistros : registrosOrdenados.length;
-const hayMasPorLote = usarServidor && visibles.length >= porPaginaEfectivo;
-  const totalPaginas = Math.max(1, Math.ceil(totalElementos / porPaginaEfectivo), hayMasPorLote ? paginaSegura + 1 : 1);
-const paginaActual = usarServidor ? (paginaExterna || 1) : pagina;
+const hayMasPorLote = usarServidor && registrosOrdenados.length >= porPaginaEfectivo;
+  const paginaActual = usarServidor ? (paginaExterna || 1) : pagina;
+  const totalPaginas = Math.max(1, Math.ceil(totalElementos / porPaginaEfectivo), hayMasPorLote ? paginaActual + 1 : 1);
 const paginaSegura = Math.min(paginaActual, totalPaginas);
 const inicio = (paginaSegura - 1) * porPaginaEfectivo;
 const visibles = usarServidor ? registrosOrdenados : registrosOrdenados.slice(inicio, inicio + POR_PAGINA);
@@ -346,7 +346,7 @@ return (
         <button
           type="button"
           disabled={usarServidor ? (!hayMasPorLote && paginaSegura >= totalPaginas) : (paginaSegura >= totalPaginas)}
-          onClick={() => { if (usarServidor) { onCambiarPagina && onCambiarPagina((prev: number) => prev + 1); } else { irPagina((p) => p + 1); } }}
+          onClick={() => irPagina((p) => p + 1)}
           className="px-2.5 py-1 border rounded-lg disabled:opacity-40 bg-white"
         >
           Siguiente
