@@ -158,6 +158,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
   const items = itemsPorRol[rolNormalizado] || [];
 
   const puedeConfig = rolNormalizado === "admin";
+  const [ocultoWeb, setOcultoWeb] = useState(false);
   const [menuModulo, setMenuModulo] = useState<{ abierto: boolean; x: number; y: number; key: string; label: string }>({ abierto: false, x: 0, y: 0, key: "", label: "" });
   const usuarioActivo = useAuthStore((state) => state.usuario);
   const { overrides, usuariosFirebase, cargarUsuariosFirebase } = usePermisosModuloStore();
@@ -248,7 +249,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                   cn(
                     "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all",
                     isActive
-                      ? "bg-brand text-white shadow-lg shadow-brand/20"
+                      ? "bg-gradient-to-b from-cyan-400/20 to-white/5 text-cyan-200 border border-cyan-300/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_-4px_18px_-2px_rgba(34,211,238,0.45)]"
                       : "text-slate-400 hover:bg-slate-800 hover:text-white"
                   )
                 }
@@ -280,7 +281,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                   cn(
                     "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all",
                     isActive
-                      ? "bg-brand text-white shadow-lg shadow-brand/20"
+                      ? "bg-gradient-to-b from-cyan-400/20 to-white/5 text-cyan-200 border border-cyan-300/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_-4px_18px_-2px_rgba(34,211,238,0.45)]"
                       : "text-slate-400 hover:bg-slate-800 hover:text-white"
                   )
                 }
