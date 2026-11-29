@@ -110,14 +110,14 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         setHistorial(data);
       }
     } catch (e) {
-      console.error("Error cargando historial consignación:", e);
+      console.error("Error cargando historial consignacion:", e);
     }
   };
 
   const cargarOrdenCompra = async (poOverride?: string, silencioso = false) => {
     const poLimpia = (poOverride ?? poInput).trim().toUpperCase();
     if (!poLimpia) {
-      toast.error("Ingresa un número de orden de compra (PO)");
+      toast.error("Ingresa un numero de orden de compra (PO)");
       return;
     }
 
@@ -211,7 +211,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         mapaGuardado[k] = g;
       });
 
-      // Consolidar por item_code + org_code dentro de la misma PO
       const consolidado: Record<string, FilaConsignacion> = {};
       rowsPo.forEach(r => {
         const code = (r.item_code || "").trim().toUpperCase();
@@ -369,7 +368,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         if (errItems) throw errItems;
       }
 
-      if (mostrarToast) toast.success(`Configuración y control de PO ${poActiva} guardados`);
+      if (mostrarToast) toast.success(`Configuracion y control de PO ${poActiva} guardados`);
       onDataChanged?.();
       return true;
     } catch (e) {
@@ -451,12 +450,12 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
       await cargarHistorial();
       onDataChanged?.();
 
-      const asunto = `Solicitud de Material Consignación - PO ${poActiva}`;
+      const asunto = `Solicitud de Material Consignacion - PO ${poActiva}`;
       const lineasCorreo = [
         `PO: ${poActiva}`,
         "",
         "Materiales a solicitar:",
-        ...itemsSeleccionados.map(i => `- Código: ${i.item_code} | Cantidad a solicitar: ${i.cantidad_a_solicitar}`),
+        ...itemsSeleccionados.map(i => `- Codigo: ${i.item_code} | Cantidad a solicitar: ${i.cantidad_a_solicitar}`),
       ].join("\n");
 
       const ccParam = configPo.copias_correo.trim()
@@ -473,19 +472,18 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
 
   return (
     <div className="space-y-4">
-      {/* BUSCADOR DE PO Y BOTÓN DE HISTORIAL */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-slate-800">📦 Material de Consignación por Orden de Compra</h2>
-            <p className="text-xs text-slate-500">Consulta la PO en gin_po_index, define mínimos/máximos, fechas de entrega y genera el correo al proveedor.</p>
+            <h2 className="text-lg font-bold text-slate-800">Material de Consignacion por Orden de Compra</h2>
+            <p className="text-xs text-slate-500">Consulta la PO en gin_po_index, define minimos/maximos, fechas de entrega y genera el correo al proveedor.</p>
           </div>
           <button
             type="button"
             onClick={() => setMostrarHistorial(prev => !prev)}
             className="px-4 py-2 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-700 flex items-center gap-2 self-start md:self-auto"
           >
-            <History className="w-4 h-4" />
+            <History className="w-4 h-4"/>
             {mostrarHistorial ? "Ocultar Historial" : `Historial (${historial.length})`}
           </button>
         </div>
@@ -498,7 +496,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
             onKeyDown={e => {
               if (e.key === "Enter") void cargarOrdenCompra();
             }}
-            placeholder="Número de Orden de Compra (PO)..."
+            placeholder="Numero de Orden de Compra (PO)..."
             className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase outline-none focus:border-blue-500 font-semibold"
           />
           <button
@@ -507,16 +505,15 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
             disabled={loading}
             className="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-4 h-4"/>
             {loading ? "Buscando..." : "Cargar PO"}
           </button>
         </div>
       </div>
 
-      {/* HISTORIAL DE SOLICITUDES */}
       {mostrarHistorial && (
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
-          <h3 className="text-sm font-bold text-slate-800">📋 Historial de Pedidos Solicitados</h3>
+          <h3 className="text-sm font-bold text-slate-800">Historial de Pedidos Solicitados</h3>
           <div className="overflow-x-auto max-h-80">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-800 text-white sticky top-0">
@@ -524,13 +521,13 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                   <th className="p-2">Fecha</th>
                   <th className="p-2">PO</th>
                   <th className="p-2">Proveedor</th>
-                  <th className="p-2">Código</th>
-                  <th className="p-2">Descripción</th>
+                  <th className="p-2">Codigo</th>
+                  <th className="p-2">Descripcion</th>
                   <th className="p-2 text-right">Solicitado</th>
                   <th className="p-2">Entrega</th>
-                  <th className="p-2">Reprogramación</th>
+                  <th className="p-2">Reprogramacion</th>
                   <th className="p-2">Motivo no entrega</th>
-                  <th className="p-2">Solicitó</th>
+                  <th className="p-2">Solicito</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -552,7 +549,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                 ))}
                 {historial.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="p-6 text-center text-slate-400">Aún no hay solicitudes registradas.</td>
+                    <td colSpan={10} className="p-6 text-center text-slate-400">Aun no hay solicitudes registradas.</td>
                   </tr>
                 )}
               </tbody>
@@ -561,10 +558,8 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         </div>
       )}
 
-      {/* DETALLE DE LA PO ACTIVA */}
       {poActiva && (
         <>
-          {/* DATOS DE PROVEEDOR, CORREO, TIEMPO DE ENTREGA, SALDO Y PO COMPLEMENTARIA */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
@@ -595,7 +590,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                   disabled={guardando}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-bold flex items-center gap-1.5 border border-slate-300"
                 >
-                  <Save className="w-4 h-4" />
+                  <Save className="w-4 h-4"/>
                   {guardando ? "Guardando..." : "Guardar Avance"}
                 </button>
                 <button
@@ -604,13 +599,12 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                   disabled={guardando || itemsSeleccionados.length === 0}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 shadow"
                 >
-                  <Mail className="w-4 h-4" />
+                  <Mail className="w-4 h-4"/>
                   Enviar Correo ({itemsSeleccionados.length})
                 </button>
               </div>
             </div>
 
-            {/* SALDO DE LA PO */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div>
                 <div className="text-[10px] font-bold uppercase text-slate-500">Monto Total PO (+ Comp.)</div>
@@ -625,7 +619,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                 </div>
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500">Selección Actual</div>
+                <div className="text-[10px] font-bold uppercase text-slate-500">Seleccion Actual</div>
                 <div className="text-base font-extrabold text-blue-700">
                   ${resumenSaldo.seleccionActualImporte.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
@@ -633,13 +627,12 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
               <div>
                 <div className="text-[10px] font-bold uppercase text-slate-500">Saldo Restante PO</div>
                 <div className={`text-base font-extrabold flex items-center gap-1.5 ${resumenSaldo.pctRestante <= 15 ? "text-rose-600" : "text-emerald-700"}`}>
-                  {resumenSaldo.pctRestante <= 15 ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                  {resumenSaldo.pctRestante <= 15 ? <AlertTriangle className="w-4 h-4"/> : <CheckCircle2 className="w-4 h-4"/>}
                   ${resumenSaldo.saldoRestante.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({resumenSaldo.pctRestante}%)
                 </div>
               </div>
             </div>
 
-            {/* FORMULARIO DE CORREO, COPIAS, DÍAS, LOCAL/FORÁNEO Y COMPLEMENTARIA */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">Correo del Proveedor (Para)</label>
@@ -664,7 +657,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Días que tarda el proveedor</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Dias que tarda el proveedor</label>
                 <input
                   type="number"
                   min={0}
@@ -682,12 +675,11 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                   className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white font-semibold outline-none focus:border-blue-500"
                 >
                   <option value="LOCAL">LOCAL</option>
-                  <option value="FORANEO">FORÁNEO</option>
+                  <option value="FORANEO">FORANEO</option>
                 </select>
               </div>
             </div>
 
-            {/* ORDEN DE COMPRA COMPLEMENTARIA */}
             <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 flex flex-col md:flex-row items-stretch md:items-end gap-2">
               <div className="flex-1">
                 <label className="block text-[11px] font-bold text-indigo-900 mb-1">Orden de Compra Complementaria (PO Extra)</label>
@@ -715,29 +707,28 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                 onClick={agregarPoComplementaria}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4"/>
                 Agregar PO Complementaria
               </button>
             </div>
           </div>
 
-          {/* TABLA DE MATERIALES DE LA PO */}
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="min-w-[1460px] w-full text-xs text-left">
                 <thead className="bg-slate-800 text-white">
                   <tr>
                     <th className="p-2 text-center w-10">Pedir</th>
-                    <th className="p-2">Código</th>
-                    <th className="p-2">Descripción</th>
+                    <th className="p-2">Codigo</th>
+                    <th className="p-2">Descripcion</th>
                     <th className="p-2">Org</th>
                     <th className="p-2 text-right">Stock Sistema</th>
-                    <th className="p-2 text-right">Stock Físico</th>
-                    <th className="p-2 text-right w-24">Mínimo</th>
-                    <th className="p-2 text-right w-24">Máximo</th>
+                    <th className="p-2 text-right">Stock Fisico</th>
+                    <th className="p-2 text-right w-24">Minimo</th>
+                    <th className="p-2 text-right w-24">Maximo</th>
                     <th className="p-2 text-right w-28">A Solicitar</th>
                     <th className="p-2 w-36">Fecha Entrega</th>
-                    <th className="p-2 w-36">Reprogramación</th>
+                    <th className="p-2 w-36">Reprogramacion</th>
                     <th className="p-2 min-w-[200px]">Motivo No Entrega</th>
                   </tr>
                 </thead>
