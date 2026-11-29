@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
-import { Mail, Plus, History, Save, Search, ListChecks, X, Layers } from "lucide-react";
+import { Mail, Plus, History, Save, Search, ListChecks, X, Layers, MapPin, Building2 } from "lucide-react";
 
 const GAS_CORREO_URL =
   "https://script.google.com/macros/s/AKfycby5KAhHBftxIMrmdTroMnxs1YjUCHv8pvP5gbEtc55c3iWLn7DsXxE4jDHf8OHN1kY95A/exec";
@@ -68,6 +68,14 @@ interface FilaConsignacion {
   motivo_no_entrega: string;
 }
 
+interface RegistroStockDetalle {
+  code: string;
+  organization_code: string;
+  ubicacion: string;
+  cantidad_fisica: number;
+  cantidad_sistema: number;
+}
+
 function parseNum(val: unknown): number {
   if (val === null || val === undefined || val === "") return 0;
   const limpio = String(val).replace(/[^0-9.-]/g, "");
@@ -95,13 +103,32 @@ function formatearFechaCorta(isoDate: string): string {
   return isoDate;
 }
 
+function extraerUbicacion(row: any): string {
+  const candidatos = [
+    row?.locator_code,
+    row?.location,
+    row?.ubicacion,
+    row?.subinventory_code,
+    row?.almacen,
+    row?.rack,
+  ];
+  const encontrada = candidatos.find(v => v !== null && v !== undefined && String(v).trim() !== "");
+  return encontrada ? String(encontrada).trim() : "Sin ubicacion";
+}
+
 export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger = 0, onDataChanged }: Props) {
   const [poInput, setPoInput] = useState("");
+  const [proveedorFiltro, setProveedorFiltro] = useState("");
+  const [posDelProveedor, setPosDelProveedor] = useState<{ po_number: string; vendor_name: string; org_code: string }[]>([]);
   const [poActiva, setPoActiva] = useState("");
   const [pantallaAbierta, setPantallaAbierta] = useState(false);
   const [loading, setLoading] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
+
+  const [codigoModal, setCodigoModal] = useState<string | null>(null);
+  const [stockModalRows, setStockModalRows] = useState<RegistroStockDetalle[]>([]);
+  const [cargandoStockModal, setCargandoStockModal] = useState(false);
 
   const [nuevoCorreoPara, setNuevoCorreoPara] = useState("");
   const [nuevoCorreoCc, setNuevoCorreoCc] = useState("");
@@ -142,6 +169,73 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
       void cargarOrdenCompra(poActiva, true, false);
     }
   }, [refreshTrigger]);
+
+  // Buscar POs por proveedor cuando cambia el filtro de proveedor
+  useEffect(() => {
+    const prov = proveedorFiltro.trim();
+    if (prov.length < 2) {
+      setPosDelProveedor([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const { data, error } = await supabase
+          .from("gin_po_index")
+          .select("po_number, vendor_name, org_code")
+          .ilike("vendor_name", `%${prov}%`)
+          .limit(120);
+        if (!error && data) {
+          const mapaPo: Record<string, { po_number: string; vendor_name: string; org_code: string }> = {};
+          data.forEach((r: any) => {
+            const p = String(r.po_number || "").trim().toUpperCase();
+            if (!p) return;
+            if (!mapaPo[p]) {
+              mapaPo[p] = {
+                po_number: p,
+                vendor_name: String(r.vendor_name || "").trim(),
+                org_code: String(r.org_code || "").trim(),
+              };
+            } else if (r.org_code && !mapaPo[p].org_code.includes(String(r.org_code))) {
+              mapaPo[p].org_code = `${mapaPo[p].org_code}, ${String(r.org_code).trim()}`;
+            }
+          });
+          setPosDelProveedor(Object.values(mapaPo));
+        }
+      } catch (e) {
+        console.error("Error buscando POs por proveedor:", e);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [proveedorFiltro]);
+
+  const abrirStockRealCodigo = async (codigoRaw: string) => {
+    const code = codigoRaw.trim().toUpperCase();
+    if (!code) return;
+    setCodigoModal(code);
+    setCargandoStockModal(true);
+    setStockModalRows([]);
+    try {
+      const { data, error } = await supabase
+        .from("stock_almacen")
+        .select("*")
+        .ilike("code", code)
+        .limit(100);
+      if (error) throw error;
+
+      const mapeados: RegistroStockDetalle[] = (data || []).map((r: any) => ({
+        code: String(r.code || code).trim().toUpperCase(),
+        organization_code: String(r.organization_code || r.org_code || "Sin org").trim(),
+        ubicacion: extraerUbicacion(r),
+        cantidad_fisica: r.cantidad !== null && r.cantidad !== undefined ? parseNum(r.cantidad) : parseNum(r.quantity),
+        cantidad_sistema: parseNum(r.quantity),
+      }));
+      setStockModalRows(mapeados);
+    } catch (e) {
+      toast.error("Error al consultar stock real: " + (e as Error).message);
+    } finally {
+      setCargandoStockModal(false);
+    }
+  };
 
   const listaPara = useMemo(() => parsearCorreos(configPo.correo_proveedor), [configPo.correo_proveedor]);
   const listaCc = useMemo(() => parsearCorreos(configPo.copias_correo), [configPo.copias_correo]);
@@ -663,7 +757,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
     [filas]
   );
 
-  // Analizar fechas de entrega de los items seleccionados
   const analisisFechas = useMemo(() => {
     const fechasRaw = itemsSeleccionados
       .map(i => (i.fecha_entrega_acordada || "").trim())
@@ -885,7 +978,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-800">Material de Consignacion por Orden de Compra</h2>
-            <p className="text-xs text-slate-500">Abre la PO en pantalla aparte editable, agrega POs complementarias con sus items y envia el correo en automatico.</p>
+            <p className="text-xs text-slate-500">Filtra por proveedor o PO, revisa stock real por codigo y envia el correo en automatico.</p>
           </div>
           <div className="flex items-center gap-2 self-start md:self-auto">
             <button
@@ -899,27 +992,60 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <input
             type="text"
-            value={poInput}
-            onChange={e => setPoInput(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === "Enter") void cargarOrdenCompra(undefined, false, true);
-            }}
-            placeholder="Numero de Orden de Compra (PO)..."
-            className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase outline-none focus:border-blue-500 font-semibold"
+            value={proveedorFiltro}
+            onChange={e => setProveedorFiltro(e.target.value)}
+            placeholder="Filtrar por proveedor (ej. FERREDOS, CAIN)..."
+            className="border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-indigo-500"
           />
-          <button
-            type="button"
-            onClick={() => void cargarOrdenCompra(undefined, false, true)}
-            disabled={loading}
-            className="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            <Search className="w-4 h-4"/>
-            {loading ? "Abriendo..." : "Cargar y Abrir PO"}
-          </button>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={poInput}
+              onChange={e => setPoInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Enter") void cargarOrdenCompra(undefined, false, true);
+              }}
+              placeholder="Numero de Orden de Compra (PO)..."
+              className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase outline-none focus:border-blue-500 font-semibold"
+            />
+            <button
+              type="button"
+              onClick={() => void cargarOrdenCompra(undefined, false, true)}
+              disabled={loading}
+              className="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <Search className="w-4 h-4"/>
+              {loading ? "Abriendo..." : "Cargar PO"}
+            </button>
+          </div>
         </div>
+
+        {posDelProveedor.length > 0 && (
+          <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
+            <div className="text-[11px] font-bold text-indigo-950">
+              POs encontradas para "{proveedorFiltro}" ({posDelProveedor.length}) — haz clic para abrir:
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {posDelProveedor.map(pItem => (
+                <button
+                  key={pItem.po_number}
+                  type="button"
+                  onClick={() => {
+                    setPoInput(pItem.po_number);
+                    void cargarOrdenCompra(pItem.po_number, false, true);
+                  }}
+                  className="px-2.5 py-1 bg-white hover:bg-indigo-600 hover:text-white border border-indigo-300 rounded-lg text-xs font-mono font-bold text-indigo-900 transition"
+                >
+                  {pItem.po_number} {pItem.org_code ? `(${pItem.org_code})` : ""}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {mostrarHistorial && (
@@ -965,6 +1091,71 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE STOCK REAL POR CODIGO */}
+      {codigoModal && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-2xl w-full p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <span className="text-[11px] font-bold uppercase text-blue-600">Stock Real en Inventario</span>
+                <h3 className="text-lg font-mono font-extrabold text-slate-800">{codigoModal}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCodigoModal(null)}
+                className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4"/>
+              </button>
+            </div>
+
+            {cargandoStockModal ? (
+              <div className="py-8 text-center text-xs text-slate-500">Consultando organizacion y ubicacion en stock_almacen...</div>
+            ) : (
+              <div className="overflow-x-auto max-h-80">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th className="p-2.5">Organizacion</th>
+                      <th className="p-2.5">Ubicacion</th>
+                      <th className="p-2.5 text-right">Stock Fisico</th>
+                      <th className="p-2.5 text-right">Stock Sistema</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {stockModalRows.map((sr, idx) => (
+                      <tr key={`${sr.code}-${sr.organization_code}-${sr.ubicacion}-${idx}`} className="hover:bg-blue-50/50">
+                        <td className="p-2.5 font-bold text-slate-800">
+                          <span className="inline-flex items-center gap-1">
+                            <Building2 className="w-3.5 h-3.5 text-blue-600"/>
+                            {sr.organization_code}
+                          </span>
+                        </td>
+                        <td className="p-2.5 font-semibold text-indigo-800">
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-indigo-600"/>
+                            {sr.ubicacion}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-right font-extrabold text-emerald-700">{sr.cantidad_fisica}</td>
+                        <td className="p-2.5 text-right font-semibold text-slate-600">{sr.cantidad_sistema}</td>
+                      </tr>
+                    ))}
+                    {stockModalRows.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="p-6 text-center text-slate-400">
+                          No hay registros en stock_almacen para este codigo.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1023,7 +1214,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
               </div>
             </div>
 
-            {/* CORREOS ESCALABLES (PARA Y CC) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
@@ -1183,7 +1373,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
 
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
                 <div className="flex-1">
-                  <label className="block text-[11px] font-bold text-indigo-900 mb-1">Agregar PO Complementaria (trae sus items de gin_po_index)</label>
+                  <label className="block text-[11px] font-bold text-indigo-900 mb-1">Agregar PO / OC Complementaria (trae sus items de gin_po_index)</label>
                   <input
                     type="text"
                     value={nuevaPoComplementaria}
@@ -1282,10 +1472,17 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                               {f.po_origen} {f.es_complementaria ? "(Comp.)" : ""}
                             </span>
                           </td>
-                          <td className="p-2 font-mono font-bold text-blue-700 whitespace-nowrap">
-                            <div>{f.item_code}</div>
+                          <td className="p-2 font-mono font-bold whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => void abrirStockRealCodigo(f.item_code)}
+                              className="text-blue-700 hover:underline text-left"
+                              title="Ver organizacion y ubicacion en stock real"
+                            >
+                              {f.item_code}
+                            </button>
                             {f.req_cancelado && (
-                              <span className="inline-block bg-rose-100 text-rose-700 text-[10px] px-1.5 py-0.5 rounded mt-0.5">
+                              <span className="block bg-rose-100 text-rose-700 text-[10px] px-1.5 py-0.5 rounded mt-0.5 w-fit">
                                 Req Cancelada
                               </span>
                             )}
