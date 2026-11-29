@@ -1,8 +1,12 @@
-﻿/** @type {import('tailwindcss').Config} */
+/** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
+      transitionTimingFunction: {
+        smooth: "cubic-bezier(0.22,1,0.36,1)",
+      },
       colors: {
         brand: {
           DEFAULT: "#2563eb",
