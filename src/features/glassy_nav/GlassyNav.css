@@ -1,0 +1,91 @@
+.gnav {
+  --acc: #38bdf8;
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: min(430px, calc(100vw - 24px));
+  height: 68px;
+  border-radius: 999px;
+  display: flex;
+  align-items: stretch;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.72);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+html:not(.dark) .gnav {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.gnav button {
+  flex: 1;
+  position: relative;
+  z-index: 2;
+  background: none;
+  border: 0;
+  color: rgba(226, 232, 240, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.18s ease-out, transform 0.16s ease-out;
+}
+
+html:not(.dark) .gnav button {
+  color: rgba(51, 65, 85, 0.78);
+}
+
+.gnav button:active {
+  transform: scale(0.94);
+}
+
+.gnav button.on {
+  color: var(--acc);
+}
+
+html:not(.dark) .gnav button.on {
+  color: #1d4ed8;
+}
+
+.gnav button.on svg {
+  filter: drop-shadow(0 0 7px var(--acc));
+}
+
+.gnav__ind {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: left 0.5s cubic-bezier(0.3, 1.25, 0.38, 1);
+  bottom: -4px;
+  width: 92px;
+  height: 16px;
+  border-top: 3px solid var(--acc);
+  border-radius: 50%;
+  filter: drop-shadow(0 0 8px var(--acc));
+}
+
+html:not(.dark) .gnav__ind {
+  border-top-color: #2563eb;
+  filter: drop-shadow(0 0 7px rgba(37, 99, 235, 0.55));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gnav__ind,
+  .gnav button {
+    transition: none !important;
+  }
+}
