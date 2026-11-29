@@ -15,11 +15,12 @@ import { PanelHistorial } from "./PanelHistorial";
 import { EscanerInteligente } from "./EscanerInteligente";
 import { Cuarentena } from "./Cuarentena";
 import { ModalDetalleCodigo } from "./ModalDetalleCodigo";
+import { MaterialConsignacion } from "./MaterialConsignacion";
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
 
 export function ControlStock() {
-  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin" | "reporte" | "cuarentena">("global");
+  const [activeTab, setActiveTab] = useState<"global" | "mio" | "admin" | "reporte" | "cuarentena" | "consignacion">("global");
   const [searchTerm, setSearchTerm] = useState("");
   const [filtroOrg, setFiltroOrg] = useState<string>("todos");
   const [invData, setInvData] = useState<ItemInventario[]>([]);
@@ -1192,6 +1193,14 @@ export function ControlStock() {
           >
             📦 Cuarentena
           </button>
+          <button
+            onClick={() => setActiveTab("consignacion")}
+            className={`px-4 py-1.5 text-sm font-bold rounded-md transition-colors ${
+              activeTab === "consignacion" ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            📋 Consignación
+          </button>
           {esAdminUnico && (
             <button
               onClick={() => setActiveTab("admin")}
@@ -1749,6 +1758,14 @@ export function ControlStock() {
       )}
 
       {activeTab === "cuarentena" && <Cuarentena refreshTrigger={refreshTrigger} onDataChanged={() => setRefreshTrigger(prev => prev + 1)} />}
+      {activeTab === "consignacion" && (
+        <MaterialConsignacion
+          usuarioId={currentUserId}
+          usuarioEmail={currentUserEmail}
+          refreshTrigger={refreshTrigger}
+          onDataChanged={() => setRefreshTrigger(prev => prev + 1)}
+        />
+      )}
 
       {activeTab === "reporte" && <ReporteDiario />}
 
