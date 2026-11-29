@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
-import { Mail, Plus, History, Save, Search, PackageCheck, ListChecks, Maximize2, X, Layers } from "lucide-react";
+import { Mail, Plus, History, Save, Search, ListChecks, X, Layers } from "lucide-react";
 
 const GAS_CORREO_URL =
   "https://script.google.com/macros/s/AKfycby5KAhHBftxIMrmdTroMnxs1YjUCHv8pvP5gbEtc55c3iWLn7DsXxE4jDHf8OHN1kY95A/exec";
@@ -75,6 +75,26 @@ function parseNum(val: unknown): number {
   return Number.isNaN(n) ? 0 : n;
 }
 
+function parsearCorreos(texto: string): string[] {
+  return Array.from(
+    new Set(
+      String(texto || "")
+        .split(/[\s,;]+/)
+        .map(c => c.trim())
+        .filter(c => c.includes("@"))
+    )
+  );
+}
+
+function formatearFechaCorta(isoDate: string): string {
+  if (!isoDate) return "";
+  const partes = isoDate.split("-");
+  if (partes.length === 3) {
+    return `${partes[2]}/${partes[1]}/${partes[0]}`;
+  }
+  return isoDate;
+}
+
 export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger = 0, onDataChanged }: Props) {
   const [poInput, setPoInput] = useState("");
   const [poActiva, setPoActiva] = useState("");
@@ -83,8 +103,8 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
   const [guardando, setGuardando] = useState(false);
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
 
-  const [fechaEntregaCorreo, setFechaEntregaCorreo] = useState("");
-  const [horaEntregaCorreo, setHoraEntregaCorreo] = useState("antes de las 4 pm");
+  const [nuevoCorreoPara, setNuevoCorreoPara] = useState("");
+  const [nuevoCorreoCc, setNuevoCorreoCc] = useState("");
 
   const [configPo, setConfigPo] = useState<ConfigOrden>({
     po_number: "",
@@ -122,6 +142,31 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
       void cargarOrdenCompra(poActiva, true, false);
     }
   }, [refreshTrigger]);
+
+  const listaPara = useMemo(() => parsearCorreos(configPo.correo_proveedor), [configPo.correo_proveedor]);
+  const listaCc = useMemo(() => parsearCorreos(configPo.copias_correo), [configPo.copias_correo]);
+
+  const agregarDestinatario = (campo: "correo_proveedor" | "copias_correo", valorRaw: string) => {
+    const candidatos = parsearCorreos(valorRaw);
+    if (candidatos.length === 0) {
+      if (valorRaw.trim()) toast.error("Ingresa un correo valido");
+      return;
+    }
+    setConfigPo(prev => {
+      const actuales = parsearCorreos(prev[campo]);
+      const combinados = Array.from(new Set([...actuales, ...candidatos]));
+      return { ...prev, [campo]: combinados.join(", ") };
+    });
+    if (campo === "correo_proveedor") setNuevoCorreoPara("");
+    else setNuevoCorreoCc("");
+  };
+
+  const quitarDestinatario = (campo: "correo_proveedor" | "copias_correo", correoAQuitar: string) => {
+    setConfigPo(prev => {
+      const restantes = parsearCorreos(prev[campo]).filter(c => c !== correoAQuitar);
+      return { ...prev, [campo]: restantes.join(", ") };
+    });
+  };
 
   const cargarHistorial = async () => {
     try {
@@ -345,7 +390,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
       setConfigPo(configInicial);
       setPoActiva(poLimpia);
 
-      // Consultar filas de POs complementarias si ya existen guardadas
       const compRowsMap: Record<string, GinPoRow[]> = {};
       if (posCompGuardadas.length > 0) {
         const { data: compData } = await supabase
@@ -556,8 +600,8 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
             po_number: poActiva,
             vendor_name: configPo.vendor_name,
             org_code: configPo.org_code,
-            correo_proveedor: configPo.correo_proveedor.trim(),
-            copias_correo: configPo.copias_correo.trim(),
+            correo_proveedor: parsearCorreos(configPo.correo_proveedor).join(", "),
+            copias_correo: parsearCorreos(configPo.copias_correo).join(", "),
             dias_entrega: Number(configPo.dias_entrega) || 0,
             tipo_proveedor: configPo.tipo_proveedor,
             pos_complementarias: configPo.pos_complementarias,
@@ -614,32 +658,36 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
     }
   };
 
-  const resumenCantidades = useMemo(() => {
-    const inicialTotal = filas.reduce((acc, f) => acc + f.cantidad_inicial_max, 0);
-    const descontadoHist = filas.reduce(
-      (acc, f) => acc + Math.max(0, f.cantidad_inicial_max - f.cantidad_restante),
-      0
-    );
-    const seleccionActualCant = filas
-      .filter(f => f.seleccionado && f.cantidad_a_solicitar > 0)
-      .reduce((acc, f) => acc + f.cantidad_a_solicitar, 0);
-
-    const restanteTotal = Math.max(0, Number((inicialTotal - descontadoHist - seleccionActualCant).toFixed(4)));
-    const pctRestante = inicialTotal > 0 ? Math.max(0, Math.round((restanteTotal / inicialTotal) * 100)) : 0;
-
-    return {
-      inicialTotal,
-      descontadoHist,
-      seleccionActualCant,
-      restanteTotal,
-      pctRestante,
-    };
-  }, [filas]);
-
   const itemsSeleccionados = useMemo(
     () => filas.filter(f => f.seleccionado && f.cantidad_a_solicitar > 0),
     [filas]
   );
+
+  // Analizar fechas de entrega de los items seleccionados
+  const analisisFechas = useMemo(() => {
+    const fechasRaw = itemsSeleccionados
+      .map(i => (i.fecha_entrega_acordada || "").trim())
+      .filter(Boolean);
+    const unicas = Array.from(new Set(fechasRaw));
+    const hayVariasFechas = unicas.length > 1;
+    const fechaUnica = unicas.length === 1 ? unicas[0] : (fechasRaw[0] || "");
+    const fechaPredominante =
+      unicas.length > 0
+        ? unicas
+            .map(f => ({
+              fecha: f,
+              conteo: fechasRaw.filter(x => x === f).length,
+            }))
+            .sort((a, b) => b.conteo - a.conteo)[0].fecha
+        : "";
+
+    return {
+      unicas,
+      hayVariasFechas,
+      fechaUnica,
+      fechaPredominante,
+    };
+  }, [itemsSeleccionados]);
 
   const gruposCorreo = useMemo(() => {
     const mapa: Record<string, { po: string; es_complementaria: boolean; items: FilaConsignacion[] }> = {};
@@ -659,8 +707,11 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
       toast.error("Selecciona al menos un material con cantidad a solicitar mayor a 0");
       return;
     }
-    if (!configPo.correo_proveedor.trim()) {
-      toast.error("Captura el correo del proveedor antes de enviar el pedido");
+    const destinatariosPara = parsearCorreos(
+      configPo.correo_proveedor + (nuevoCorreoPara.trim() ? `, ${nuevoCorreoPara.trim()}` : "")
+    );
+    if (destinatariosPara.length === 0) {
+      toast.error("Captura al menos un correo en Para antes de enviar el pedido");
       return;
     }
 
@@ -669,11 +720,16 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
 
     setEnviandoCorreo(true);
     try {
+      const fechaReferenciaIso = analisisFechas.hayVariasFechas
+        ? analisisFechas.fechaPredominante
+        : analisisFechas.fechaUnica;
+      const fechaReferenciaFmt = fechaReferenciaIso ? formatearFechaCorta(fechaReferenciaIso) : "";
+
       const registrosHistorial = itemsSeleccionados.map(f => ({
         po_number: f.po_origen || poActiva,
         vendor_name: configPo.vendor_name,
-        correo_proveedor: configPo.correo_proveedor.trim(),
-        copias_correo: configPo.copias_correo.trim(),
+        correo_proveedor: destinatariosPara.join(", "),
+        copias_correo: listaCc.join(", "),
         item_code: f.item_code,
         description: f.description,
         org_code: f.org_code,
@@ -684,7 +740,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         cantidad_solicitada: f.cantidad_a_solicitar,
         unit_price: f.unit_price,
         importe_solicitado: Number((f.cantidad_a_solicitar * f.unit_price).toFixed(4)),
-        fecha_entrega_acordada: f.fecha_entrega_acordada || fechaEntregaCorreo || null,
+        fecha_entrega_acordada: f.fecha_entrega_acordada || fechaReferenciaIso || null,
         fecha_reprogramada: f.fecha_reprogramada || null,
         motivo_no_entrega: f.motivo_no_entrega || null,
         estado_entrega: f.fecha_reprogramada ? "REPROGRAMADO" : "SOLICITADO",
@@ -698,19 +754,31 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
       const posEnAsunto = gruposCorreo.map(g => g.po).join(", ");
       const asunto = `Solicitud de material // ${posEnAsunto || poActiva}`;
 
-      const fechaTexto = fechaEntregaCorreo
-        ? `este ${fechaEntregaCorreo} en el transcurso del día ${horaEntregaCorreo || "antes de las 4 pm"}`
-        : `en el transcurso del día ${horaEntregaCorreo || "antes de las 4 pm"}`;
-
       const bloquesOcTexto = gruposCorreo
         .map(g => {
           const tituloOc = g.es_complementaria ? `OC ${g.po} (Complementaria)` : `OC ${g.po}`;
-          const lineas = g.items.map(
-            it => `  * ${it.description || it.item_code}... ${it.cantidad_a_solicitar} ${it.uom || "pzas"}`
-          );
+          const lineas = g.items.map(it => {
+            const desc = it.description || it.item_code;
+            const cantTexto = `${it.cantidad_a_solicitar} ${it.uom || "pzas"}`;
+            const fechaItemIso = (it.fecha_entrega_acordada || "").trim();
+            const fechaItemFmt = fechaItemIso ? formatearFechaCorta(fechaItemIso) : "";
+
+            if (analisisFechas.hayVariasFechas && fechaItemFmt && fechaItemIso !== fechaReferenciaIso) {
+              return `  * ${desc}... ${cantTexto} [FECHA DISTINTA: ${fechaItemFmt}]`;
+            }
+            return `  * ${desc}... ${cantTexto}`;
+          });
           return `${tituloOc}\n${lineas.join("\n")}`;
         })
         .join("\n\n");
+
+      const lineaEntrega = fechaReferenciaFmt
+        ? `Favor de entregar el material de ser posible, el ${fechaReferenciaFmt} en el transcurso del día antes de las 4 pm.`
+        : "Favor de entregar el material de ser posible, en el transcurso del día antes de las 4 pm.";
+
+      const notaFechasDistintas = analisisFechas.hayVariasFechas
+        ? `\nNOTA: Existen fechas de entrega distintas entre los materiales solicitados (${analisisFechas.unicas.map(formatearFechaCorta).join(" / ")}). Los items con fecha distinta aparecen marcados con [FECHA DISTINTA].`
+        : "";
 
       const cuerpoCorreo = [
         "Buen día!",
@@ -718,22 +786,53 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
         "Favor de surtir lo siguiente:",
         bloquesOcTexto,
         "",
-        `Favor de entregar el material de ser posible, ${fechaTexto}.`,
+        lineaEntrega,
+        notaFechasDistintas,
         "",
         "Saludos!!",
-      ].join("\n");
+      ]
+        .filter(line => line !== "")
+        .join("\n");
+
+      const cuerpoHtml = [
+        "<p>Buen día!</p>",
+        "<p>Favor de surtir lo siguiente:</p>",
+        ...gruposCorreo.map(g => {
+          const tituloOc = g.es_complementaria ? `OC ${g.po} (Complementaria)` : `OC ${g.po}`;
+          const lis = g.items
+            .map(it => {
+              const desc = it.description || it.item_code;
+              const cantTexto = `${it.cantidad_a_solicitar} ${it.uom || "pzas"}`;
+              const fechaItemIso = (it.fecha_entrega_acordada || "").trim();
+              const fechaItemFmt = fechaItemIso ? formatearFechaCorta(fechaItemIso) : "";
+              if (analisisFechas.hayVariasFechas && fechaItemFmt && fechaItemIso !== fechaReferenciaIso) {
+                return `<li>${desc}... ${cantTexto} <strong style="color:#dc2626;background:#fee2e2;padding:1px 6px;border-radius:4px;">[Fecha distinta: ${fechaItemFmt}]</strong></li>`;
+              }
+              return `<li>${desc}... ${cantTexto}</li>`;
+            })
+            .join("");
+          return `<div><strong>${tituloOc}</strong><ul style="margin-top:4px;margin-bottom:10px;">${lis}</ul></div>`;
+        }),
+        `<p>${lineaEntrega}</p>`,
+        analisisFechas.hayVariasFechas
+          ? `<p style="color:#dc2626;font-weight:bold;">Nota: Se detectaron fechas distintas en los materiales (${analisisFechas.unicas.map(formatearFechaCorta).join(" y ")}). Revise los marcados en rojo.</p>`
+          : "",
+        "<p>Saludos!!</p>",
+      ]
+        .filter(Boolean)
+        .join("");
 
       const respGas = await fetch(GAS_CORREO_URL, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({
           action: "enviarCorreoConsignacion",
-          to: configPo.correo_proveedor.trim(),
-          cc: configPo.copias_correo.trim(),
+          to: destinatariosPara.join(", "),
+          cc: listaCc.join(", "),
           po_number: poActiva,
           vendor_name: configPo.vendor_name,
           solicitado_por: usuarioEmail,
-          fecha_entrega_texto: fechaTexto,
+          fecha_entrega_texto: lineaEntrega,
           grupos_po: gruposCorreo.map(g => ({
             po: g.po,
             es_complementaria: g.es_complementaria,
@@ -742,6 +841,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
               description: i.description,
               cantidad_a_solicitar: i.cantidad_a_solicitar,
               uom: i.uom,
+              fecha_entrega: i.fecha_entrega_acordada || "",
             })),
           })),
           items: itemsSeleccionados.map(i => ({
@@ -749,9 +849,11 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
             description: i.description,
             cantidad_a_solicitar: i.cantidad_a_solicitar,
             uom: i.uom,
+            fecha_entrega: i.fecha_entrega_acordada || "",
           })),
           subject: asunto,
           body: cuerpoCorreo,
+          htmlBody: cuerpoHtml,
         }),
       });
 
@@ -769,7 +871,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
 
       await Promise.all([cargarHistorial(), cargarOrdenesGuardadas(), cargarOrdenCompra(poActiva, true, false)]);
       onDataChanged?.();
-      toast.success(`Pedido enviado en automatico y saldo de PO ${poActiva} actualizado`);
+      toast.success(`Pedido enviado en automatico a ${destinatariosPara.length} destinatario(s)`);
     } catch (e) {
       toast.error("Error al enviar correo / registrar solicitud: " + (e as Error).message);
     } finally {
@@ -786,16 +888,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
             <p className="text-xs text-slate-500">Abre la PO en pantalla aparte editable, agrega POs complementarias con sus items y envia el correo en automatico.</p>
           </div>
           <div className="flex items-center gap-2 self-start md:self-auto">
-            {poActiva && (
-              <button
-                type="button"
-                onClick={() => setPantallaAbierta(true)}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 flex items-center gap-2"
-              >
-                <Maximize2 className="w-4 h-4"/>
-                Abrir Pantalla PO ({poActiva})
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setMostrarHistorial(prev => !prev)}
@@ -931,57 +1023,102 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500">Cantidad Inicial / Max PO</div>
-                <div className="text-base font-extrabold text-slate-800">
-                  {resumenCantidades.inicialTotal.toLocaleString("es-MX")}
+            {/* CORREOS ESCALABLES (PARA Y CC) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Correos del Proveedor (Para) — agrega los que necesites
+                </label>
+                <div className="flex flex-wrap gap-1.5 min-h-[28px]">
+                  {listaPara.map(mail => (
+                    <span
+                      key={mail}
+                      className="inline-flex items-center gap-1 bg-blue-100 text-blue-900 text-xs font-semibold px-2 py-0.5 rounded-full"
+                    >
+                      {mail}
+                      <button
+                        type="button"
+                        onClick={() => quitarDestinatario("correo_proveedor", mail)}
+                        className="hover:text-rose-700"
+                        title="Quitar correo"
+                      >
+                        <X className="w-3 h-3"/>
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={nuevoCorreoPara}
+                    onChange={e => setNuevoCorreoPara(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === ",") {
+                        e.preventDefault();
+                        agregarDestinatario("correo_proveedor", nuevoCorreoPara);
+                      }
+                    }}
+                    placeholder="Agregar correo (Enter o coma)..."
+                    className="flex-1 border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-sm outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => agregarDestinatario("correo_proveedor", nuevoCorreoPara)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold"
+                  >
+                    + Agregar
+                  </button>
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500">Ya Descontado (Historial)</div>
-                <div className="text-base font-extrabold text-indigo-700">
-                  {resumenCantidades.descontadoHist.toLocaleString("es-MX")}
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Copias de Correo (CC) — agrega los que necesites
+                </label>
+                <div className="flex flex-wrap gap-1.5 min-h-[28px]">
+                  {listaCc.map(mail => (
+                    <span
+                      key={mail}
+                      className="inline-flex items-center gap-1 bg-indigo-100 text-indigo-900 text-xs font-semibold px-2 py-0.5 rounded-full"
+                    >
+                      {mail}
+                      <button
+                        type="button"
+                        onClick={() => quitarDestinatario("copias_correo", mail)}
+                        className="hover:text-rose-700"
+                        title="Quitar copia"
+                      >
+                        <X className="w-3 h-3"/>
+                      </button>
+                    </span>
+                  ))}
                 </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500">Seleccion Actual</div>
-                <div className="text-base font-extrabold text-blue-700">
-                  {resumenCantidades.seleccionActualCant.toLocaleString("es-MX")}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500">Cantidad Restante PO</div>
-                <div className={`text-base font-extrabold flex items-center gap-1.5 ${resumenCantidades.restanteTotal === 0 ? "text-slate-500" : "text-emerald-700"}`}>
-                  <PackageCheck className="w-4 h-4"/>
-                  {resumenCantidades.restanteTotal.toLocaleString("es-MX")} ({resumenCantidades.pctRestante}%)
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={nuevoCorreoCc}
+                    onChange={e => setNuevoCorreoCc(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === ",") {
+                        e.preventDefault();
+                        agregarDestinatario("copias_correo", nuevoCorreoCc);
+                      }
+                    }}
+                    placeholder="Agregar copia CC (Enter o coma)..."
+                    className="flex-1 border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-sm outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => agregarDestinatario("copias_correo", nuevoCorreoCc)}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                  >
+                    + Agregar
+                  </button>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Correo del Proveedor (Para)</label>
-                <input
-                  type="email"
-                  value={configPo.correo_proveedor}
-                  onChange={e => setConfigPo(prev => ({ ...prev, correo_proveedor: e.target.value }))}
-                  placeholder="proveedor@empresa.com"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Copias de Correo (CC)</label>
-                <input
-                  type="text"
-                  value={configPo.copias_correo}
-                  onChange={e => setConfigPo(prev => ({ ...prev, copias_correo: e.target.value }))}
-                  placeholder="compras@empresa.com, almacen@empresa.com"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">Tiempo Promedio Entrega (Dias)</label>
                 <input
@@ -1019,28 +1156,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                     </option>
                   ))}
                 </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-sky-50/70 border border-sky-200 rounded-xl p-3">
-              <div>
-                <label className="block text-[11px] font-bold text-sky-950 mb-1">Fecha Solicitada de Entrega (para cuerpo de correo)</label>
-                <input
-                  type="date"
-                  value={fechaEntregaCorreo}
-                  onChange={e => setFechaEntregaCorreo(e.target.value)}
-                  className="w-full border border-sky-300 bg-white rounded-lg px-3 py-1.5 text-sm outline-none focus:border-sky-500"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-sky-950 mb-1">Horario / Franja de Entrega (para cuerpo de correo)</label>
-                <input
-                  type="text"
-                  value={horaEntregaCorreo}
-                  onChange={e => setHoraEntregaCorreo(e.target.value)}
-                  placeholder="Ej. antes de las 4 pm"
-                  className="w-full border border-sky-300 bg-white rounded-lg px-3 py-1.5 text-sm outline-none focus:border-sky-500"
-                />
               </div>
             </div>
 
@@ -1118,7 +1233,7 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
 
             <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="min-w-[1560px] w-full text-xs text-left">
+                <table className="min-w-[1440px] w-full text-xs text-left">
                   <thead className="bg-slate-800 text-white">
                     <tr>
                       <th className="p-2 text-center w-10">Pedir</th>
@@ -1126,8 +1241,6 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                       <th className="p-2">Codigo</th>
                       <th className="p-2">Descripcion</th>
                       <th className="p-2">Org</th>
-                      <th className="p-2 text-right">Inicial / Max</th>
-                      <th className="p-2 text-right">Restante</th>
                       <th className="p-2 text-right">Stock Fisico</th>
                       <th className="p-2 text-right w-24">Minimo</th>
                       <th className="p-2 text-right w-24">Maximo</th>
@@ -1138,98 +1251,123 @@ export function MaterialConsignacion({ usuarioId, usuarioEmail, refreshTrigger =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filas.map(f => (
-                      <tr key={f.key} className={`hover:bg-blue-50/50 ${f.seleccionado ? "bg-emerald-50/30" : ""}`}>
-                        <td className="p-2 text-center">
-                          <input
-                            type="checkbox"
-                            checked={f.seleccionado}
-                            onChange={e => actualizarFila(f.key, { seleccionado: e.target.checked })}
-                            className="w-4 h-4 cursor-pointer"
-                          />
-                        </td>
-                        <td className="p-2 font-mono whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${f.es_complementaria ? "bg-indigo-100 text-indigo-800" : "bg-blue-100 text-blue-800"}`}>
-                            {f.po_origen} {f.es_complementaria ? "(Comp.)" : ""}
-                          </span>
-                        </td>
-                        <td className="p-2 font-mono font-bold text-blue-700 whitespace-nowrap">
-                          <div>{f.item_code}</div>
-                          {f.req_cancelado && (
-                            <span className="inline-block bg-rose-100 text-rose-700 text-[10px] px-1.5 py-0.5 rounded mt-0.5">
-                              Req Cancelada
+                    {filas.map(f => {
+                      const esFechaDistinta =
+                        f.seleccionado &&
+                        analisisFechas.hayVariasFechas &&
+                        f.fecha_entrega_acordada &&
+                        f.fecha_entrega_acordada !== analisisFechas.fechaPredominante;
+
+                      return (
+                        <tr
+                          key={f.key}
+                          className={`hover:bg-blue-50/50 ${
+                            esFechaDistinta
+                              ? "bg-rose-50/80"
+                              : f.seleccionado
+                                ? "bg-emerald-50/30"
+                                : ""
+                          }`}
+                        >
+                          <td className="p-2 text-center">
+                            <input
+                              type="checkbox"
+                              checked={f.seleccionado}
+                              onChange={e => actualizarFila(f.key, { seleccionado: e.target.checked })}
+                              className="w-4 h-4 cursor-pointer"
+                            />
+                          </td>
+                          <td className="p-2 font-mono whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${f.es_complementaria ? "bg-indigo-100 text-indigo-800" : "bg-blue-100 text-blue-800"}`}>
+                              {f.po_origen} {f.es_complementaria ? "(Comp.)" : ""}
                             </span>
-                          )}
-                        </td>
-                        <td className="p-2 text-slate-700 max-w-[240px]">
-                          <div className="line-clamp-2">{f.description}</div>
-                          <div className="text-[10px] text-slate-400">
-                            PO: {f.cantidad_po} {f.uom} | Sist: {f.stock_sistema}
-                          </div>
-                        </td>
-                        <td className="p-2 font-semibold text-slate-600">{f.org_code || "—"}</td>
-                        <td className="p-2 text-right font-semibold text-slate-700">{f.cantidad_inicial_max}</td>
-                        <td className="p-2 text-right font-extrabold text-indigo-700">{f.cantidad_restante}</td>
-                        <td className="p-2 text-right font-bold text-blue-700">{f.stock_fisico}</td>
-                        <td className="p-2 text-right">
-                          <input
-                            type="number"
-                            value={f.stock_minimo}
-                            onChange={e => actualizarFila(f.key, { stock_minimo: parseNum(e.target.value) })}
-                            className="w-20 border border-slate-300 rounded px-2 py-1 text-right text-xs"
-                          />
-                        </td>
-                        <td className="p-2 text-right">
-                          <input
-                            type="number"
-                            value={f.stock_maximo}
-                            onChange={e => actualizarFila(f.key, { stock_maximo: parseNum(e.target.value) })}
-                            className="w-20 border border-slate-300 rounded px-2 py-1 text-right text-xs"
-                          />
-                        </td>
-                        <td className="p-2 text-right">
-                          <input
-                            type="number"
-                            value={f.cantidad_a_solicitar}
-                            onChange={e =>
-                              actualizarFila(f.key, {
-                                cantidad_a_solicitar: parseNum(e.target.value),
-                                seleccionado: parseNum(e.target.value) > 0 ? true : f.seleccionado,
-                              })
-                            }
-                            className="w-24 border border-emerald-400 bg-white rounded px-2 py-1 text-right text-xs font-bold text-emerald-800"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="date"
-                            value={f.fecha_entrega_acordada}
-                            onChange={e => actualizarFila(f.key, { fecha_entrega_acordada: e.target.value })}
-                            className="w-full border border-slate-300 rounded px-1.5 py-1 text-xs"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="date"
-                            value={f.fecha_reprogramada}
-                            onChange={e => actualizarFila(f.key, { fecha_reprogramada: e.target.value })}
-                            className="w-full border border-amber-300 rounded px-1.5 py-1 text-xs"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
-                            value={f.motivo_no_entrega}
-                            onChange={e => actualizarFila(f.key, { motivo_no_entrega: e.target.value })}
-                            placeholder="Motivo si no entregan..."
-                            className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
-                          />
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="p-2 font-mono font-bold text-blue-700 whitespace-nowrap">
+                            <div>{f.item_code}</div>
+                            {f.req_cancelado && (
+                              <span className="inline-block bg-rose-100 text-rose-700 text-[10px] px-1.5 py-0.5 rounded mt-0.5">
+                                Req Cancelada
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2 text-slate-700 max-w-[260px]">
+                            <div className="line-clamp-2">{f.description}</div>
+                            <div className="text-[10px] text-slate-400">
+                              PO: {f.cantidad_po} {f.uom} | Sist: {f.stock_sistema}
+                            </div>
+                          </td>
+                          <td className="p-2 font-semibold text-slate-600">{f.org_code || "—"}</td>
+                          <td className="p-2 text-right font-bold text-blue-700">{f.stock_fisico}</td>
+                          <td className="p-2 text-right">
+                            <input
+                              type="number"
+                              value={f.stock_minimo}
+                              onChange={e => actualizarFila(f.key, { stock_minimo: parseNum(e.target.value) })}
+                              className="w-20 border border-slate-300 rounded px-2 py-1 text-right text-xs"
+                            />
+                          </td>
+                          <td className="p-2 text-right">
+                            <input
+                              type="number"
+                              value={f.stock_maximo}
+                              onChange={e => actualizarFila(f.key, { stock_maximo: parseNum(e.target.value) })}
+                              className="w-20 border border-slate-300 rounded px-2 py-1 text-right text-xs"
+                            />
+                          </td>
+                          <td className="p-2 text-right">
+                            <input
+                              type="number"
+                              value={f.cantidad_a_solicitar}
+                              onChange={e =>
+                                actualizarFila(f.key, {
+                                  cantidad_a_solicitar: parseNum(e.target.value),
+                                  seleccionado: parseNum(e.target.value) > 0 ? true : f.seleccionado,
+                                })
+                              }
+                              className="w-24 border border-emerald-400 bg-white rounded px-2 py-1 text-right text-xs font-bold text-emerald-800"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="date"
+                              value={f.fecha_entrega_acordada}
+                              onChange={e => actualizarFila(f.key, { fecha_entrega_acordada: e.target.value })}
+                              className={`w-full rounded px-1.5 py-1 text-xs ${
+                                esFechaDistinta
+                                  ? "border-2 border-rose-600 bg-rose-100 text-rose-900 font-bold"
+                                  : "border border-slate-300"
+                              }`}
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="date"
+                              value={f.fecha_reprogramada}
+                              onChange={e => actualizarFila(f.key, { fecha_reprogramada: e.target.value })}
+                              className="w-full border border-amber-300 rounded px-1.5 py-1 text-xs"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={f.motivo_no_entrega}
+                              onChange={e => actualizarFila(f.key, { motivo_no_entrega: e.target.value })}
+                              placeholder="Motivo si no entregan..."
+                              className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
+
+              {analisisFechas.hayVariasFechas && (
+                <div className="bg-rose-50 border-t border-rose-200 px-4 py-2.5 text-xs font-bold text-rose-700">
+                  Atencion: hay fechas distintas entre los materiales seleccionados ({analisisFechas.unicas.map(formatearFechaCorta).join(" / ")}). Los items con fecha diferente aparecen remarcados en rojo y se indicaran en el correo.
+                </div>
+              )}
             </div>
           </div>
         </div>
