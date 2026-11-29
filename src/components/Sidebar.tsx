@@ -153,6 +153,18 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
   ],
 };
 
+const claseNavLink = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    "group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium overflow-hidden",
+    "transition-[color,background,box-shadow,transform] duration-200 ease-out active:scale-[0.985]",
+    "before:content-[''] before:absolute before:left-0 before:top-[20%] before:bottom-[20%] before:w-[3px] before:rounded-full",
+    "before:bg-sky-400 before:shadow-[0_0_10px_#38bdf8,0_0_18px_rgba(37,99,235,0.85)]",
+    "before:transition-[opacity,transform] before:duration-200 before:ease-out",
+    isActive
+      ? "text-white bg-gradient-to-r from-blue-600/30 via-blue-500/12 to-transparent border border-sky-400/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_-4px_rgba(37,99,235,0.45)] before:opacity-100 before:scale-y-100"
+      : "text-slate-400 border border-transparent hover:text-white hover:bg-gradient-to-r hover:from-blue-600/20 hover:via-blue-500/5 hover:to-transparent before:opacity-0 before:scale-y-50 hover:before:opacity-90 hover:before:scale-y-100"
+  );
+
 export function Sidebar({ rol, abierto, onCerrar }: Props) {
   const rolNormalizado = (rol || "").toString().toLowerCase() as Rol;
   const items = itemsPorRol[rolNormalizado] || [];
@@ -188,14 +200,14 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
     <>
       {abierto && (
         <div
-          className="fixed inset-0 bg-black/40 z-40 lg:hidden"
+          className="fixed inset-0 bg-black/40 z-40 lg:hidden transition-opacity duration-200"
           onClick={onCerrar}
         />
       )}
 
       <aside
         className={cn(
-          "fixed lg:sticky top-0 left-0 h-screen w-64 bg-slate-950/75 backdrop-blur-xl border-r border-white/10 text-slate-300 flex flex-col z-50 transition-transform duration-200 shadow-2xl",
+          "fixed lg:sticky top-0 left-0 h-screen w-64 bg-slate-950/75 backdrop-blur-xl border-r border-white/10 text-slate-300 flex flex-col z-50 transition-transform duration-200 ease-out shadow-2xl",
           abierto ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         )}
       >
@@ -245,17 +257,21 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                     setMenuModulo({ abierto: true, x: e.clientX, y: e.clientY, key: modKey, label: textoEnlace || "Módulo" });
                   }
                 }}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all",
-                    isActive
-                      ? "bg-gradient-to-b from-cyan-400/20 to-white/5 text-cyan-200 border border-cyan-300/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_-4px_18px_-2px_rgba(34,211,238,0.45)]"
-                      : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                  )
-                }
+                className={claseNavLink}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                {navItem.label}
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      className={cn(
+                        "w-4 h-4 shrink-0 transition-[color,filter,transform] duration-200 ease-out",
+                        isActive
+                          ? "text-sky-300 drop-shadow-[0_0_8px_rgba(56,189,248,0.75)]"
+                          : "text-slate-400 group-hover:text-sky-300"
+                      )}
+                    />
+                    <span>{navItem.label}</span>
+                  </>
+                )}
               </NavLink>
             );
           })}
@@ -277,17 +293,21 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
                     setMenuModulo({ abierto: true, x: e.clientX, y: e.clientY, key: modKey, label: textoEnlace || "Módulo" });
                   }
                 }}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all",
-                    isActive
-                      ? "bg-gradient-to-b from-cyan-400/20 to-white/5 text-cyan-200 border border-cyan-300/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_-4px_18px_-2px_rgba(34,211,238,0.45)]"
-                      : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                  )
-                }
+                className={claseNavLink}
               >
-                <Settings className="w-4 h-4" />
-                Configuración
+                {({ isActive }) => (
+                  <>
+                    <Settings
+                      className={cn(
+                        "w-4 h-4 shrink-0 transition-[color,filter,transform] duration-200 ease-out",
+                        isActive
+                          ? "text-sky-300 drop-shadow-[0_0_8px_rgba(56,189,248,0.75)]"
+                          : "text-slate-400 group-hover:text-sky-300"
+                      )}
+                    />
+                    <span>Configuración</span>
+                  </>
+                )}
               </NavLink>
             </>
           )}
