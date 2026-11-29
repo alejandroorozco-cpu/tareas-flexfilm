@@ -194,7 +194,7 @@ export function Sidebar({ rol, abierto, onCerrar }: Props) {
 
       <aside
         className={cn(
-          "fixed lg:sticky top-0 left-0 h-screen w-64 bg-slate-900 text-slate-300 flex flex-col z-50 transition-transform duration-200",
+          "fixed lg:sticky top-0 left-0 h-screen w-64 bg-slate-950/75 backdrop-blur-xl border-r border-white/10 text-slate-300 flex flex-col z-50 transition-transform duration-200 shadow-2xl",
           abierto ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         )}
       >
