@@ -1,11 +1,17 @@
 import { useState, useEffect, useCallback, Fragment } from "react";
-import { Search, Printer, Ban, ChevronDown, ChevronUp, Loader2, FileText, X } from "lucide-react";
+import { Search, Printer, Ban, ChevronDown, ChevronUp, Loader2, FileText, X, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/store/authStore";
 import type { RemisionHistorial, TicketLinea } from "../types";
 import { crearDatosIniciales } from "../constants";
-import { listarRemisionesHistorial, cancelarRemisionPorId } from "../services/scrapService";
+import {
+  listarRemisionesHistorial,
+  cancelarRemisionPorId,
+  actualizarCondicionViajeRemision,
+} from "../services/scrapService";
 import { imprimirRemision } from "../services/remisionTemplate";
+
+type CondicionViaje = "VIAJE_UNICO" | "MISMO_VIAJE_DOS_REMISIONES" | "VIAJE_INDEPENDIENTE";
 
 export function VistaHistorial() {
   const { usuario } = useAuthStore();
@@ -16,6 +22,11 @@ export function VistaHistorial() {
   const [busqueda, setBusqueda] = useState("");
   const [expandidoId, setExpandidoId] = useState<number | null>(null);
   const [reimprimiendoId, setReimprimiendoId] = useState<number | null>(null);
+  const [guardandoCondicionId, setGuardandoCondicionId] = useState<number | null>(null);
+
+  const [remisionCondicion, setRemisionCondicion] = useState<RemisionHistorial | null>(null);
+  const [folioVinculado, setFolioVinculado] = useState("");
+  const [notaViaje, setNotaViaje] = useState("");
 
   const [remisionACancelar, setRemisionACancelar] = useState<RemisionHistorial | null>(null);
   const [motivoCancelacion, setMotivoCancelacion] = useState("");
@@ -36,6 +47,93 @@ export function VistaHistorial() {
   useEffect(() => {
     cargar();
   }, [cargar]);
+
+  async function guardarCondicionDirecta(
+    rem: RemisionHistorial,
+    condicion: CondicionViaje,
+    vinculada?: string,
+    nota?: string
+  ) {
+    setGuardandoCondicionId(rem.id);
+    try {
+      const folioLimpio = condicion === "MISMO_VIAJE_DOS_REMISIONES" ? (vinculada || "").trim() : "";
+      const notaLimpia = (nota || "").trim();
+
+      await actualizarCondicionViajeRemision(rem.id, {
+        condicion_viaje: condicion,
+        remision_vinculada: folioLimpio || null,
+        nota_viaje: notaLimpia || null,
+      });
+
+      const companera = folioLimpio
+        ? remisiones.find((item) => item.remision_no === folioLimpio && item.id !== rem.id)
+        : undefined;
+
+      if (companera) {
+        await actualizarCondicionViajeRemision(companera.id, {
+          condicion_viaje: "MISMO_VIAJE_DOS_REMISIONES",
+          remision_vinculada: rem.remision_no,
+          nota_viaje: notaLimpia || companera.nota_viaje || null,
+        });
+      }
+
+      setRemisiones((prev) =>
+        prev.map((item) => {
+          if (item.id === rem.id) {
+            return {
+              ...item,
+              condicion_viaje: condicion,
+              remision_vinculada: folioLimpio || "",
+              nota_viaje: notaLimpia || "",
+            };
+          }
+          if (companera && item.id === companera.id) {
+            return {
+              ...item,
+              condicion_viaje: "MISMO_VIAJE_DOS_REMISIONES",
+              remision_vinculada: rem.remision_no,
+              nota_viaje: notaLimpia || item.nota_viaje || "",
+            };
+          }
+          return item;
+        })
+      );
+
+      toast.success(
+        companera
+          ? `Vinculadas ${rem.remision_no} y ${companera.remision_no} como mismo viaje`
+          : `Condición actualizada en folio ${rem.remision_no}`
+      );
+    } catch (err: any) {
+      toast.error("No se pudo guardar condición: " + err.message);
+    } finally {
+      setGuardandoCondicionId(null);
+    }
+  }
+
+  function manejarCambioSelectorViaje(rem: RemisionHistorial, nuevoValor: CondicionViaje) {
+    if (nuevoValor === "MISMO_VIAJE_DOS_REMISIONES") {
+      setRemisionCondicion(rem);
+      setFolioVinculado(rem.remision_vinculada || "");
+      setNotaViaje(rem.nota_viaje || "Dos pesajes en el mismo camión para cargar distintos materiales");
+      return;
+    }
+    void guardarCondicionDirecta(rem, nuevoValor, "", rem.nota_viaje || "");
+  }
+
+  async function confirmarDetalleViaje(e: React.FormEvent) {
+    e.preventDefault();
+    if (!remisionCondicion) return;
+    await guardarCondicionDirecta(
+      remisionCondicion,
+      "MISMO_VIAJE_DOS_REMISIONES",
+      folioVinculado,
+      notaViaje
+    );
+    setRemisionCondicion(null);
+    setFolioVinculado("");
+    setNotaViaje("");
+  }
 
   async function handleReimprimir(rem: RemisionHistorial) {
     setReimprimiendoId(rem.id);
@@ -115,12 +213,36 @@ export function VistaHistorial() {
       r.placas_caja?.toLowerCase().includes(q) ||
       r.consignatario_nombre?.toLowerCase().includes(q) ||
       r.manifiesto_no?.toLowerCase().includes(q) ||
-      r.folio_carta_porte?.toLowerCase().includes(q);
+      r.folio_carta_porte?.toLowerCase().includes(q) ||
+      r.remision_vinculada?.toLowerCase().includes(q);
     const coincideTicket = r.scrap_tickets?.some(
       (t) => t.ticket_no?.toLowerCase().includes(q) || t.codigo?.toLowerCase().includes(q)
     );
     return coincideRem || coincideTicket;
   });
+
+  const candidatosVinculacion = remisionCondicion
+    ? remisiones
+        .filter((item) => item.id !== remisionCondicion.id && item.estado !== "CANCELADA")
+        .sort((a, b) => {
+          const diaActual = new Date(remisionCondicion.creado_en).toLocaleDateString("en-CA", {
+            timeZone: "America/Mexico_City",
+          });
+          const diaA = new Date(a.creado_en).toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+          const diaB = new Date(b.creado_en).toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+
+          const scoreA =
+            (diaA === diaActual ? 4 : 0) +
+            (a.conductor && remisionCondicion.conductor && a.conductor === remisionCondicion.conductor ? 2 : 0) +
+            (a.caja_no && remisionCondicion.caja_no && a.caja_no === remisionCondicion.caja_no ? 2 : 0);
+          const scoreB =
+            (diaB === diaActual ? 4 : 0) +
+            (b.conductor && remisionCondicion.conductor && b.conductor === remisionCondicion.conductor ? 2 : 0) +
+            (b.caja_no && remisionCondicion.caja_no && b.caja_no === remisionCondicion.caja_no ? 2 : 0);
+
+          return scoreB - scoreA;
+        })
+    : [];
 
   if (cargando) {
     return (
@@ -157,7 +279,7 @@ export function VistaHistorial() {
                 <th className="px-4 py-3">Folio</th>
                 <th className="px-4 py-3">Fecha</th>
                 <th className="px-4 py-3">Conductor / Destino</th>
-                <th className="px-4 py-3">Manifiesto / C. Porte</th>
+                <th className="px-4 py-3">Condición de Viaje</th>
                 <th className="px-4 py-3 text-center">Tickets</th>
                 <th className="px-4 py-3 text-right">P. Neto</th>
                 <th className="px-4 py-3 text-center">Acciones</th>
@@ -174,6 +296,9 @@ export function VistaHistorial() {
                 filtradas.map((rem) => {
                   const abierto = expandidoId === rem.id;
                   const esCancelada = rem.estado === "CANCELADA";
+                  const condicionActual: CondicionViaje =
+                    (rem.condicion_viaje as CondicionViaje) || "VIAJE_UNICO";
+
                   return (
                     <Fragment key={rem.id}>
                       <tr className={`transition-colors ${esCancelada ? "bg-red-50/40 opacity-75" : "hover:bg-slate-50"}`}>
@@ -211,14 +336,39 @@ export function VistaHistorial() {
                             {rem.consignatario_nombre || "Residuos Industriales Mexicanos"} • Caja: {rem.caja_no || "-"}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-xs">
-                          {rem.manifiesto_no ? (
-                            <div className="font-mono font-bold text-emerald-700">Manif: {rem.manifiesto_no}</div>
-                          ) : (
-                            <div className="text-slate-400 text-[11px]">Sin manifiesto</div>
-                          )}
-                          {rem.folio_carta_porte && (
-                            <div className="font-mono text-[11px] text-slate-600">CP: {rem.folio_carta_porte}</div>
+                        <td className="px-4 py-3 text-xs space-y-1">
+                          <select
+                            value={condicionActual}
+                            disabled={guardandoCondicionId === rem.id || esCancelada}
+                            onChange={(e) => manejarCambioSelectorViaje(rem, e.target.value as CondicionViaje)}
+                            className={`px-2 py-1 rounded-lg border text-xs font-bold outline-none cursor-pointer disabled:opacity-50 ${
+                              condicionActual === "MISMO_VIAJE_DOS_REMISIONES"
+                                ? "border-amber-300 bg-amber-50 text-amber-900"
+                                : condicionActual === "VIAJE_INDEPENDIENTE"
+                                ? "border-blue-300 bg-blue-50 text-blue-900"
+                                : "border-slate-200 bg-white text-slate-700"
+                            }`}
+                          >
+                            <option value="VIAJE_UNICO">Viaje único</option>
+                            <option value="MISMO_VIAJE_DOS_REMISIONES">Mismo viaje (2 rem.)</option>
+                            <option value="VIAJE_INDEPENDIENTE">2do viaje real</option>
+                          </select>
+                          {condicionActual === "MISMO_VIAJE_DOS_REMISIONES" && (
+                            <div className="flex items-center gap-1.5 text-[11px] text-amber-800 font-semibold">
+                              <Truck className="w-3.5 h-3.5 shrink-0" />
+                              <span>{rem.remision_vinculada ? `Con folio ${rem.remision_vinculada}` : "Sin folio ligado"}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemisionCondicion(rem);
+                                  setFolioVinculado(rem.remision_vinculada || "");
+                                  setNotaViaje(rem.nota_viaje || "");
+                                }}
+                                className="underline text-amber-950 ml-1"
+                              >
+                                Cambiar
+                              </button>
+                            </div>
                           )}
                         </td>
                         <td className="px-4 py-3 text-center">
@@ -270,12 +420,21 @@ export function VistaHistorial() {
                                   <strong>Motivo de cancelación:</strong> {rem.motivo_cancelacion}
                                 </div>
                               )}
+                              {(condicionActual === "MISMO_VIAJE_DOS_REMISIONES" || rem.nota_viaje) && (
+                                <div className="p-2 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900">
+                                  <strong>Control de viaje:</strong> {condicionActual}
+                                  {rem.remision_vinculada ? ` • Folio ligado: ${rem.remision_vinculada}` : ""}
+                                  {rem.nota_viaje ? ` • ${rem.nota_viaje}` : ""}
+                                </div>
+                              )}
                               <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-slate-500">
                                 <span>
                                   <strong>Línea:</strong> {rem.linea_transporte || "Reciclados del puerto"} |{" "}
                                   <strong>Placas Caja:</strong> {rem.placas_caja || "-"}
                                   {rem.placas_tracto ? ` | Tracto: ${rem.placas_tracto}` : ""}
                                   {rem.sello_no ? ` | Sello: ${rem.sello_no}` : ""}
+                                  {rem.manifiesto_no ? ` | Manif: ${rem.manifiesto_no}` : ""}
+                                  {rem.folio_carta_porte ? ` | CP: ${rem.folio_carta_porte}` : ""}
                                 </span>
                                 <span>
                                   <strong>Creado por:</strong> {rem.creado_por || "No registrado"}
@@ -320,7 +479,74 @@ export function VistaHistorial() {
         </div>
       </div>
 
-      {/* Modal Cancelación Lógica Auditada (ISO 9001) */}
+      {remisionCondicion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form onSubmit={confirmarDetalleViaje} className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold text-slate-900">
+                Mismo Viaje (2 Remisiones) — {remisionCondicion.remision_no}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRemisionCondicion(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Selecciona el folio compañero del mismo camión para vincular ambos y evitar doble cobro al cierre del mes.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Selecciona folio compañero</label>
+              <select
+                value={folioVinculado}
+                onChange={(e) => setFolioVinculado(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none bg-white"
+              >
+                <option value="">-- Sin seleccionar --</option>
+                {candidatosVinculacion.map((cand) => {
+                  const fechaCand = new Date(cand.creado_en).toLocaleDateString("es-MX", {
+                    timeZone: "America/Mexico_City",
+                  });
+                  return (
+                    <option key={cand.id} value={cand.remision_no}>
+                      {cand.remision_no} • {fechaCand} • {cand.conductor || "-"} • Caja {cand.caja_no || "-"} (
+                      {Number(cand.peso_neto_total || 0).toFixed(0)} Kg)
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Motivo / observación</label>
+              <textarea
+                rows={2}
+                value={notaViaje}
+                onChange={(e) => setNotaViaje(e.target.value)}
+                placeholder="Ej. Dos pesajes por cambio de material en la misma caja"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRemisionCondicion(null)}
+                className="px-4 py-2 text-sm bg-slate-100 rounded-lg font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm bg-amber-600 text-white rounded-lg font-bold hover:bg-amber-700"
+              >
+                Vincular y Guardar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {remisionACancelar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form onSubmit={confirmarCancelacion} className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">

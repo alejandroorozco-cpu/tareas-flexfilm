@@ -32,6 +32,28 @@ export async function eliminarMaterialPorId(id: number) {
   return supabase.from("scrap_materiales").delete().eq("id", id);
 }
 
+export async function actualizarCondicionViajeRemision(
+  id: number,
+  payload: {
+    condicion_viaje: "VIAJE_UNICO" | "MISMO_VIAJE_DOS_REMISIONES" | "VIAJE_INDEPENDIENTE";
+    remision_vinculada?: string | null;
+    nota_viaje?: string | null;
+  }
+) {
+  const { error } = await supabase
+    .from("scrap_remisiones")
+    .update({
+      condicion_viaje: payload.condicion_viaje,
+      remision_vinculada: payload.remision_vinculada?.trim() || null,
+      nota_viaje: payload.nota_viaje?.trim() || null,
+    })
+    .eq("id", id);
+
+  if (error) {
+    throw new Error(error.message || "Error al actualizar la condición del viaje");
+  }
+}
+
 export async function calcularFolioDelDia(_fechaBase?: Date): Promise<string> {
   const { data, error } = await supabase.rpc("obtener_proximo_folio_scrap");
   if (error) {
@@ -339,6 +361,9 @@ export async function listarRemisionesHistorial(limite = 150): Promise<RemisionH
       linea_transporte,
       visto_bueno_seguridad,
       visto_bueno_carga,
+      condicion_viaje,
+      remision_vinculada,
+      nota_viaje,
       scrap_tickets (
         id,
         ticket_no,

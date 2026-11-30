@@ -134,6 +134,9 @@ export interface RemisionHistorial {
   linea_transporte?: string | null;
   visto_bueno_seguridad?: string | null;
   visto_bueno_carga?: string | null;
+  condicion_viaje?: "VIAJE_UNICO" | "MISMO_VIAJE_DOS_REMISIONES" | "VIAJE_INDEPENDIENTE" | string | null;
+  remision_vinculada?: string | null;
+  nota_viaje?: string | null;
   scrap_tickets: TicketHistorial[];
 }
 
