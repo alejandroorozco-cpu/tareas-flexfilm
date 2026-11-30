@@ -8,8 +8,6 @@ import {
   obtenerDatosReporte,
   type ReporteDiario,
   type ReporteCodigo,
-  type RemisionExcel,
-  type TicketExcel,
 } from "../services/scrapReportes";
 import {
   listarPlanDiario,
@@ -22,12 +20,20 @@ function hoyISO(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
 }
 
+function haceNDiasISO(dias: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - dias);
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+}
+
 export function VistaReportes() {
   const [cargando, setCargando] = useState(true);
+  const [exportando, setExportando] = useState(false);
   const [datosDiarios, setDatosDiarios] = useState<ReporteDiario[]>([]);
   const [datosCodigos, setDatosCodigos] = useState<ReporteCodigo[]>([]);
-  const [remisiones, setRemisiones] = useState<RemisionExcel[]>([]);
-  const [tickets, setTickets] = useState<TicketExcel[]>([]);
+
+  const [fechaDesdeExport, setFechaDesdeExport] = useState<string>(haceNDiasISO(30));
+  const [fechaHastaExport, setFechaHastaExport] = useState<string>(hoyISO());
 
   const [planesRecientes, setPlanesRecientes] = useState<PlanDiarioItem[]>([]);
   const [remisionesRecientes, setRemisionesRecientes] = useState<RemisionHistorial[]>([]);
@@ -37,9 +43,7 @@ export function VistaReportes() {
   useEffect(() => {
     async function cargar() {
       try {
-        const hace15 = new Date();
-        hace15.setDate(hace15.getDate() - 15);
-        const desde = hace15.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+        const desde = haceNDiasISO(15);
 
         const [data, planes, remsHist, ticketsBasc] = await Promise.all([
           obtenerDatosReporte(),
@@ -50,8 +54,6 @@ export function VistaReportes() {
 
         setDatosDiarios(data.diario);
         setDatosCodigos(data.codigos);
-        setRemisiones(data.excelData.remisiones);
-        setTickets(data.excelData.tickets);
         setPlanesRecientes(planes);
         setRemisionesRecientes(remsHist);
         setTicketsBascula(ticketsBasc);
@@ -61,28 +63,44 @@ export function VistaReportes() {
         setCargando(false);
       }
     }
-    cargar();
+    void cargar();
   }, []);
 
-  const exportarExcel = () => {
-    if (remisiones.length === 0) {
-      toast.error("No hay datos para exportar");
+  const exportarExcel = async () => {
+    if (fechaDesdeExport && fechaHastaExport && fechaDesdeExport > fechaHastaExport) {
+      toast.error("La fecha 'Desde' no puede ser mayor que la fecha 'Hasta'");
       return;
     }
 
-    const wsRemisiones = XLSX.utils.json_to_sheet(remisiones);
-    const wsTickets = XLSX.utils.json_to_sheet(tickets);
-    const wsDiario = XLSX.utils.json_to_sheet(datosDiarios);
-    const wsCodigos = XLSX.utils.json_to_sheet(datosCodigos);
+    setExportando(true);
+    try {
+      const data = await obtenerDatosReporte({
+        fechaDesde: fechaDesdeExport || undefined,
+        fechaHasta: fechaHastaExport || undefined,
+      });
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, wsRemisiones, "Remisiones");
-    XLSX.utils.book_append_sheet(wb, wsTickets, "Tickets Detalle");
-    XLSX.utils.book_append_sheet(wb, wsDiario, "Resumen Diario");
-    XLSX.utils.book_append_sheet(wb, wsCodigos, "Top Materiales");
+      const filasCombinadas = data.excelData.combinados;
+      if (filasCombinadas.length === 0) {
+        toast.error("No hay remisiones con tickets en el rango de fechas seleccionado");
+        return;
+      }
 
-    XLSX.writeFile(wb, `Reporte_Scrap_Completo_${new Date().toISOString().split("T")[0]}.xlsx`);
-    toast.success("Excel con ingresos descargado");
+      const wsUnica = XLSX.utils.json_to_sheet(filasCombinadas);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsUnica, "Remisiones y Tickets");
+
+      const rangoNombre =
+        fechaDesdeExport && fechaHastaExport
+          ? `${fechaDesdeExport}_a_${fechaHastaExport}`
+          : hoyISO();
+
+      XLSX.writeFile(wb, `Reporte_Scrap_Remisiones_Tickets_${rangoNombre}.xlsx`);
+      toast.success("Excel descargado en una sola pestaña con tipo de operación");
+    } catch (e: any) {
+      toast.error("Error al exportar el reporte: " + (e.message || ""));
+    } finally {
+      setExportando(false);
+    }
   };
 
   const planesDelDiaSeleccionado = useMemo(
@@ -298,12 +316,29 @@ export function VistaReportes() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col xl:flex-row xl:justify-between xl:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Resumen Financiero (Últimos 30 días)</h2>
           <p className="text-sm text-slate-500">Ingresos calculados con precio histórico congelado por ticket</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+            <span className="font-semibold text-slate-600">Desde:</span>
+            <input
+              type="date"
+              value={fechaDesdeExport}
+              onChange={(e) => setFechaDesdeExport(e.target.value)}
+              className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+            />
+            <span className="font-semibold text-slate-600">Hasta:</span>
+            <input
+              type="date"
+              value={fechaHastaExport}
+              onChange={(e) => setFechaHastaExport(e.target.value)}
+              className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+            />
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -315,11 +350,15 @@ export function VistaReportes() {
           >
             <Link2 className="w-4 h-4 text-emerald-400" /> Liga Depto. Manifiestos
           </button>
+
           <button
-            onClick={exportarExcel}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition"
+            type="button"
+            onClick={() => void exportarExcel()}
+            disabled={exportando}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition disabled:opacity-50"
           >
-            <Download className="w-4 h-4" /> Exportar Historial Completo
+            {exportando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            Exportar Historial Completo
           </button>
         </div>
       </div>
