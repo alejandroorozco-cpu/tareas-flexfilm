@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { generarEtiquetaPDF, abrirPDFBase64, type EtiquetaItem } from "../utils/generarEtiquetaPDF";
 
 export function EtiquetaRecoleccion() {
@@ -24,7 +25,7 @@ export function EtiquetaRecoleccion() {
 
   const handleGenerar = async () => {
     if (!data.code || !data.po) {
-      alert("PO y Código son obligatorios");
+      toast.error("PO y Código son obligatorios");
       return;
     }
     setLoading(true);
@@ -46,7 +47,7 @@ export function EtiquetaRecoleccion() {
       setPdfs(archivos);
     } catch (err) {
       console.error(err);
-      alert("Error generando PDF: " + (err as Error).message);
+      toast.error("Error generando PDF: " + (err as Error).message);
     } finally {
       setLoading(false);
     }
