@@ -7,6 +7,7 @@ export interface Material {
   tipo_residuo?: "RME" | "RP" | "SUBPRODUCTO" | null;
   clave_semarnat?: string | null;
   corriente_residuo?: string | null;
+  tipo_operacion?: string | null;
 }
 
 export interface TicketLinea {
@@ -53,6 +54,7 @@ export interface NuevoMaterialForm {
   precio: string;
   tipo_residuo?: "RME" | "RP" | "SUBPRODUCTO";
   clave_semarnat?: string;
+  tipo_operacion?: string;
 }
 
 export interface ScrapCorreo {

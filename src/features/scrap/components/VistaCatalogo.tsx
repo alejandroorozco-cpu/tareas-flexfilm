@@ -1,3 +1,4 @@
+import { useState, useMemo } from "react";
 import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
 import type { Material, NuevoMaterialForm } from "../types";
 
@@ -13,6 +14,9 @@ interface Props {
   guardarEdicion: () => void;
   solicitarEliminarMaterial: (id: number) => void;
 }
+
+const OPCION_AGREGAR_TIPO = "__AGREGAR_TIPO__";
+const TIPOS_OPERACION_BASE = ["VENTA", "SERVICIO"];
 
 function bloquearTeclasInvalidas(e: React.KeyboardEvent<HTMLInputElement>) {
   if (["-", "+", "e", "E"].includes(e.key)) {
@@ -32,10 +36,55 @@ export function VistaCatalogo({
   guardarEdicion,
   solicitarEliminarMaterial,
 }: Props) {
+  const [tiposExtra, setTiposExtra] = useState<string[]>([]);
+  const [agregandoTipoEn, setAgregandoTipoEn] = useState<"nuevo" | "editar" | null>(null);
+  const [textoNuevoTipo, setTextoNuevoTipo] = useState("");
+
+  const opcionesTipoOperacion = useMemo(() => {
+    const deMateriales = materiales
+      .map((m) => (m.tipo_operacion || "").trim().toUpperCase())
+      .filter(Boolean);
+    return Array.from(new Set([...TIPOS_OPERACION_BASE, ...tiposExtra, ...deMateriales]));
+  }, [materiales, tiposExtra]);
+
+  function handleSelectTipoNuevo(valor: string) {
+    if (valor === OPCION_AGREGAR_TIPO) {
+      setTextoNuevoTipo("");
+      setAgregandoTipoEn("nuevo");
+      return;
+    }
+    setNuevoMaterial({ ...nuevoMaterial, tipo_operacion: valor });
+  }
+
+  function handleSelectTipoEditar(valor: string) {
+    if (!editForm) return;
+    if (valor === OPCION_AGREGAR_TIPO) {
+      setTextoNuevoTipo("");
+      setAgregandoTipoEn("editar");
+      return;
+    }
+    setEditForm({ ...editForm, tipo_operacion: valor });
+  }
+
+  function confirmarNuevoTipo() {
+    const limpio = textoNuevoTipo.trim().toUpperCase();
+    if (!limpio) return;
+    if (!tiposExtra.includes(limpio)) {
+      setTiposExtra((prev) => [...prev, limpio]);
+    }
+    if (agregandoTipoEn === "nuevo") {
+      setNuevoMaterial({ ...nuevoMaterial, tipo_operacion: limpio });
+    } else if (agregandoTipoEn === "editar" && editForm) {
+      setEditForm({ ...editForm, tipo_operacion: limpio });
+    }
+    setTextoNuevoTipo("");
+    setAgregandoTipoEn(null);
+  }
+
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">➕ Agregar Nuevo Material</h2>
+        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">+ Agregar Nuevo Material</h2>
         <div className="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Código *</label>
@@ -93,6 +142,7 @@ export function VistaCatalogo({
               <option value="RP">RP (Residuo Peligroso)</option>
             </select>
           </div>
+
           <div className="md:col-span-2">
             <label className="block text-xs font-semibold text-slate-600 mb-1">Clave SEMARNAT / SEDUMA (Opcional)</label>
             <input
@@ -103,8 +153,65 @@ export function VistaCatalogo({
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none uppercase"
             />
           </div>
-          <div className="md:col-span-4 flex justify-end">
+
+          <div className="md:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Operación (Opcional)</label>
+            {agregandoTipoEn === "nuevo" ? (
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  autoFocus
+                  value={textoNuevoTipo}
+                  onChange={(e) => setTextoNuevoTipo(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      confirmarNuevoTipo();
+                    }
+                  }}
+                  placeholder="Ej. RECOLECCIÓN"
+                  className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={confirmarNuevoTipo}
+                  className="p-2 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition-colors"
+                  title="Confirmar tipo de operación"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgregandoTipoEn(null);
+                    setTextoNuevoTipo("");
+                  }}
+                  className="p-2 bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200 transition-colors"
+                  title="Cancelar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <select
+                value={nuevoMaterial.tipo_operacion || ""}
+                onChange={(e) => handleSelectTipoNuevo(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/20 outline-none bg-white"
+              >
+                <option value="">-- Opcional --</option>
+                {opcionesTipoOperacion.map((op) => (
+                  <option key={op} value={op}>
+                    {op === "VENTA" ? "Venta" : op === "SERVICIO" ? "Servicio" : op}
+                  </option>
+                ))}
+                <option value={OPCION_AGREGAR_TIPO}>+ Agregar tipo de operación...</option>
+              </select>
+            )}
+          </div>
+
+          <div className="md:col-span-2 flex justify-end">
             <button
+              type="button"
               onClick={agregarMaterial}
               className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition-colors"
             >
@@ -122,6 +229,7 @@ export function VistaCatalogo({
                 <th className="px-4 py-3">Código</th>
                 <th className="px-4 py-3">Nombre Común</th>
                 <th className="px-4 py-3">Tipo / Clave</th>
+                <th className="px-4 py-3">Tipo de Operación</th>
                 <th className="px-4 py-3">Unidad</th>
                 <th className="px-4 py-3 text-right">Precio</th>
                 <th className="px-4 py-3 text-center">Acciones</th>
@@ -169,6 +277,56 @@ export function VistaCatalogo({
                         />
                       </td>
                       <td className="px-4 py-2">
+                        {agregandoTipoEn === "editar" ? (
+                          <div className="flex gap-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={textoNuevoTipo}
+                              onChange={(e) => setTextoNuevoTipo(e.target.value.toUpperCase())}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  confirmarNuevoTipo();
+                                }
+                              }}
+                              className="w-full p-1 border rounded text-xs uppercase"
+                            />
+                            <button
+                              type="button"
+                              onClick={confirmarNuevoTipo}
+                              className="p-1 bg-emerald-100 text-emerald-700 rounded hover:bg-emerald-200"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAgregandoTipoEn(null);
+                                setTextoNuevoTipo("");
+                              }}
+                              className="p-1 bg-slate-100 text-slate-600 rounded hover:bg-slate-200"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <select
+                            value={editForm.tipo_operacion || ""}
+                            onChange={(e) => handleSelectTipoEditar(e.target.value)}
+                            className="w-full p-1 border rounded text-xs bg-white"
+                          >
+                            <option value="">-- Opcional --</option>
+                            {opcionesTipoOperacion.map((op) => (
+                              <option key={op} value={op}>
+                                {op === "VENTA" ? "Venta" : op === "SERVICIO" ? "Servicio" : op}
+                              </option>
+                            ))}
+                            <option value={OPCION_AGREGAR_TIPO}>+ Agregar...</option>
+                          </select>
+                        )}
+                      </td>
+                      <td className="px-4 py-2">
                         <select
                           value={editForm.unidad}
                           onChange={(e) => setEditForm({ ...editForm, unidad: e.target.value })}
@@ -192,15 +350,18 @@ export function VistaCatalogo({
                       </td>
                       <td className="px-4 py-2 flex justify-center gap-2">
                         <button
+                          type="button"
                           onClick={guardarEdicion}
                           className="p-1.5 bg-green-100 text-green-700 rounded hover:bg-green-200 transition-colors"
                         >
                           <Check className="w-4 h-4" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             setEditandoId(null);
                             setEditForm(null);
+                            setAgregandoTipoEn(null);
                           }}
                           className="p-1.5 bg-slate-100 text-slate-600 rounded hover:bg-slate-200 transition-colors"
                         >
@@ -226,10 +387,28 @@ export function VistaCatalogo({
                         </span>
                         {m.clave_semarnat && <span className="ml-1.5 font-mono text-slate-500">{m.clave_semarnat}</span>}
                       </td>
+                      <td className="px-4 py-3 text-xs">
+                        {m.tipo_operacion ? (
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-bold ${
+                              m.tipo_operacion.toUpperCase() === "VENTA"
+                                ? "bg-amber-100 text-amber-800"
+                                : m.tipo_operacion.toUpperCase() === "SERVICIO"
+                                ? "bg-purple-100 text-purple-800"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {m.tipo_operacion}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-slate-500">{m.unidad}</td>
                       <td className="px-4 py-3 text-right font-semibold">${m.precio.toFixed(2)}</td>
                       <td className="px-4 py-3 flex justify-center gap-2">
                         <button
+                          type="button"
                           onClick={() => {
                             setEditandoId(m.id);
                             setEditForm(m);
@@ -239,6 +418,7 @@ export function VistaCatalogo({
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => solicitarEliminarMaterial(m.id)}
                           className="p-1.5 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors"
                         >

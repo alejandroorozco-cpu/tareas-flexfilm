@@ -19,6 +19,7 @@ export function useMateriales() {
     precio: "",
     tipo_residuo: "RME",
     clave_semarnat: "",
+    tipo_operacion: "",
   });
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<Material | null>(null);
@@ -58,10 +59,19 @@ export function useMateriales() {
         precio: precioNum,
         tipo_residuo: nuevoMaterial.tipo_residuo || "RME",
         clave_semarnat: nuevoMaterial.clave_semarnat?.trim().toUpperCase() || null,
+        tipo_operacion: nuevoMaterial.tipo_operacion?.trim().toUpperCase() || null,
       });
       if (error) throw error;
       toast.success("Material agregado");
-      setNuevoMaterial({ codigo: "", nombre_comun: "", unidad: "KG", precio: "", tipo_residuo: "RME", clave_semarnat: "" });
+      setNuevoMaterial({
+        codigo: "",
+        nombre_comun: "",
+        unidad: "KG",
+        precio: "",
+        tipo_residuo: "RME",
+        clave_semarnat: "",
+        tipo_operacion: "",
+      });
       await cargarMateriales();
     } catch (e: any) {
       toast.error("Error: " + e.message);
@@ -89,6 +99,7 @@ export function useMateriales() {
         precio: precioNum,
         tipo_residuo: editForm.tipo_residuo || "RME",
         clave_semarnat: editForm.clave_semarnat?.trim().toUpperCase() || null,
+        tipo_operacion: editForm.tipo_operacion?.trim().toUpperCase() || null,
       });
       if (error) throw error;
       toast.success("Actualizado");
