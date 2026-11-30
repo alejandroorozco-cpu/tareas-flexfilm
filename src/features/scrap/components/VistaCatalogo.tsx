@@ -1,6 +1,8 @@
 import { useState, useMemo } from "react";
 import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
+import { toast } from "sonner";
 import type { Material, NuevoMaterialForm } from "../types";
+import { actualizarMaterial } from "../services/scrapService";
 
 interface Props {
   materiales: Material[];
@@ -13,6 +15,7 @@ interface Props {
   agregarMaterial: () => void;
   guardarEdicion: () => void;
   solicitarEliminarMaterial: (id: number) => void;
+  cargarMateriales?: () => Promise<void> | void;
 }
 
 const OPCION_AGREGAR_TIPO = "__AGREGAR_TIPO__";
@@ -35,9 +38,12 @@ export function VistaCatalogo({
   agregarMaterial,
   guardarEdicion,
   solicitarEliminarMaterial,
+  cargarMateriales,
 }: Props) {
   const [tiposExtra, setTiposExtra] = useState<string[]>([]);
-  const [agregandoTipoEn, setAgregandoTipoEn] = useState<"nuevo" | "editar" | null>(null);
+  const [agregandoTipoEn, setAgregandoTipoEn] = useState<"nuevo" | "editar" | "fila" | null>(null);
+  const [filaAgregandoId, setFilaAgregandoId] = useState<number | null>(null);
+  const [guardandoFilaId, setGuardandoFilaId] = useState<number | null>(null);
   const [textoNuevoTipo, setTextoNuevoTipo] = useState("");
 
   const opcionesTipoOperacion = useMemo(() => {
@@ -47,9 +53,36 @@ export function VistaCatalogo({
     return Array.from(new Set([...TIPOS_OPERACION_BASE, ...tiposExtra, ...deMateriales]));
   }, [materiales, tiposExtra]);
 
+  async function guardarTipoEnFila(mat: Material, nuevoValor: string) {
+    const limpio = nuevoValor.trim().toUpperCase() || null;
+    setGuardandoFilaId(mat.id);
+    try {
+      const { error } = await actualizarMaterial({
+        id: mat.id,
+        codigo: mat.codigo,
+        nombre_comun: mat.nombre_comun,
+        unidad: mat.unidad,
+        precio: mat.precio,
+        tipo_residuo: mat.tipo_residuo || "RME",
+        clave_semarnat: mat.clave_semarnat || null,
+        tipo_operacion: limpio,
+      });
+      if (error) throw error;
+      toast.success(limpio ? `${mat.codigo}: ${limpio}` : `${mat.codigo}: sin tipo de operación`);
+      if (cargarMateriales) {
+        await cargarMateriales();
+      }
+    } catch (e: any) {
+      toast.error("No se pudo actualizar: " + (e.message || ""));
+    } finally {
+      setGuardandoFilaId(null);
+    }
+  }
+
   function handleSelectTipoNuevo(valor: string) {
     if (valor === OPCION_AGREGAR_TIPO) {
       setTextoNuevoTipo("");
+      setFilaAgregandoId(null);
       setAgregandoTipoEn("nuevo");
       return;
     }
@@ -60,13 +93,24 @@ export function VistaCatalogo({
     if (!editForm) return;
     if (valor === OPCION_AGREGAR_TIPO) {
       setTextoNuevoTipo("");
+      setFilaAgregandoId(null);
       setAgregandoTipoEn("editar");
       return;
     }
     setEditForm({ ...editForm, tipo_operacion: valor });
   }
 
-  function confirmarNuevoTipo() {
+  function handleSelectTipoFila(mat: Material, valor: string) {
+    if (valor === OPCION_AGREGAR_TIPO) {
+      setTextoNuevoTipo("");
+      setFilaAgregandoId(mat.id);
+      setAgregandoTipoEn("fila");
+      return;
+    }
+    void guardarTipoEnFila(mat, valor);
+  }
+
+  async function confirmarNuevoTipo(matFila?: Material) {
     const limpio = textoNuevoTipo.trim().toUpperCase();
     if (!limpio) return;
     if (!tiposExtra.includes(limpio)) {
@@ -76,9 +120,12 @@ export function VistaCatalogo({
       setNuevoMaterial({ ...nuevoMaterial, tipo_operacion: limpio });
     } else if (agregandoTipoEn === "editar" && editForm) {
       setEditForm({ ...editForm, tipo_operacion: limpio });
+    } else if (agregandoTipoEn === "fila" && matFila) {
+      await guardarTipoEnFila(matFila, limpio);
     }
     setTextoNuevoTipo("");
     setAgregandoTipoEn(null);
+    setFilaAgregandoId(null);
   }
 
   return (
@@ -166,7 +213,7 @@ export function VistaCatalogo({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      confirmarNuevoTipo();
+                      void confirmarNuevoTipo();
                     }
                   }}
                   placeholder="Ej. RECOLECCIÓN"
@@ -174,7 +221,7 @@ export function VistaCatalogo({
                 />
                 <button
                   type="button"
-                  onClick={confirmarNuevoTipo}
+                  onClick={() => void confirmarNuevoTipo()}
                   className="p-2 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition-colors"
                   title="Confirmar tipo de operación"
                 >
@@ -287,14 +334,14 @@ export function VistaCatalogo({
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
                                   e.preventDefault();
-                                  confirmarNuevoTipo();
+                                  void confirmarNuevoTipo();
                                 }
                               }}
                               className="w-full p-1 border rounded text-xs uppercase"
                             />
                             <button
                               type="button"
-                              onClick={confirmarNuevoTipo}
+                              onClick={() => void confirmarNuevoTipo()}
                               className="p-1 bg-emerald-100 text-emerald-700 rounded hover:bg-emerald-200"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -388,20 +435,66 @@ export function VistaCatalogo({
                         {m.clave_semarnat && <span className="ml-1.5 font-mono text-slate-500">{m.clave_semarnat}</span>}
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        {m.tipo_operacion ? (
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-bold ${
-                              m.tipo_operacion.toUpperCase() === "VENTA"
-                                ? "bg-amber-100 text-amber-800"
-                                : m.tipo_operacion.toUpperCase() === "SERVICIO"
-                                ? "bg-purple-100 text-purple-800"
-                                : "bg-slate-100 text-slate-700"
+                        {agregandoTipoEn === "fila" && filaAgregandoId === m.id ? (
+                          <div className="flex gap-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={textoNuevoTipo}
+                              onChange={(e) => setTextoNuevoTipo(e.target.value.toUpperCase())}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void confirmarNuevoTipo(m);
+                                }
+                              }}
+                              placeholder="Nuevo tipo..."
+                              className="w-28 px-2 py-1 border rounded text-xs uppercase bg-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void confirmarNuevoTipo(m)}
+                              className="p-1 bg-emerald-100 text-emerald-700 rounded hover:bg-emerald-200"
+                              title="Guardar nuevo tipo"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAgregandoTipoEn(null);
+                                setFilaAgregandoId(null);
+                                setTextoNuevoTipo("");
+                              }}
+                              className="p-1 bg-slate-100 text-slate-600 rounded hover:bg-slate-200"
+                              title="Cancelar"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <select
+                            value={(m.tipo_operacion || "").toUpperCase()}
+                            disabled={guardandoFilaId === m.id}
+                            onChange={(e) => handleSelectTipoFila(m, e.target.value)}
+                            className={`px-2 py-1 rounded-lg border text-xs font-bold outline-none bg-white cursor-pointer disabled:opacity-50 ${
+                              (m.tipo_operacion || "").toUpperCase() === "VENTA"
+                                ? "border-amber-300 bg-amber-50 text-amber-800"
+                                : (m.tipo_operacion || "").toUpperCase() === "SERVICIO"
+                                ? "border-purple-300 bg-purple-50 text-purple-800"
+                                : m.tipo_operacion
+                                ? "border-slate-300 bg-slate-100 text-slate-700"
+                                : "border-slate-200 text-slate-500"
                             }`}
                           >
-                            {m.tipo_operacion}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
+                            <option value="">-- Opcional --</option>
+                            {opcionesTipoOperacion.map((op) => (
+                              <option key={op} value={op}>
+                                {op === "VENTA" ? "Venta" : op === "SERVICIO" ? "Servicio" : op}
+                              </option>
+                            ))}
+                            <option value={OPCION_AGREGAR_TIPO}>+ Agregar...</option>
+                          </select>
                         )}
                       </td>
                       <td className="px-4 py-3 text-slate-500">{m.unidad}</td>
