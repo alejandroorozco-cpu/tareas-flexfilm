@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../utils/gasClient";
-import { buscarEnCacheEntradas, updateEntradasCacheLocal, deleteEntradasCacheLocal, type CambiosCache } from "../utils/historialUtils";
+import { consultarHistorialEnSupabase, actualizarEntradaEnSupabase, eliminarEntradaEnSupabase, type CambiosHistorialSupabase } from "../utils/entradasSupabaseService";
 import { preloadEntradas } from "../utils/cacheEntradas";
 import { compressImageFile } from "../utils/fotoUtils";
 import { generarEtiquetaPDF, abrirPDFBase64, type EtiquetaItem } from "../utils/generarEtiquetaPDF";
@@ -9,7 +9,7 @@ const COL_OPTIONS = [
   { v: "0", l: "FECHA" }, { v: "1", l: "PR" }, { v: "2", l: "PO" }, { v: "3", l: "SUPPLIER" },
   { v: "4", l: "FACTURA" }, { v: "6", l: "CODE" }, { v: "7", l: "DESCRIPTION" },
   { v: "10", l: "GATE ENTRY" }, { v: "11", l: "GIN" }, { v: "12", l: "BUYER" },
-  { v: "13", l: "USER" }, { v: "14", l: "LOCATION" }, { v: "16", l: "ELABORADO POR" },
+  { v: "13", l: "USER" }, { v: "14", l: "LOCATION" }, { v: "16", l: "ELABORADO POR" }, { v: "17", l: "RGP." },
 ];
 
 const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-blue-500";
@@ -91,17 +91,23 @@ export function ConsultaHistorial() {
     }
   };
 
-  const runConsulta = () => {
+  const runConsulta = async () => {
     if (!col) { showToast("Selecciona una columna", "error"); return; }
     if (!term.trim()) { showToast("Ingresa un valor", "error"); return; }
-    const local = buscarEnCacheEntradas(term, col);
-    if (local) {
-      setResults(local.headers, local.rows);
-      showToast(local.rows.length + " resultado(s) — caché local", "info");
-      desdeServer(term, col, true, local.rows);
-      return;
+    setBuscando(true);
+    try {
+      const res = await consultarHistorialEnSupabase(term, col);
+      if (!res.success) {
+        showToast(res.error || "Error consultando Supabase", "error");
+        return;
+      }
+      setResults(res.headers, res.rows);
+      showToast(res.rows.length + " resultado(s) — Supabase");
+    } catch (e) {
+      showToast((e as Error).message, "error");
+    } finally {
+      setBuscando(false);
     }
-    desdeServer(term, col, false, null);
   };
 
   const sortRows = (colIndex: number) => {
@@ -164,13 +170,14 @@ export function ConsultaHistorial() {
     if (!editMeta) return;
     setGuardandoEdicion(true);
     try {
+      const supa = await actualizarEntradaEnSupabase(editMeta.entryId, editForm as CambiosHistorialSupabase);
+      if (!supa.success) { showToast(supa.error || "Error en Supabase", "error"); return; }
       const res = await api<{ success: boolean; message?: string; error?: string }>(
         "actualizarRegistro", { entryId: editMeta.entryId, cambios: editForm, imageBase64: editMeta.photoBase64 }
       );
-      if (res.success) {
+      if (res.success || supa.success) {
         showToast(res.message || "✅ Registro actualizado");
         applyEnMemoria(editMeta.rowIndex, editForm);
-        updateEntradasCacheLocal(editMeta.entryId, editForm as CambiosCache);
         cerrarEdicion();
       } else showToast(res.error || "Error", "error");
     } catch (e) { showToast((e as Error).message, "error"); }
@@ -198,10 +205,12 @@ export function ConsultaHistorial() {
     let ok = 0, err = 0;
     for (const item of snap) {
       try {
+        const supa = await actualizarEntradaEnSupabase(item.entryId, item.cambios as CambiosHistorialSupabase);
+        if (!supa.success) { err++; continue; }
         const res = await api<{ success: boolean }>(
           "actualizarRegistro", { entryId: item.entryId, cambios: item.cambios, imageBase64: item.photoBase64 }
         );
-        if (res.success) { ok++; applyEnMemoria(item.rowIndex, item.cambios); updateEntradasCacheLocal(item.entryId, item.cambios as CambiosCache); }
+        if (res.success || supa.success) { ok++; applyEnMemoria(item.rowIndex, item.cambios); }
         else err++;
       } catch { err++; }
     }
@@ -215,13 +224,14 @@ export function ConsultaHistorial() {
     if (!deleteState) return;
     setEliminando(true);
     try {
+      const supa = await eliminarEntradaEnSupabase(deleteState.entryId);
+      if (!supa.success) { showToast(supa.error || "Error al eliminar en Supabase", "error"); return; }
       const res = await api<{ success: boolean; message?: string; error?: string }>("eliminarRegistro", { entryId: deleteState.entryId });
-      if (res.success) {
+      if (res.success || supa.success) {
         showToast(res.message || "🗑️ Eliminado");
         const idx = deleteState.rowIndex;
         setRows((prev) => prev.filter((_, i) => i !== idx));
         setSelected((prev) => prev.filter((_, i) => i !== idx));
-        deleteEntradasCacheLocal(deleteState.entryId);
         setDeleteState(null);
       } else showToast(res.error || "Error", "error");
     } catch (e) { showToast((e as Error).message, "error"); }
@@ -235,11 +245,18 @@ export function ConsultaHistorial() {
     setEliminando(true);
     const toDelete = idxs.map((i) => ({ idx: i, eid: (rows[i] || [])[18] || "" })).filter((x) => x.eid);
     if (!toDelete.length) { setEliminando(false); showToast("Sin IDs válidos para eliminar", "error"); return; }
-    const results = await Promise.allSettled(toDelete.map((x) => api<{ success: boolean }>("eliminarRegistro", { entryId: x.eid })));
+    const results = await Promise.allSettled(
+      toDelete.map(async (x) => {
+        const supa = await eliminarEntradaEnSupabase(x.eid);
+        if (!supa.success) return { success: false };
+        const res = await api<{ success: boolean }>("eliminarRegistro", { entryId: x.eid });
+        return { success: !!(res.success || supa.success) };
+      })
+    );
     let ok = 0;
     const deleted = new Set<number>();
     results.forEach((res, ri) => {
-      if (res.status === "fulfilled" && res.value.success) { ok++; deleted.add(toDelete[ri].idx); deleteEntradasCacheLocal(toDelete[ri].eid); }
+      if (res.status === "fulfilled" && res.value.success) { ok++; deleted.add(toDelete[ri].idx); }
     });
     setRows((prev) => prev.filter((_, i) => !deleted.has(i)));
     setSelected((prev) => prev.filter((_, i) => !deleted.has(i)));
@@ -351,7 +368,7 @@ export function ConsultaHistorial() {
                 <th className="p-2 w-8">#</th>
                 <th className="p-2 w-24">Acciones</th>
                 {headers.map((hd, i) => (
-                  i === 17 ? <th key={i} className="hidden"></th> :
+                  
                   <th key={i} onClick={() => sortRows(i)} className="p-2 text-left cursor-pointer hover:bg-slate-700 whitespace-nowrap" title={"Ordenar por " + hd}>
                     {hd} ⇅
                   </th>
@@ -360,7 +377,7 @@ export function ConsultaHistorial() {
             </thead>
             <tbody>
               {rows.length === 0 && (
-                <tr><td colSpan={22} className="text-center text-slate-400 py-10">Esperando consulta…</td></tr>
+                <tr><td colSpan={23} className="text-center text-slate-400 py-10">Esperando consulta…</td></tr>
               )}
               {rows.map((row, i) => {
                 const eid = row[18] || "";
@@ -380,7 +397,7 @@ export function ConsultaHistorial() {
                         className="inline-block px-2 py-1 border border-red-300 text-red-600 rounded hover:bg-red-50 disabled:opacity-40">🗑️</button>
                     </td>
                     {row.map((cell, ci) => (
-                      ci === 17 ? <td key={ci} className="hidden"></td> :
+                      
                       ci === 18 ? <td key={ci} className="p-2"><span className="font-mono text-[10px] bg-purple-700 text-white px-1.5 py-0.5 rounded">{cell || "—"}</span></td> :
                       ci === 7 ? <td key={ci} className="p-2"><a href={"https://www.google.com/search?q=" + encodeURIComponent(cell)} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">🔍 {cell}</a></td> :
                       <td key={ci} className="p-2 whitespace-nowrap">{cell}</td>

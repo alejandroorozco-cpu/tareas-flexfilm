@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../utils/gasClient";
 import { buscarPOEnSupabase } from "../utils/poSupabaseService";
+import { guardarEntradasEnSupabase } from "../utils/entradasSupabaseService";
 import {
   buscarPOEnCache, buscarUbicacionPorCodigo, normalizarItem,
   preloadEntradas, preloadInventario, preloadPOIndex,
@@ -21,6 +22,8 @@ export function RegistroEntradas() {
   const [fechaFactura, setFechaFactura] = useState(() => new Date().toISOString().split("T")[0]);
   const [gateEntry, setGateEntry] = useState("");
   const [gin, setGin] = useState("");
+  const [rgp, setRgp] = useState("");
+
   const [elaboradoPor, setElaboradoPor] = useState(() => resolverNombreUsuarioFirebase());
   const [buyer, setBuyer] = useState("");
   const [supplier, setSupplier] = useState("");
@@ -196,7 +199,7 @@ export function RegistroEntradas() {
       ...curData[i],
       ubicacion: (curData[i].ubicacion || "").toUpperCase(),
       po: curData[i].po || curPO,
-      factura: facUP, fechaFactura, gateEntry: geUP, gin: ginUP,
+      factura: facUP, fechaFactura, gateEntry: geUP, gin: ginUP, rgp: rgp.trim().toUpperCase(),
       elaboradoPor: elabUP, comentarios: comUP,
     }));
   };
@@ -213,10 +216,19 @@ export function RegistroEntradas() {
     if (!rows) return;
     setGuardando(true);
     try {
+      const supaRes = await guardarEntradasEnSupabase(rows, curPO, buyer, supplier);
+      if (!supaRes.success) {
+        showToast("Error Supabase: " + (supaRes.error || "No se pudo guardar"), "error");
+        return;
+      }
+      const rowsConId = rows.map((r, idx) => ({
+        ...r,
+        sheetId: supaRes.sheetIds[idx] || "",
+      }));
       const res = await api<{ success: boolean; message?: string; dataToPrint?: FilaGuardado[] }>(
-        "passDataToSheet", { selectedRows: rows, poNumber: curPO, buyer, supplier }
+        "passDataToSheet", { selectedRows: rowsConId, poNumber: curPO, buyer, supplier }
       );
-      showToast(res.message || "Guardado");
+      showToast(res.message || "✅ Guardado en Supabase y Sheet");
       preloadEntradas(true);
       if (res.dataToPrint && res.dataToPrint.length) {
         await generarYMostrarPDF(res.dataToPrint, true);
@@ -247,7 +259,7 @@ export function RegistroEntradas() {
 
   const resetEntradas = () => {
     setFactura(""); setFechaFactura(new Date().toISOString().split("T")[0]);
-    setGateEntry(""); setGin("");
+    setGateEntry(""); setGin(""); setRgp("");
     setElaboradoPor((prev) => prev || resolverNombreUsuarioFirebase());
     setComentarios(""); setBuyer(""); setSupplier(""); setPoInput(""); setCurPO("");
     setCurData([]); setSelected([]); setCurrency("MXN"); setPdfFiles(null);
@@ -283,6 +295,8 @@ export function RegistroEntradas() {
             <input value={gateEntry} onChange={(e) => setGateEntry(e.target.value)} className={INP + " uppercase"} /></div>
           <div><label className={LBL}>GIN *</label>
             <input value={gin} onChange={(e) => setGin(e.target.value)} className={INP + " uppercase"} /></div>
+          <div><label className={LBL}>RGP</label>
+            <input value={rgp} onChange={(e) => setRgp(e.target.value)} placeholder="Ej. 28531" className={INP + " uppercase"} /></div>
           <div><label className={LBL}>Elaborado por *</label>
             <input value={elaboradoPor} readOnly className={INP_RO + " uppercase"} /></div>
           <div><label className={LBL}>Comprador</label><input value={buyer} readOnly className={INP_RO} /></div>

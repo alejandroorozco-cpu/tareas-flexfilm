@@ -42,6 +42,8 @@ export interface FilaGuardado extends ItemPO {
   fechaFactura: string;
   gateEntry: string;
   gin: string;
+  rgp?: string;
+  sheetId?: string;
   elaboradoPor: string;
   comentarios: string;
 }
