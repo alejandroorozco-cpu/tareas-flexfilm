@@ -218,3 +218,85 @@ export async function eliminarEntradaEnSupabase(
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
+export async function consultarHistorialPorRangoEnSupabase(
+  fechaDesde: string,
+  fechaHasta: string,
+  termino = "",
+  colIndex = ""
+): Promise<{ success: boolean; headers: string[]; rows: string[][]; error?: string }> {
+  const desde = fechaDesde.trim();
+  const hasta = fechaHasta.trim();
+  if (!desde || !hasta) {
+    return { success: false, headers: ENCABEZADOS_ENTRADAS, rows: [], error: "Selecciona fecha inicial y final" };
+  }
+  if (desde > hasta) {
+    return { success: false, headers: ENCABEZADOS_ENTRADAS, rows: [], error: "La fecha inicial no puede ser mayor que la final" };
+  }
+
+  let query = supabase
+    .from("entradas_registros")
+    .select("*")
+    .gte("Fecha", desde)
+    .lte("Fecha", hasta)
+    .order("Fecha", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(2000);
+
+  const termClean = termino.trim();
+  const idx = parseInt(colIndex, 10);
+  const colName =
+    !isNaN(idx) && idx >= 0 && idx < ENCABEZADOS_ENTRADAS.length
+      ? ENCABEZADOS_ENTRADAS[idx]
+      : null;
+
+  if (termClean && colName && colName !== "Fecha") {
+    if (colName === "QTY") {
+      const num = Number(termClean);
+      if (!isNaN(num)) {
+        query = query.eq("QTY", num);
+      }
+    } else {
+      query = query.ilike(colName, `%${termClean}%`);
+    }
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    return { success: false, headers: ENCABEZADOS_ENTRADAS, rows: [], error: error.message };
+  }
+
+  const lista = Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+  return {
+    success: true,
+    headers: ENCABEZADOS_ENTRADAS,
+    rows: lista.map(mapFilaSupabaseToRow),
+  };
+}
+
+export function descargarHistorialCSV(
+  headers: string[],
+  rows: string[][],
+  fechaDesde: string,
+  fechaHasta: string
+): void {
+  const escaparCelda = (val: string): string => {
+    const limpio = String(val ?? "").replace(/"/g, '""');
+    return `"${limpio}"`;
+  };
+
+  const lineas = [
+    headers.map(escaparCelda).join(","),
+    ...rows.map((fila) => headers.map((_, idx) => escaparCelda(fila[idx] ?? "")).join(",")),
+  ];
+
+  const bom = "\uFEFF";
+  const blob = new Blob([bom + lineas.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = `historial_entradas_${fechaDesde}_a_${fechaHasta}.csv`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  document.body.removeChild(enlace);
+  URL.revokeObjectURL(url);
+}

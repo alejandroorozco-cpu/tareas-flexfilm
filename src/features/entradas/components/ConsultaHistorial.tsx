@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../utils/gasClient";
-import { consultarHistorialEnSupabase, actualizarEntradaEnSupabase, eliminarEntradaEnSupabase, type CambiosHistorialSupabase } from "../utils/entradasSupabaseService";
+import { consultarHistorialEnSupabase, consultarHistorialPorRangoEnSupabase, descargarHistorialCSV, actualizarEntradaEnSupabase, eliminarEntradaEnSupabase, type CambiosHistorialSupabase } from "../utils/entradasSupabaseService";
 import { preloadEntradas } from "../utils/cacheEntradas";
 import { compressImageFile } from "../utils/fotoUtils";
 import { generarEtiquetaPDF, abrirPDFBase64, type EtiquetaItem } from "../utils/generarEtiquetaPDF";
@@ -27,6 +27,9 @@ export function ConsultaHistorial() {
   const [rows, setRows] = useState<string[][]>([]);
   const [selected, setSelected] = useState<boolean[]>([]);
   const [buscando, setBuscando] = useState(false);
+  const [fechaDesde, setFechaDesde] = useState(() => new Date().toISOString().split("T")[0]);
+  const [fechaHasta, setFechaHasta] = useState(() => new Date().toISOString().split("T")[0]);
+  const [descargandoCsv, setDescargandoCsv] = useState(false);
 
   const [elaboradoPorOpciones, setElaboradoPorOpciones] = useState<string[]>([]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -122,6 +125,27 @@ export function ConsultaHistorial() {
       return copy;
     });
     sortAscRef.current = !asc;
+  };
+
+  const handleDescargarRango = async () => {
+    setDescargandoCsv(true);
+    try {
+      const res = await consultarHistorialPorRangoEnSupabase(fechaDesde, fechaHasta, term, col);
+      if (!res.success) {
+        showToast(res.error || "No se pudo consultar el rango de fechas", "error");
+        return;
+      }
+      if (!res.rows.length) {
+        showToast("No hay registros en ese rango de fechas", "info");
+        return;
+      }
+      descargarHistorialCSV(res.headers, res.rows, fechaDesde, fechaHasta);
+      showToast("CSV descargado (" + res.rows.length + " registro(s))");
+    } catch (e) {
+      showToast((e as Error).message, "error");
+    } finally {
+      setDescargandoCsv(false);
+    }
   };
 
   const getSelIdxs = (): number[] => {
@@ -317,6 +341,20 @@ export function ConsultaHistorial() {
             <button onClick={runConsulta} disabled={buscando}
               className="w-full py-1.5 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 disabled:opacity-50">
               {buscando ? "…" : "🔍 Buscar"}
+            </button>
+          </div>
+          <div className="md:col-span-4">
+            <label className={LBL}>Desde</label>
+            <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} className={INP} />
+          </div>
+          <div className="md:col-span-4">
+            <label className={LBL}>Hasta</label>
+            <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} className={INP} />
+          </div>
+          <div className="md:col-span-4 flex items-end">
+            <button type="button" onClick={handleDescargarRango} disabled={descargandoCsv}
+              className="w-full py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-bold hover:bg-emerald-700 disabled:opacity-50">
+              {descargandoCsv ? "…" : "⬇️ Descargar CSV"}
             </button>
           </div>
         </div>
