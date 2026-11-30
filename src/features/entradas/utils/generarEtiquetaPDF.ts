@@ -23,6 +23,7 @@ const GAS_URL = "https://script.google.com/macros/s/AKfycbxmz8gpFIDlcogZpVRhk2LJ
 // LOGO LOCAL servido desde public/ -> mismo origen: sin CORS y carga instantanea
 const LOGO_BASE = import.meta.env.BASE_URL || "/";
 const LOGO_CANDIDATOS = [
+  LOGO_BASE + "logo-flex-americas.png",
   LOGO_BASE + "logo-etiqueta.png",
   LOGO_BASE + "logo-etiqueta.jpg",
   LOGO_BASE + "logo-flex.png",
