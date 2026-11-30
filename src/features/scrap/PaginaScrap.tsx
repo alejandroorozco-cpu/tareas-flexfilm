@@ -38,6 +38,7 @@ export function PaginaScrap() {
     agregarMaterial,
     guardarEdicion,
     eliminarMaterial,
+    cargarMateriales,
   } = useMateriales();
 
   const {
@@ -378,6 +379,7 @@ export function PaginaScrap() {
           agregarMaterial={agregarMaterial}
           guardarEdicion={guardarEdicion}
           solicitarEliminarMaterial={solicitarEliminarMaterial}
+          cargarMateriales={cargarMateriales}
         />
       )}
 
