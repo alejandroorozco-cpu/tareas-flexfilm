@@ -1,4 +1,5 @@
 import { Printer, Loader2, Scale } from "lucide-react";
+import { toast } from "sonner";
 import type {
   DatosRemision,
   TicketLinea,
@@ -59,6 +60,34 @@ export function VistaFormulario({
   onAbrirModalBascula,
   onGuardarEImprimir,
 }: Props) {
+  function manejarGuardarConValidacion() {
+    const mapaTipoPorCodigo: Record<string, string> = {};
+    materiales.forEach((m) => {
+      const cod = String(m.codigo || "").trim().toUpperCase();
+      if (cod) {
+        mapaTipoPorCodigo[cod] = String(m.tipo_operacion || "").trim().toUpperCase();
+      }
+    });
+
+    const tiposEnRemision = new Set<string>();
+    lineas.forEach((l) => {
+      const cod = String(l.codigo || "").trim().toUpperCase();
+      if (!cod) return;
+      const tipo = mapaTipoPorCodigo[cod] || "SIN_COSTO";
+      tiposEnRemision.add(tipo);
+    });
+
+    const tieneVenta = tiposEnRemision.has("VENTA");
+    const tieneServicio = tiposEnRemision.has("SERVICIO");
+
+    if (tieneVenta && tieneServicio) {
+      toast.error("No se pueden mezclar tickets de VENTA y SERVICIO en una misma remisión.");
+      return;
+    }
+
+    onGuardarEImprimir();
+  }
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6">
       {/* Cabecera */}
@@ -159,7 +188,7 @@ export function VistaFormulario({
       <div className="flex justify-end pt-4 border-t border-slate-100">
         <button
           type="button"
-          onClick={onGuardarEImprimir}
+          onClick={manejarGuardarConValidacion}
           disabled={imprimiendo}
           className="flex items-center gap-2 px-6 py-3 bg-brand text-white font-bold rounded-xl hover:bg-brand-dark transition-all shadow-md disabled:opacity-50"
         >
