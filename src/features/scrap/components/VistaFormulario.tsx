@@ -1,4 +1,5 @@
-import { Printer, Loader2, Scale } from "lucide-react";
+import { useMemo } from "react";
+import { Printer, Loader2, Scale, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import type {
   DatosRemision,
@@ -60,7 +61,7 @@ export function VistaFormulario({
   onAbrirModalBascula,
   onGuardarEImprimir,
 }: Props) {
-  function manejarGuardarConValidacion() {
+  const hayMezclaVentaServicio = useMemo(() => {
     const mapaTipoPorCodigo: Record<string, string> = {};
     materiales.forEach((m) => {
       const cod = String(m.codigo || "").trim().toUpperCase();
@@ -77,10 +78,11 @@ export function VistaFormulario({
       tiposEnRemision.add(tipo);
     });
 
-    const tieneVenta = tiposEnRemision.has("VENTA");
-    const tieneServicio = tiposEnRemision.has("SERVICIO");
+    return tiposEnRemision.has("VENTA") && tiposEnRemision.has("SERVICIO");
+  }, [lineas, materiales]);
 
-    if (tieneVenta && tieneServicio) {
+  function manejarGuardarConValidacion() {
+    if (hayMezclaVentaServicio) {
       toast.error("No se pueden mezclar tickets de VENTA y SERVICIO en una misma remisión.");
       return;
     }
@@ -171,6 +173,13 @@ export function VistaFormulario({
         onLineaChange={onLineaChange}
       />
 
+      {hayMezclaVentaServicio && (
+        <div className="bg-red-50 border border-red-300 text-red-800 rounded-xl p-3.5 flex items-center gap-2.5 text-xs font-bold">
+          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+          <span>No se puede hacer esto: en una misma remisión no se pueden mezclar tickets de VENTA y SERVICIO.</span>
+        </div>
+      )}
+
       {/* Observaciones */}
       <div>
         <label className="block text-xs font-semibold text-slate-600 mb-1">Observaciones</label>
@@ -189,7 +198,7 @@ export function VistaFormulario({
         <button
           type="button"
           onClick={manejarGuardarConValidacion}
-          disabled={imprimiendo}
+          disabled={imprimiendo || hayMezclaVentaServicio}
           className="flex items-center gap-2 px-6 py-3 bg-brand text-white font-bold rounded-xl hover:bg-brand-dark transition-all shadow-md disabled:opacity-50"
         >
           {imprimiendo ? (
