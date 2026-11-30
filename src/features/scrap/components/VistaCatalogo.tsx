@@ -51,6 +51,12 @@ export function VistaCatalogo({
     setListaMateriales(materiales);
   }, [materiales]);
 
+  useEffect(() => {
+    if (cargarMateriales) {
+      void cargarMateriales();
+    }
+  }, [cargarMateriales]);
+
   const opcionesTipoOperacion = useMemo(() => {
     const deMateriales = listaMateriales
       .map((m) => (m.tipo_operacion || "").trim().toUpperCase())
