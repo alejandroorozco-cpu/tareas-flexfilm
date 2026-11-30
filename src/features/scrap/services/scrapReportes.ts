@@ -50,6 +50,7 @@ export interface RemisionTicketCombinadoExcel {
   peso_bruto: number;
   precio_unitario: number;
   total_ingreso: number;
+  alerta_remision: string;
   creado_por: string;
 }
 
@@ -133,6 +134,32 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
   const { data, error } = await query;
   if (error) throw error;
 
+  // Agrupar remisiones activas por clave de unidad + fecha para detectar posibles viajes partidos en varias remisiones
+  const remisionesPorUnidadFecha: Record<string, Set<string>> = {};
+  (data || []).forEach((row: any) => {
+    const remision = row.scrap_remisiones;
+    if (!remision || remision.estado === "CANCELADA") return;
+
+    const fechaIso = new Date(remision.creado_en).toLocaleDateString("en-CA", {
+      timeZone: "America/Mexico_City",
+    });
+    const caja = String(remision.caja_no || "").trim().toUpperCase();
+    const placas = String(remision.placas_caja || "").trim().toUpperCase();
+    const consignatario = String(remision.consignatario_nombre || "").trim().toUpperCase();
+    const unidadKey = placas || caja;
+
+    if (unidadKey) {
+      const clave = `${fechaIso}__UNIDAD__${unidadKey}`;
+      if (!remisionesPorUnidadFecha[clave]) remisionesPorUnidadFecha[clave] = new Set();
+      remisionesPorUnidadFecha[clave].add(remision.remision_no);
+    }
+    if (consignatario) {
+      const claveCons = `${fechaIso}__CONS__${consignatario}`;
+      if (!remisionesPorUnidadFecha[claveCons]) remisionesPorUnidadFecha[claveCons] = new Set();
+      remisionesPorUnidadFecha[claveCons].add(remision.remision_no);
+    }
+  });
+
   const remisionesMap: Record<string, RemisionExcel> = {};
   const ticketsExcel: TicketExcel[] = [];
   const combinadosExcel: RemisionTicketCombinadoExcel[] = [];
@@ -142,6 +169,7 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
     if (!remision || remision.estado === "CANCELADA") return;
 
     const fecha = new Date(remision.creado_en);
+    const fechaIso = fecha.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
     const fechaTexto =
       fecha.toLocaleDateString("es-MX", { timeZone: "America/Mexico_City" }) +
       " " +
@@ -159,6 +187,30 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
     const cantidad = Number(row.cantidad) || 0;
     const totalIngreso = pesoNeto * precioCongelado;
     const tipoOp = tipoOperacionMap[codTicket] || "SIN ESPECIFICAR";
+
+    const caja = String(remision.caja_no || "").trim().toUpperCase();
+    const placas = String(remision.placas_caja || "").trim().toUpperCase();
+    const consignatario = String(remision.consignatario_nombre || "").trim().toUpperCase();
+    const unidadKey = placas || caja;
+
+    let otrasRemisionesMismaUnidad: string[] = [];
+    if (unidadKey) {
+      const setUnidad = remisionesPorUnidadFecha[`${fechaIso}__UNIDAD__${unidadKey}`];
+      if (setUnidad && setUnidad.size > 1) {
+        otrasRemisionesMismaUnidad = Array.from(setUnidad).filter((rNo) => rNo !== remision.remision_no);
+      }
+    }
+
+    let alertaRemision = "OK";
+    if (otrasRemisionesMismaUnidad.length > 0) {
+      alertaRemision = `POSIBLE VIAJE DIVIDIDO: Misma unidad (${unidadKey}) en remisiones ${otrasRemisionesMismaUnidad.join(", ")} el ${fechaIso}`;
+    } else if (consignatario) {
+      const setCons = remisionesPorUnidadFecha[`${fechaIso}__CONS__${consignatario}`];
+      if (setCons && setCons.size > 1) {
+        const otrasCons = Array.from(setCons).filter((rNo) => rNo !== remision.remision_no);
+        alertaRemision = `REVISAR: Mismo consignatario en remisiones ${otrasCons.join(", ")} el ${fechaIso}`;
+      }
+    }
 
     if (!remisionesMap[remision.remision_no]) {
       remisionesMap[remision.remision_no] = {
@@ -200,6 +252,7 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
       peso_bruto: pesoBruto,
       precio_unitario: precioCongelado,
       total_ingreso: totalIngreso,
+      alerta_remision: alertaRemision,
       creado_por: remision.creado_por || "",
     });
   });
