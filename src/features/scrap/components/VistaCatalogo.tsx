@@ -69,9 +69,8 @@ export function VistaCatalogo({
 
   async function guardarTipoEnFila(mat: Material, nuevoValor: string) {
     const limpio = nuevoValor.trim().toUpperCase() || "VENTA";
-    const anterior = (mat.tipo_operacion || "").toUpperCase();
+    const anterior = mat.tipo_operacion ?? null;
 
-    // Actualización inmediata del estado local para reflejar el cambio al instante
     setListaMateriales((prev) =>
       prev.map((item) => (item.id === mat.id ? { ...item, tipo_operacion: limpio } : item))
     );
@@ -95,7 +94,7 @@ export function VistaCatalogo({
       }
     } catch (e: any) {
       setListaMateriales((prev) =>
-        prev.map((item) => (item.id === mat.id ? { ...item, tipo_operacion: anterior || null } : item))
+        prev.map((item) => (item.id === mat.id ? { ...item, tipo_operacion: anterior } : item))
       );
       toast.error("No se pudo actualizar: " + (e.message || ""));
     } finally {
@@ -525,7 +524,7 @@ export function VistaCatalogo({
                             type="button"
                             onClick={() => {
                               setEditandoId(m.id);
-                              setEditForm(m);
+                              setEditForm({ ...m, tipo_operacion: valorActual });
                             }}
                             className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
                           >

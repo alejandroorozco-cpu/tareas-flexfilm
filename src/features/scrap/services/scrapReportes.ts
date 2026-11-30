@@ -59,7 +59,6 @@ export interface FiltroReporteFechas {
 }
 
 export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
-  // 1. Obtener agregados calculados directamente en PostgreSQL (sin límite de 1,000 filas)
   const { data: agregados, error: rpcError } = await supabase.rpc("obtener_agregados_reporte_scrap", {
     p_dias: 30,
   });
@@ -77,7 +76,6 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
     ingresos: Number(c.ingresos) || 0,
   }));
 
-  // 2. Obtener precios y tipo_operacion desde scrap_materiales
   const { data: materiales } = await supabase
     .from("scrap_materiales")
     .select("codigo, precio, tipo_operacion");
@@ -85,8 +83,13 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
   const preciosMap: Record<string, number> = {};
   const tipoOperacionMap: Record<string, string> = {};
   materiales?.forEach((m: any) => {
-    preciosMap[m.codigo] = Number(m.precio) || 0;
-    tipoOperacionMap[m.codigo] = (m.tipo_operacion || "").trim().toUpperCase() || "SIN ESPECIFICAR";
+    const codKey = String(m.codigo || "").trim().toUpperCase();
+    if (!codKey) return;
+    preciosMap[codKey] = Number(m.precio) || 0;
+    const opLimpia = String(m.tipo_operacion || "").trim().toUpperCase();
+    if (opLimpia) {
+      tipoOperacionMap[codKey] = opLimpia;
+    }
   });
 
   let query = supabase
@@ -144,16 +147,18 @@ export async function obtenerDatosReporte(filtros?: FiltroReporteFechas) {
       " " +
       fecha.toLocaleTimeString("es-MX", { timeZone: "America/Mexico_City" });
 
+    const codTicket = String(row.codigo || "").trim().toUpperCase();
+
     const precioCongelado =
       row.precio_unitario !== null && row.precio_unitario !== undefined && Number(row.precio_unitario) > 0
         ? Number(row.precio_unitario)
-        : preciosMap[row.codigo] || 0;
+        : preciosMap[codTicket] || 0;
 
     const pesoNeto = Number(row.peso_neto) || 0;
     const pesoBruto = Number(row.peso_bruto) || 0;
     const cantidad = Number(row.cantidad) || 0;
     const totalIngreso = pesoNeto * precioCongelado;
-    const tipoOp = tipoOperacionMap[row.codigo] || "SIN ESPECIFICAR";
+    const tipoOp = tipoOperacionMap[codTicket] || "SIN ESPECIFICAR";
 
     if (!remisionesMap[remision.remision_no]) {
       remisionesMap[remision.remision_no] = {
