@@ -253,10 +253,24 @@ function extraerCoberturaDesdeUsuarios(
   const exacto = usuariosActivos.find((u) => normalizarClave(u) === limp);
   if (exacto) return exacto;
 
-  const contenido = usuariosActivos.find(
-    (u) => limp.includes(normalizarClave(u)) || normalizarClave(u).includes(limp)
-  );
-  return contenido || limp;
+  // Buscar usuario activo cuyo nombre completo o de pila aparezca dentro del comentario (ej. "ARMANDO OLVERA CUBRIRA...")
+  const matchUsuario = usuariosActivos.find((u) => {
+    const uNorm = normalizarClave(u);
+    if (!uNorm) return false;
+    if (limp.includes(uNorm) || uNorm.includes(limp)) return true;
+    const tokens = uNorm.split(/\s+/).filter((t) => t.length >= 4);
+    return tokens.length >= 2 && tokens.every((tk) => limp.includes(tk));
+  });
+  if (matchUsuario) return matchUsuario;
+
+  // Si viene frase como "ARMANDO OLVERA CUBRIRA EL DIA...", tomar la parte antes de "CUBR" o "Cubre"
+  const antesCubrir = limp.split(/\bCUBR[AIÓE]?[A-Z]*\b/)[0]?.trim();
+  if (antesCubrir) {
+    const parcial = usuariosActivos.find((u) => normalizarClave(u).includes(antesCubrir));
+    return parcial || antesCubrir;
+  }
+
+  return limp;
 }
 
 export async function resolverEntranteSugeridoTurno(

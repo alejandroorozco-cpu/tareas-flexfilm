@@ -129,12 +129,26 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
     }
   }, [turno, responsableEntrante, ginsOk, ginsPend, incidencias, tareas, comentarios]);
 
+  const ultimoAutoSugeridoRef = useRef<string>("");
+
   useEffect(() => {
     let cancelado = false;
     void (async () => {
       const res = await resolverEntranteSugeridoTurno(turno, responsableSaliente, responsables);
-      if (!cancelado) {
-        setSugerenciaEntrante(res);
+      if (cancelado) return;
+      setSugerenciaEntrante(res);
+
+      if (res?.nombreSugerido) {
+        const sugeridoNorm = res.nombreSugerido.trim().toUpperCase();
+        setResponsableEntrante((actual) => {
+          const actualNorm = actual.trim().toUpperCase();
+          if (!actualNorm || actualNorm === ultimoAutoSugeridoRef.current) {
+            ultimoAutoSugeridoRef.current = sugeridoNorm;
+            setNuevoEntranteManual(false);
+            return res.nombreSugerido;
+          }
+          return actual;
+        });
       }
     })();
     return () => {
