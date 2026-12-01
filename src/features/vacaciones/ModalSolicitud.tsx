@@ -1,15 +1,11 @@
 import { toast } from "sonner";
 import { useState, useEffect } from "react";
 import { Download, X, Calculator } from "lucide-react";
-import { doc, getDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { supabase } from "@/lib/supabase";
 
-type Props = {
-  onClose: () => void;
-  datosEmpleado: any;
-  nombreAutorizado: string;
-};
+type Props = { onClose: () => void; datosEmpleado: any; nombreAutorizado: string; opcionesCobertura?: string[]; };
 
 type TramoSolicitud = {
   fechaInicio: string;
@@ -151,12 +147,90 @@ export async function imprimirFormatoSolicitud(params: {
   }
 }
 
-export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Props) {
+export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado, opcionesCobertura = [] }: Props) {
   const [tipo, setTipo] = useState("VACACIONES");
   const [fechaInicio, setFechaInicio] = useState("");
   const [fechaFin, setFechaFin] = useState("");
   const [dias, setDias] = useState<number | "">("");
   const [cubreA, setCubreA] = useState("");
+  const [filtroCobertura, setFiltroCobertura] = useState("");
+  const [personaArrastrada, setPersonaArrastrada] = useState<string | null>(null);
+  const [sobreZonaCobertura, setSobreZonaCobertura] = useState(false);
+
+const [usuariosFallback, setUsuariosFallback] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (opcionesCobertura && opcionesCobertura.length > 0) return;
+    let activo = true;
+    (async () => {
+      try {
+        const nombres = new Set<string>();
+        const snapUsers = await getDocs(collection(db, "users"));
+        snapUsers.docs.forEach((d) => {
+          const data: any = d.data();
+          const nom = String(data?.nombre || data?.displayName || "").trim();
+          if (nom) nombres.add(nom);
+        });
+        const { data: regsVac } = await supabase
+          .from("vacaciones_registros")
+          .select("empleado_nombre");
+        (regsVac || []).forEach((r: any) => {
+          const nom = String(r?.empleado_nombre || "").trim();
+          if (nom) nombres.add(nom);
+        });
+        if (activo) setUsuariosFallback(Array.from(nombres));
+      } catch {
+        // Ignorar si no hay permisos o red en fallback
+      }
+    })();
+    return () => {
+      activo = false;
+    };
+  }, [opcionesCobertura]);
+  const baseCobertura = (opcionesCobertura && opcionesCobertura.length > 0) ? opcionesCobertura : usuariosFallback;
+  const personasCandidatas: string[] = Array.from(
+    new Set(
+      (baseCobertura ?? [])
+        .map((n: string): string => (n || "").trim())
+        .filter((n: string): boolean => {
+          if (!n) return false;
+          const actualNorm = String(datosEmpleado?.empleado_nombre || "").trim().toLowerCase();
+          return n.toLowerCase() !== actualNorm;
+        })
+    )
+  ).sort((a: string, b: string): number => a.localeCompare(b, "es"));
+
+  const seleccionadosCobertura: string[] = cubreA
+    .split(",")
+    .map((s: string) => s.trim())
+    .filter(Boolean);
+
+  const agregarPersonaCobertura = (persona: string) => {
+    const limpia = persona.trim();
+    if (!limpia) return;
+    const yaEsta = seleccionadosCobertura.some(
+      (p: string) => p.toLowerCase() === limpia.toLowerCase()
+    );
+    if (yaEsta) return;
+    setCubreA([...seleccionadosCobertura, limpia].join(", "));
+  };
+
+  const quitarPersonaCobertura = (persona: string) => {
+    const siguiente = seleccionadosCobertura.filter(
+      (p: string) => p.toLowerCase() !== persona.trim().toLowerCase()
+    );
+    setCubreA(siguiente.join(", "));
+  };
+
+  const personasDisponiblesLista = personasCandidatas.filter((persona: string) => {
+    const noElegida = !seleccionadosCobertura.some(
+      (p: string) => p.toLowerCase() === persona.toLowerCase()
+    );
+    const coincideBusqueda = persona
+      .toLowerCase()
+      .includes(filtroCobertura.trim().toLowerCase());
+    return noElegida && coincideBusqueda;
+  });
   const [turnoEmpleado, setTurnoEmpleado] = useState<string>(datosEmpleado.turno || "");
   const [tramos, setTramos] = useState<TramoSolicitud[]>([]);
   const [guardando, setGuardando] = useState(false);
@@ -320,9 +394,125 @@ export function ModalSolicitud({ onClose, datosEmpleado, nombreAutorizado }: Pro
             )}
           </div>
 
-          <div>
-            <label className="block text-sm font-medium mb-1">¿Quién te cubrirá? (Opcional)</label>
-            <input type="text" value={cubreA} onChange={(e) => setCubreA(e.target.value)} placeholder="Ej. Juan Pérez" className="w-full p-2 border rounded text-sm" />
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setSobreZonaCobertura(true);
+            }}
+            onDragLeave={() => setSobreZonaCobertura(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setSobreZonaCobertura(false);
+              const nombreDrop =
+                personaArrastrada || e.dataTransfer.getData("text/plain") || "";
+              if (nombreDrop) agregarPersonaCobertura(nombreDrop);
+              setPersonaArrastrada(null);
+            }}
+            className={`rounded-lg border p-2.5 transition-colors ${
+              sobreZonaCobertura
+                ? "border-blue-500 bg-blue-50/70"
+                : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-medium">
+                ¿Quién te cubrirá? (Arrastra o selecciona · Múltiple)
+              </label>
+              {seleccionadosCobertura.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCubreA("")}
+                  className="text-xs text-red-600 hover:underline"
+                >
+                  Limpiar ({seleccionadosCobertura.length})
+                </button>
+              )}
+            </div>
+
+            <div className="min-h-[44px] rounded-md border border-dashed border-blue-300 bg-blue-50/40 p-2 mb-2">
+              <div className="text-[11px] font-semibold text-blue-800 mb-1">
+                Personas asignadas para cubrir (suelta aquí o haz clic en la lista):
+              </div>
+              {seleccionadosCobertura.length === 0 ? (
+                <div className="text-xs text-slate-400">
+                  Arrastra usuarios aquí o haz clic para agregar uno o varios
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {seleccionadosCobertura.map((persona: string) => (
+                    <span
+                      key={persona}
+                      draggable
+                      onDragStart={(e) => {
+                        setPersonaArrastrada(persona);
+                        e.dataTransfer.setData("text/plain", persona);
+                      }}
+                      onDragEnd={() => setPersonaArrastrada(null)}
+                      className="inline-flex items-center gap-1.5 bg-blue-600 text-white text-xs font-semibold px-2.5 py-1 rounded-full cursor-grab active:cursor-grabbing"
+                    >
+                      <span>⋮⋮ {persona}</span>
+                      <button
+                        type="button"
+                        onClick={() => quitarPersonaCobertura(persona)}
+                        className="hover:text-red-200 font-bold"
+                        title="Quitar"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {personasCandidatas.length > 0 && (
+              <div className="mb-2 border rounded-lg p-2 bg-slate-50">
+                <input
+                  type="text"
+                  value={filtroCobertura}
+                  onChange={(e) => setFiltroCobertura(e.target.value)}
+                  placeholder="Buscar usuario para arrastrar o agregar..."
+                  className="w-full p-1.5 mb-1.5 border rounded bg-white text-xs"
+                />
+                <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                  {personasDisponiblesLista.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-1 px-1">
+                      No hay más usuarios disponibles con ese filtro
+                    </div>
+                  ) : (
+                    personasDisponiblesLista.map((persona: string) => (
+                      <div
+                        key={persona}
+                        draggable
+                        onDragStart={(e) => {
+                          setPersonaArrastrada(persona);
+                          e.dataTransfer.setData("text/plain", persona);
+                        }}
+                        onDragEnd={() => setPersonaArrastrada(null)}
+                        onClick={() => agregarPersonaCobertura(persona)}
+                        className="flex items-center justify-between px-2 py-1.5 rounded border border-transparent hover:border-blue-200 hover:bg-blue-50/70 cursor-grab active:cursor-grabbing text-xs text-slate-700"
+                      >
+                        <span className="flex items-center gap-2 font-medium">
+                          <span className="text-slate-400">⋮⋮</span>
+                          <span>{persona}</span>
+                        </span>
+                        <span className="text-[11px] font-semibold text-blue-600">
+                          + Agregar
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={cubreA}
+              onChange={(e) => setCubreA(e.target.value)}
+              placeholder="Nombres separados por coma (o escribe manualmente)..."
+              className="w-full p-2 border rounded text-sm"
+            />
           </div>
 
           <button
