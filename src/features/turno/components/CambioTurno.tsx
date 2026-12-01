@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { AsistentePaseTurno } from "./AsistentePaseTurno";
 import {
   comprimirImagenArchivo,
   guardarCambioTurnoCompleto,
-  listarResponsablesTurno,
+  listarResponsablesTurno, listarUsuariosActivosTurno,
   obtenerUsuarioSesionTurno,
   suscribirUsuarioTurno,
   type TipoTurno,
@@ -73,7 +74,7 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
   const cargarResponsables = async () => {
     setCargandoResp(true);
     try {
-      const lista = await listarResponsablesTurno();
+      const lista = await listarUsuariosActivosTurno();
       setResponsables(lista);
     } catch (e) {
       showToast("No se pudo cargar catálogo de responsables: " + (e as Error).message, "error");
@@ -387,7 +388,14 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
         </div>
       </div>
 
-      {/* Control de GINs */}
+      <AsistentePaseTurno
+    responsableSaliente={responsableSaliente}
+    responsableEntrante={responsableEntrante}
+    onAplicarGinsPendientes={(texto) => setGinsPend((prev) => (prev ? `${prev}, ${texto}` : texto))}
+    onAplicarIncidencias={(texto) => setIncidencias((prev) => (prev ? `${prev} | ${texto}` : texto))}
+  />
+
+  {/* Control de GINs */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
         <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
           📋 Control de GINs

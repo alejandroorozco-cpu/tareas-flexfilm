@@ -26,6 +26,7 @@ import {
   FileSpreadsheet as IconoBitacora,
   PanelLeftClose,
   PanelLeftOpen,
+  ShieldAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/authStore";
@@ -67,6 +68,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
+    { to: "/supervisor/turno-alertas", label: "Alertas de Turno", icon: ShieldAlert },
     { section: 'MÓDULOS' },
     { to: "/supervisor/resumen", label: "Resumen", icon: Calendar },
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },
@@ -102,6 +104,7 @@ const itemsPorRol: Record<Rol, SidebarEntry[]> = {
     { to: "/supervisor/responsiva", label: "Carta Responsiva", icon: IconoResp },
     { to: "/supervisor/uniformes", label: "Entrega de Uniformes", icon: IconoUnif },
     { to: "/supervisor/turno", label: "Cambio de Turno", icon: IconoTurno },
+    { to: "/supervisor/turno-alertas", label: "Alertas de Turno", icon: ShieldAlert },
     { section: 'MÓDULOS' },
     { to: "/supervisor/resumen", label: "Resumen", icon: Calendar },
     { to: "/supervisor/tareas", label: "Tareas", icon: ClipboardList },

@@ -1,5 +1,6 @@
 import { onAuthStateChanged } from "firebase/auth";
-import { auth } from "../../../lib/firebase";
+import { collection, getDocs } from "firebase/firestore";
+import { auth, db } from "../../../lib/firebase";
 import { supabase } from "../../../lib/supabase";
 import { useAuthStore } from "../../../store/authStore";
 import { apiTurno } from "./turnoApi";
@@ -177,6 +178,33 @@ async function subirFotoStorage(
 }
 
 // READ: Obtener responsables desde Supabase (y sembrar desde GAS la primera vez si está vacío)
+export async function listarUsuariosActivosTurno(): Promise<string[]> {
+  const snapUsers = await getDocs(collection(db, "users"));
+  const nombres = snapUsers.docs
+    .map((docSnap) => {
+      const data = docSnap.data() as {
+        nombre?: string;
+        displayName?: string;
+        email?: string;
+        activo?: boolean;
+        estatus?: string;
+      };
+      if (data.activo === false) return "";
+      const estatusNorm = (data.estatus || "activo").toString().trim().toLowerCase();
+      if (estatusNorm === "inactivo" || estatusNorm === "baja" || estatusNorm === "suspendido") {
+        return "";
+      }
+      const baseNombre =
+        data.nombre ||
+        data.displayName ||
+        (data.email ? data.email.split("@")[0].replace(/[._-]+/g, " ") : "");
+      return limpiarNombre(baseNombre);
+    })
+    .filter(Boolean);
+
+  return Array.from(new Set(nombres)).sort((a, b) => a.localeCompare(b, "es"));
+}
+
 export async function listarResponsablesTurno(): Promise<string[]> {
   const { data, error } = await supabase
     .from("turno_responsables")
