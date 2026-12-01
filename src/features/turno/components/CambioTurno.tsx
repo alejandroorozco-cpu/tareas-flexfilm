@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AsistentePaseTurno } from "./AsistentePaseTurno";
+import { ValesYBitacoraTurno } from "./ValesYBitacoraTurno";
 import {
   comprimirImagenArchivo,
   guardarCambioTurnoCompleto,
@@ -110,24 +111,24 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
   }, []);
 
   // Guardar borrador automático en localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        DRAFT_KEY,
-        JSON.stringify({
-          turno,
-          responsableEntrante,
-          ginsOk,
-          ginsPend,
-          incidencias,
-          tareas,
-          comentarios,
-        })
-      );
-    } catch {
-      // Ignorar si almacenamiento está lleno
-    }
-  }, [turno, responsableEntrante, ginsOk, ginsPend, incidencias, tareas, comentarios]);
+useEffect(() => {
+try {
+  localStorage.setItem(
+    DRAFT_KEY,
+    JSON.stringify({
+      turno,
+      responsableEntrante,
+      ginsOk,
+      ginsPend,
+      incidencias,
+      tareas,
+      comentarios,
+    })
+  );
+} catch {
+  // Ignorar si almacenamiento está lleno
+}
+}, [turno, responsableEntrante, ginsOk, ginsPend, incidencias, tareas, comentarios]);
 
   const ultimoAutoSugeridoRef = useRef<string>("");
 
@@ -211,55 +212,54 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
     }
   };
 
-  const guardar = async () => {
-    const salienteActual = (responsableSaliente || obtenerUsuarioSesionTurno().nombre).trim().toUpperCase();
-    const entranteActual = responsableEntrante.trim().toUpperCase();
+const guardar = async () => {
+const salienteActual = (responsableSaliente || obtenerUsuarioSesionTurno().nombre).trim().toUpperCase();
+const entranteActual = responsableEntrante.trim().toUpperCase();
 
-    if (!turno || !salienteActual || !entranteActual) {
-      showToast("Completa Turno Saliente, Saliente y Entrante", "error");
-      return;
-    }
-    if (salienteActual === entranteActual) {
-      showToast("El Responsable Entrante debe ser diferente al Saliente", "error");
-      return;
-    }
+if (!turno || !salienteActual || !entranteActual) {
+  showToast("Completa Turno Saliente, Saliente y Entrante", "error");
+  return;
+}
+if (salienteActual === entranteActual) {
+  showToast("El Responsable Entrante debe ser diferente al Saliente", "error");
+  return;
+}
 
-    setEnviando(true);
-    try {
+setEnviando(true);
+try {
       const { gasOk, gasMensaje } = await guardarCambioTurnoCompleto({
-        idempotencyKey,
-        turno,
-        responsableSaliente: salienteActual,
-        responsableEntrante: entranteActual,
-        ginsRealizados: ginsOk,
-        ginsPendientes: ginsPend,
-        incidencias,
-        tareasPendientes: tareas,
-        comentarios,
-        fotoRampaB64: fotos.Rampa,
-        fotoInspectB64: fotos.Inspect,
-        fotoPaqueteriaB64: fotos.Paqueteria,
-      });
+    idempotencyKey,
+    turno,
+    responsableSaliente: salienteActual,
+    responsableEntrante: entranteActual,
+    ginsRealizados: ginsOk,
+    ginsPendientes: ginsPend,
+    incidencias,
+    tareasPendientes: tareas,
+    comentarios: comentarios.trim(),
+    fotoRampaB64: fotos.Rampa,
+    fotoInspectB64: fotos.Inspect,
+    fotoPaqueteriaB64: fotos.Paqueteria,
+  });
 
-      if (gasOk) {
-        showToast("✅ Guardado en Supabase y enviado a Sheets / Telegram");
-      } else {
-        showToast(
-          `✅ Guardado en Supabase (aviso GAS: ${gasMensaje})`,
-          "info"
-        );
-      }
+  if (gasOk) {
+    showToast("✅ Guardado en Supabase y enviado a Sheets / Telegram");
+  } else {
+    showToast(
+      `✅ Guardado en Supabase (aviso GAS: ${gasMensaje})`,
+      "info"
+    );
+  }
 
-      reset();
-      void cargarResponsables();
-      onGuardadoExitoso?.();
-    } catch (e) {
-      showToast((e as Error).message || "Error al guardar pase de turno", "error");
-    } finally {
-      setEnviando(false);
-    }
-  };
-
+  reset();
+  void cargarResponsables();
+  onGuardadoExitoso?.();
+} catch (e) {
+  showToast((e as Error).message || "Error al guardar pase de turno", "error");
+} finally {
+  setEnviando(false);
+}
+};
   const opcionesEntrante = responsables.filter(
     (r) => r.toUpperCase() !== responsableSaliente.toUpperCase()
   );
@@ -504,6 +504,8 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
           </div>
         </div>
       </div>
+
+  <ValesYBitacoraTurno turno={turno} />
 
       {/* Evidencia fotográfica */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
