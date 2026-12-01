@@ -1,0 +1,2561 @@
+### ================================================================= 
+MODULO: auditoria
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+auditoria/
+  |-- components\GraficosAuditoria.tsx
+  |-- components\KpiCards.tsx
+  |-- components\ModalCrearHallazgo.tsx
+  |-- components\ModalEditarHallazgo.tsx
+  |-- components\SeccionProcedimientos.tsx
+  |-- components\SeccionRequisitosIncidentes.tsx
+  |-- components\TablaHallazgos.tsx
+  |-- hooks\useAuditoria.ts
+  |-- hooks\useUsuarios.ts
+  |-- lib\constants.ts
+  |-- PaginaAuditoria.tsx
+  |-- services\auditoriaService.ts
+  |-- services\cloudinaryService.ts
+  |-- types.ts
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\GraficosAuditoria.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\GraficosAuditoria.tsx
+import { 
+  PieChart, Pie, Cell, Tooltip, ResponsiveContainer, 
+  BarChart, Bar, XAxis, YAxis 
+} from 'recharts';
+import type { ResumenAuditoria } from '../types';
+
+export function GraficosAuditoria({ resumen }: { resumen: ResumenAuditoria }) {
+  // Preparamos los datos para Recharts
+  const datosEstados = [
+    { name: 'Completado', value: resumen.completados, color: '#28a745' },
+    { name: 'En progreso', value: resumen.enProgreso, color: '#ffc107' },
+    { name: 'Pendiente', value: resumen.pendientes, color: '#fd7e14' },
+    { name: 'En espera/Cancelado', value: resumen.enEspera, color: '#6c757d' },
+  ].filter(d => d.value > 0); // Opcional: ocultar los que están en 0
+
+  const datosAreas = Object.keys(resumen.porArea || {}).map(area => ({
+    name: area.length > 15 ? area.substring(0, 15) + '…' : area,
+    avance: resumen.porArea[area].avancePromedio
+  }));
+
+  const datosResps = Object.keys(resumen.porResponsable || {}).map(resp => ({
+    name: resp.length > 12 ? resp.substring(0, 12) + '…' : resp,
+    avance: resumen.porResponsable[resp].avancePromedio
+  }));
+
+  const datosGlobal = [
+    { name: 'Avance', value: resumen.avancePromedio },
+    { name: 'Restante', value: 100 - resumen.avancePromedio },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+      
+      {/* Gráfica 1 - Distribución por Estado */}
+      <div className="bg-white p-4 rounded-xl shadow-sm">
+        <h3 className="text-sm font-semibold text-slate-700 mb-4">Distribución por Estado</h3>
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie 
+                data={datosEstados} 
+                dataKey="value" 
+                nameKey="name" 
+                cx="50%" cy="50%" 
+                innerRadius={50} outerRadius={70} 
+                paddingAngle={2}
+                animationDuration={1500}
+                animationBegin={0}
+              >
+                {datosEstados.map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={entry.color} />
+                ))}
+              </Pie>
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Gráfica 2 - Avance por Área */}
+      <div className="bg-white p-4 rounded-xl shadow-sm">
+        <h3 className="text-sm font-semibold text-slate-700 mb-4">Avance por Área</h3>
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={datosAreas} layout="vertical" margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
+              <XAxis type="number" domain={[0, 100]} hide />
+              <YAxis dataKey="name" type="category" width={70} tick={{fontSize: 10}} />
+              <Tooltip formatter={(value) => `${value}%`} />
+              <Bar 
+                dataKey="avance" 
+                fill="#3b82f6" 
+                radius={[0, 4, 4, 0]} 
+                barSize={20} 
+                animationDuration={1500}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Gráfica 3 - Avance por Responsable */}
+      <div className="bg-white p-4 rounded-xl shadow-sm">
+        <h3 className="text-sm font-semibold text-slate-700 mb-4">Avance por Responsable</h3>
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={datosResps} margin={{ top: 5, right: 5, left: -20, bottom: 25 }}>
+              <XAxis dataKey="name" tick={{fontSize: 9}} angle={-45} textAnchor="end" interval={0} />
+              <YAxis domain={[0, 100]} tick={{fontSize: 10}} />
+              <Tooltip formatter={(value) => `${value}%`} />
+              <Bar 
+                dataKey="avance" 
+                fill="#1e3a8a" 
+                radius={[4, 4, 0, 0]} 
+                barSize={15} 
+                animationDuration={1500}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Gráfica 4 - % Avance Global */}
+      <div className="bg-white p-4 rounded-xl shadow-sm">
+        <h3 className="text-sm font-semibold text-slate-700 mb-4">% Avance Global</h3>
+        <div className="h-56 relative flex items-center justify-center">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie 
+                data={datosGlobal} 
+                dataKey="value" 
+                cx="50%" cy="50%" 
+                innerRadius={60} outerRadius={80} 
+                startAngle={90} endAngle={-270} 
+                stroke="none"
+                animationDuration={2000}
+              >
+                <Cell fill="#22c55e" />
+                <Cell fill="#e5e7eb" />
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+            <span className="text-2xl font-bold text-slate-800">{resumen.avancePromedio}%</span>
+            <span className="text-[10px] text-slate-500">Avance global</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\KpiCards.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\KpiCards.tsx
+import type { ResumenAuditoria } from '../types';
+
+export function KpiCards({ resumen }: { resumen: ResumenAuditoria }) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3 mb-6">
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-blue-600 text-center">
+        <div className="text-2xl font-bold text-blue-600">{resumen.total}</div>
+        <div className="text-xs text-slate-500 mt-1">Total Acciones</div>
+      </div>
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-green-500 text-center">
+        <div className="text-2xl font-bold text-green-600">{resumen.completados}</div>
+        <div className="text-xs text-slate-500 mt-1">Cumplen ({resumen.porcentajeCompletado}%)</div>
+      </div>
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-yellow-400 text-center">
+        <div className="text-2xl font-bold text-yellow-600">{resumen.enProgreso}</div>
+        <div className="text-xs text-slate-500 mt-1">En Progreso</div>
+      </div>
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-orange-400 text-center">
+        <div className="text-2xl font-bold text-orange-500">{resumen.pendientes}</div>
+        <div className="text-xs text-slate-500 mt-1">Pendientes</div>
+      </div>
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-amber-500 text-center">
+        <div className="text-2xl font-bold text-amber-600">{resumen.porVencer}</div>
+        <div className="text-xs text-slate-500 mt-1">Por Vencer (7d)</div>
+      </div>
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-teal-500 text-center">
+        <div className="text-2xl font-bold text-teal-600">{resumen.avancePromedio}%</div>
+        <div className="text-xs text-slate-500 mt-1">Avance Promedio</div>
+      </div>
+      <div className="bg-white p-4 rounded-xl shadow-sm border-t-4 border-red-500 text-center">
+        <div className="text-2xl font-bold text-red-600">{resumen.atrasados}</div>
+        <div className="text-xs text-slate-500 mt-1">Vencidas / Atrasadas</div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\ModalCrearHallazgo.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\ModalCrearHallazgo.tsx
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { toast } from 'sonner';
+import { ESTADOS } from '../lib/constants';
+import type { HallazgoInput, OrigenHallazgo } from '../types';
+
+interface Props {
+  onClose: () => void;
+  onCrear: (data: HallazgoInput, crearUsuario: boolean) => Promise<void>;
+}
+
+const ORIGENES: OrigenHallazgo[] = [
+  'Auditoria Interna',
+  'Auditoria Externa',
+  'Cliente',
+  'Seguridad / EHS',
+  'Operacion / Planta',
+];
+
+const crearHallazgoSchema = z.object({
+  area: z.string().trim().min(2, 'El área es obligatoria'),
+  origen: z.enum([
+    'Auditoria Interna',
+    'Auditoria Externa',
+    'Cliente',
+    'Seguridad / EHS',
+    'Operacion / Planta',
+  ]),
+  clausula_iso: z.string().trim().optional(),
+  accion: z.string().trim().min(5, 'Describe el hallazgo o no conformidad'),
+  causa_raiz: z.string().trim().optional(),
+  responsable: z.string().trim().min(2, 'El responsable es obligatorio'),
+  responsable_email: z.string().trim().email('Ingresa un correo válido'),
+  fecha_compromiso: z.string().optional(),
+  estado: z.enum(['Pendiente', 'En progreso', 'Completado', 'En espera', 'Cancelado']),
+  avance: z.coerce.number().min(0).max(100),
+  proximo_paso: z.string().trim().optional(),
+  bloqueadores: z.string().trim().optional(),
+  comentarios: z.string().trim().optional(),
+});
+
+type CrearHallazgoFormValues = z.infer<typeof crearHallazgoSchema>;
+
+export function ModalCrearHallazgo({ onClose, onCrear }: Props) {
+  const [crearUsuario, setCrearUsuario] = useState(true);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<CrearHallazgoFormValues>({
+    resolver: zodResolver(crearHallazgoSchema) as any,
+    defaultValues: {
+      area: '',
+      origen: 'Auditoria Interna',
+      clausula_iso: 'ISO 9001 - 10.2',
+      accion: '',
+      causa_raiz: '',
+      responsable: '',
+      responsable_email: '',
+      fecha_compromiso: new Date().toISOString().split('T')[0],
+      estado: 'Pendiente',
+      avance: 0,
+      proximo_paso: '',
+      bloqueadores: '',
+      comentarios: '',
+    },
+  });
+
+  async function onSubmit(values: CrearHallazgoFormValues) {
+    try {
+      await onCrear(
+        {
+          area: values.area,
+          origen: values.origen,
+          clausula_iso: values.clausula_iso || null,
+          accion: values.accion,
+          causa_raiz: values.causa_raiz || null,
+          responsable: values.responsable,
+          responsable_email: values.responsable_email.toLowerCase(),
+          fecha_compromiso: values.fecha_compromiso || null,
+          estado: values.estado,
+          avance: values.avance,
+          proximo_paso: values.proximo_paso || null,
+          bloqueadores: values.bloqueadores || null,
+          comentarios: values.comentarios || null,
+        },
+        crearUsuario
+      );
+      toast.success('Hallazgo registrado correctamente');
+    } catch (err: unknown) {
+      toast.error('Error al crear hallazgo: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="flex justify-between items-center p-4 border-b">
+          <div>
+            <h2 className="text-lg font-bold text-slate-800">Registrar Hallazgo / No Conformidad</h2>
+            <p className="text-xs text-slate-500">Trazabilidad ISO 9001 y seguimiento de planta</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className="text-slate-400 hover:text-slate-600 text-xl font-bold"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit(onSubmit)} className="p-4 overflow-y-auto flex-1 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Área / Proceso *</label>
+              <input
+                type="text"
+                {...register('area')}
+                className="w-full border rounded p-2 text-sm"
+                placeholder="Ej. Mantenimiento"
+              />
+              {errors.area && <p className="text-xs text-red-600 mt-1">{errors.area.message}</p>}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Origen *</label>
+              <select {...register('origen')} className="w-full border rounded p-2 text-sm bg-white">
+                {ORIGENES.map((o) => (
+                  <option key={o} value={o}>{o}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Cláusula / Norma</label>
+              <input
+                type="text"
+                {...register('clausula_iso')}
+                className="w-full border rounded p-2 text-sm"
+                placeholder="Ej. ISO 9001 - 8.5.2"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Descripción del Hallazgo / No Conformidad *
+            </label>
+            <textarea
+              {...register('accion')}
+              className="w-full border rounded p-2 text-sm h-20"
+              placeholder="Describe la desviación o requisito incumplido..."
+            />
+            {errors.accion && <p className="text-xs text-red-600 mt-1">{errors.accion.message}</p>}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Análisis de Causa Raíz (CAPA)
+            </label>
+            <input
+              type="text"
+              {...register('causa_raiz')}
+              className="w-full border rounded p-2 text-sm"
+              placeholder="Ej. Falta de verificación en cambio de turno o procedimiento desactualizado"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable *</label>
+              <input
+                type="text"
+                {...register('responsable')}
+                className="w-full border rounded p-2 text-sm"
+                placeholder="Ej. Juan Pérez"
+              />
+              {errors.responsable && <p className="text-xs text-red-600 mt-1">{errors.responsable.message}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Correo del Responsable *</label>
+              <input
+                type="email"
+                {...register('responsable_email')}
+                className="w-full border rounded p-2 text-sm"
+                placeholder="correo@flexfilm.com"
+              />
+              {errors.responsable_email && (
+                <p className="text-xs text-red-600 mt-1">{errors.responsable_email.message}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-blue-50 border border-blue-200 p-3 rounded-lg">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={crearUsuario}
+                onChange={(e) => setCrearUsuario(e.target.checked)}
+                className="w-4 h-4 text-blue-600"
+              />
+              <span className="text-sm text-blue-800 font-medium">
+                Crear cuenta y enviar invitación si no existe en el sistema
+              </span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha Compromiso</label>
+              <input type="date" {...register('fecha_compromiso')} className="w-full border rounded p-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Estado Inicial</label>
+              <select {...register('estado')} className="w-full border rounded p-2 text-sm bg-white">
+                {ESTADOS.map((est) => (
+                  <option key={est} value={est}>{est}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">% Avance</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                {...register('avance')}
+                className="w-full border rounded p-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Observaciones del Auditor</label>
+            <textarea
+              {...register('comentarios')}
+              className="w-full border rounded p-2 text-sm h-16"
+              placeholder="Notas o evidencia inicial..."
+            />
+          </div>
+
+          <div className="pt-3 border-t flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded"
+              disabled={isSubmitting}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm bg-blue-600 text-white rounded font-semibold hover:bg-blue-700 disabled:opacity-50"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Creando...' : 'Crear Hallazgo'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\ModalEditarHallazgo.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\ModalEditarHallazgo.tsx
+import { useState, useEffect } from 'react';
+import { toast } from 'sonner';
+import type { Hallazgo, EstadoHallazgo, EvidenciaItem, OrigenHallazgo } from '../types';
+import { ESTADOS } from '../lib/constants';
+import { cloudinaryService } from '../services/cloudinaryService';
+import { useUsuarios } from '../hooks/useUsuarios';
+
+interface Props {
+  hallazgo: Hallazgo | null;
+  onClose: () => void;
+  onGuardar: (id: number, cambios: Record<string, unknown>) => Promise<void>;
+}
+
+const ORIGENES: OrigenHallazgo[] = [
+  'Auditoria Interna',
+  'Auditoria Externa',
+  'Cliente',
+  'Seguridad / EHS',
+  'Operacion / Planta',
+];
+
+export function ModalEditarHallazgo({ hallazgo, onClose, onGuardar }: Props) {
+  const [formData, setFormData] = useState<Partial<Hallazgo>>({});
+  const [motivoCambio, setMotivoCambio] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const [archivos, setArchivos] = useState<File[]>([]);
+  const [subiendo, setSubiendo] = useState(false);
+
+  const { usuarios } = useUsuarios();
+
+  useEffect(() => {
+    if (hallazgo) {
+      setFormData({
+        estado: hallazgo.estado,
+        avance: hallazgo.avance,
+        fecha_compromiso: hallazgo.fecha_compromiso,
+        origen: hallazgo.origen || 'Auditoria Interna',
+        clausula_iso: hallazgo.clausula_iso || '',
+        causa_raiz: hallazgo.causa_raiz || '',
+        verificacion_eficacia: hallazgo.verificacion_eficacia || '',
+        proximo_paso: hallazgo.proximo_paso || '',
+        bloqueadores: hallazgo.bloqueadores || '',
+        comentarios: hallazgo.comentarios || '',
+        evidencias: hallazgo.evidencias || [],
+        responsable: hallazgo.responsable || '',
+        responsable_email: hallazgo.responsable_email || '',
+      });
+      setMotivoCambio('');
+      setArchivos([]);
+    }
+  }, [hallazgo]);
+
+  if (!hallazgo) return null;
+
+  const handleChange = (campo: keyof Hallazgo, valor: string | number | null) => {
+    setFormData((prev) => ({ ...prev, [campo]: valor }));
+  };
+
+  const handleResponsableChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const emailSeleccionado = e.target.value;
+    const usuario = usuarios.find((u) => u.email === emailSeleccionado);
+    if (usuario) {
+      setFormData((prev) => ({
+        ...prev,
+        responsable: usuario.nombre,
+        responsable_email: usuario.email,
+      }));
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      setArchivos(Array.from(e.target.files));
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!motivoCambio.trim()) {
+      toast.error('Indica el motivo de la actualización para trazabilidad ISO 9001');
+      return;
+    }
+
+    try {
+      setGuardando(true);
+      let nuevasEvidencias = formData.evidencias || [];
+
+      if (archivos.length > 0) {
+        setSubiendo(true);
+        const urlsSubidas = await Promise.all(
+          archivos.map(async (file) => {
+            const url = await cloudinaryService.subirEvidencia(file);
+            const nuevaEv: EvidenciaItem = {
+              url,
+              nombre: file.name,
+              provider: 'cloudinary',
+              subidoEn: new Date().toISOString(),
+            };
+            return nuevaEv;
+          })
+        );
+        nuevasEvidencias = [...nuevasEvidencias, ...urlsSubidas];
+        setSubiendo(false);
+      }
+
+      await onGuardar(hallazgo.id, {
+        ...formData,
+        evidencias: nuevasEvidencias,
+        _motivoCambio: motivoCambio.trim(),
+      });
+      toast.success('Hallazgo actualizado y registrado en bitácora');
+    } catch (err) {
+      toast.error('Error al guardar: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="flex justify-between items-center p-4 border-b">
+          <h2 className="text-lg font-bold text-slate-800">
+            Editar Hallazgo #{hallazgo.id_original || hallazgo.id}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={guardando}
+            className="text-slate-400 hover:text-slate-600 text-xl font-bold"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div className="p-4 overflow-y-auto flex-1 space-y-4">
+          <div className="bg-slate-50 p-3 rounded text-sm text-slate-700">
+            <strong>Acción:</strong> {hallazgo.accion}
+            <br />
+            <strong>Área:</strong> {hallazgo.area}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Origen</label>
+              <select
+                className="w-full border rounded p-2 text-sm bg-white"
+                value={formData.origen || 'Auditoria Interna'}
+                onChange={(e) => handleChange('origen', e.target.value as OrigenHallazgo)}
+              >
+                {ORIGENES.map((o) => (
+                  <option key={o} value={o}>{o}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Cláusula / Norma</label>
+              <input
+                type="text"
+                className="w-full border rounded p-2 text-sm"
+                value={formData.clausula_iso || ''}
+                onChange={(e) => handleChange('clausula_iso', e.target.value)}
+                placeholder="Ej. ISO 9001 - 10.2"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Asignar Responsable</label>
+            <select
+              className="w-full border rounded p-2 text-sm bg-white"
+              value={formData.responsable_email || ''}
+              onChange={handleResponsableChange}
+            >
+              <option value="">Selecciona un usuario...</option>
+              {usuarios.map((u) => (
+                <option key={u.id} value={u.email}>
+                  {u.nombre} ({u.email})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Estado</label>
+              <select
+                className="w-full border rounded p-2 text-sm bg-white"
+                value={formData.estado || ''}
+                onChange={(e) => handleChange('estado', e.target.value as EstadoHallazgo)}
+              >
+                {ESTADOS.map((est) => (
+                  <option key={est} value={est}>{est}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">% Avance</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                className="w-full border rounded p-2 text-sm"
+                value={formData.avance ?? 0}
+                onChange={(e) => handleChange('avance', Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha Compromiso</label>
+            <input
+              type="date"
+              className="w-full border rounded p-2 text-sm"
+              value={formData.fecha_compromiso || ''}
+              onChange={(e) => handleChange('fecha_compromiso', e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Causa Raíz (CAPA)</label>
+            <textarea
+              className="w-full border rounded p-2 text-sm h-16"
+              value={formData.causa_raiz || ''}
+              onChange={(e) => handleChange('causa_raiz', e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Próximo Paso Concreto</label>
+            <textarea
+              className="w-full border rounded p-2 text-sm h-16"
+              value={formData.proximo_paso || ''}
+              onChange={(e) => handleChange('proximo_paso', e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Verificación de Eficacia / Cierre
+            </label>
+            <textarea
+              className="w-full border rounded p-2 text-sm h-16"
+              value={formData.verificacion_eficacia || ''}
+              onChange={(e) => handleChange('verificacion_eficacia', e.target.value)}
+              placeholder="Evidencia o criterio con el que se verificó que la acción resolvió la causa..."
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Bloqueadores</label>
+              <input
+                type="text"
+                className="w-full border rounded p-2 text-sm"
+                value={formData.bloqueadores || ''}
+                onChange={(e) => handleChange('bloqueadores', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-amber-800 mb-1">
+                Motivo del Cambio (Bitácora) *
+              </label>
+              <input
+                type="text"
+                required
+                className="w-full border border-amber-300 rounded p-2 text-sm"
+                value={motivoCambio}
+                onChange={(e) => setMotivoCambio(e.target.value)}
+                placeholder="Ej. Avance verificado con evidencia fotográfica"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Comentarios</label>
+            <textarea
+              className="w-full border rounded p-2 text-sm h-16"
+              value={formData.comentarios || ''}
+              onChange={(e) => handleChange('comentarios', e.target.value)}
+            />
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200 p-4 rounded-lg">
+            <h4 className="font-semibold text-sm text-slate-700 mb-2">Evidencias adjuntas</h4>
+            {formData.evidencias && formData.evidencias.length > 0 ? (
+              <ul className="mb-3 space-y-1">
+                {formData.evidencias.map((ev, i) => (
+                  <li key={i} className="text-sm text-blue-600 truncate">
+                    <a href={ev.url} target="_blank" rel="noreferrer" className="hover:underline">
+                      {ev.nombre || 'Archivo'}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-slate-500 mb-3">No hay evidencias subidas.</p>
+            )}
+
+            <input
+              type="file"
+              multiple
+              onChange={handleFileChange}
+              className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+            />
+            {archivos.length > 0 && (
+              <p className="text-xs text-blue-600 mt-2">
+                {archivos.length} archivo(s) seleccionado(s) para subir al guardar.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="p-4 border-t bg-slate-50 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-200 rounded"
+            disabled={guardando}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className="px-4 py-2 text-sm bg-blue-600 text-white rounded font-semibold hover:bg-blue-700 disabled:opacity-50"
+            disabled={guardando}
+          >
+            {subiendo ? 'Subiendo evidencias...' : guardando ? 'Guardando...' : 'Guardar cambios'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\SeccionProcedimientos.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\SeccionProcedimientos.tsx
+import { useState, useEffect, useMemo } from 'react';
+import { auditoriaService } from '../services/auditoriaService';
+import { cloudinaryService } from '../services/cloudinaryService';
+import type { ProcedimientoAuditoria } from '../types';
+
+interface Props {
+  esPrivilegiado: boolean;
+  usuarioEmail: string | null;
+}
+
+export function SeccionProcedimientos({ esPrivilegiado, usuarioEmail }: Props) {
+  const [procedimientos, setProcedimientos] = useState<ProcedimientoAuditoria[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busqueda, setBusqueda] = useState('');
+  const [filtroArea, setFiltroArea] = useState('');
+
+  // Modal de subida
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [subiendo, setSubiendo] = useState(false);
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [form, setForm] = useState({
+    codigo: '',
+    titulo: '',
+    area: '',
+    version: 'Rev. 01',
+    descripcion: '',
+  });
+
+  const cargar = async () => {
+    try {
+      setLoading(true);
+      const data = await auditoriaService.getProcedimientos();
+      setProcedimientos(data);
+    } catch (err) {
+      console.error('Error cargando procedimientos:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void cargar();
+  }, []);
+
+  const areasUnicas = useMemo(
+    () => Array.from(new Set(procedimientos.map(p => p.area).filter(Boolean))).sort(),
+    [procedimientos]
+  );
+
+  const filtrados = useMemo(() => {
+    return procedimientos.filter(p => {
+      if (filtroArea && p.area !== filtroArea) return false;
+      if (busqueda.trim()) {
+        const q = busqueda.toLowerCase();
+        const texto = `${p.codigo} ${p.titulo} ${p.area} ${p.version} ${p.descripcion || ''}`.toLowerCase();
+        if (!texto.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [procedimientos, filtroArea, busqueda]);
+
+  const handleSubir = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!archivo || !form.codigo.trim() || !form.titulo.trim() || !form.area.trim()) {
+      alert('Completa Código, Título, Área y selecciona un archivo.');
+      return;
+    }
+
+    try {
+      setSubiendo(true);
+      const url = await cloudinaryService.subirEvidencia(archivo);
+      await auditoriaService.crearProcedimiento({
+        codigo: form.codigo.trim().toUpperCase(),
+        titulo: form.titulo.trim(),
+        area: form.area.trim(),
+        version: form.version.trim() || 'Rev. 01',
+        descripcion: form.descripcion.trim() || null,
+        archivo_url: url,
+        archivo_nombre: archivo.name,
+        subido_por: usuarioEmail,
+      });
+      setModalAbierto(false);
+      setArchivo(null);
+      setForm({ codigo: '', titulo: '', area: '', version: 'Rev. 01', descripcion: '' });
+      await cargar();
+    } catch (err) {
+      alert('Error al subir procedimiento: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setSubiendo(false);
+    }
+  };
+
+  const handleEliminar = async (proc: ProcedimientoAuditoria) => {
+    if (!window.confirm(`¿Eliminar el procedimiento "${proc.codigo} - ${proc.titulo}"?`)) return;
+    try {
+      await auditoriaService.eliminarProcedimiento(proc.id);
+      setProcedimientos(prev => prev.filter(p => p.id !== proc.id));
+    } catch (err) {
+      alert('Error al eliminar: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-xl shadow-sm p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-slate-800 text-base">📘 Procedimientos e Instructivos de Trabajo</h3>
+          <p className="text-xs text-slate-500">Consulta y descarga documentos normativos vigentes por área</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            className="border rounded-lg px-2.5 py-1.5 text-sm text-slate-700"
+            value={filtroArea}
+            onChange={e => setFiltroArea(e.target.value)}
+          >
+            <option value="">Todas las áreas</option>
+            {areasUnicas.map(a => (
+              <option key={a} value={a}>{a}</option>
+            ))}
+          </select>
+
+          <input
+            type="text"
+            placeholder="Buscar código o título..."
+            className="border rounded-lg px-3 py-1.5 text-sm w-48"
+            value={busqueda}
+            onChange={e => setBusqueda(e.target.value)}
+          />
+
+          {esPrivilegiado && (
+            <button
+              type="button"
+              onClick={() => setModalAbierto(true)}
+              className="bg-blue-600 text-white px-3.5 py-1.5 rounded-lg text-sm font-medium hover:bg-blue-700 shadow-sm"
+            >
+              + Subir Procedimiento
+            </button>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="py-10 text-center text-sm text-slate-500">Cargando procedimientos...</div>
+      ) : filtrados.length === 0 ? (
+        <div className="py-10 text-center border-2 border-dashed border-slate-200 rounded-xl text-sm text-slate-500">
+          No hay procedimientos registrados con los filtros actuales.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtrados.map(proc => (
+            <div key={proc.id} className="border border-slate-200 rounded-xl p-4 flex flex-col justify-between hover:border-blue-300 transition bg-slate-50/40">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded">
+                    {proc.codigo}
+                  </span>
+                  <span className="text-[11px] font-semibold bg-slate-200 text-slate-700 px-2 py-0.5 rounded">
+                    {proc.version}
+                  </span>
+                </div>
+
+                <h4 className="font-bold text-slate-800 text-sm leading-snug">{proc.titulo}</h4>
+
+                <div className="text-xs font-medium text-indigo-700">Área: {proc.area}</div>
+
+                {proc.descripcion && (
+                  <p className="text-xs text-slate-600 line-clamp-2">{proc.descripcion}</p>
+                )}
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-400 truncate max-w-[140px]" title={proc.archivo_nombre}>
+                  📄 {proc.archivo_nombre}
+                </span>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={proc.archivo_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs font-semibold hover:bg-emerald-700"
+                  >
+                    Ver / Descargar
+                  </a>
+                  {esPrivilegiado && (
+                    <button
+                      type="button"
+                      onClick={() => handleEliminar(proc)}
+                      className="px-2 py-1 text-red-600 hover:bg-red-50 rounded text-xs font-semibold"
+                      title="Eliminar procedimiento"
+                    >
+                      Eliminar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {modalAbierto && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden">
+            <div className="flex justify-between items-center p-4 border-b">
+              <h3 className="text-base font-bold text-slate-800">Subir Nuevo Procedimiento</h3>
+              <button
+                type="button"
+                onClick={() => setModalAbierto(false)}
+                disabled={subiendo}
+                className="text-slate-400 hover:text-slate-600 text-xl font-bold"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleSubir} className="p-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Código *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej. PRO-ALM-001"
+                    className="w-full border rounded p-2 text-sm font-mono uppercase"
+                    value={form.codigo}
+                    onChange={e => setForm({ ...form, codigo: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Revisión / Versión</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Rev. 01"
+                    className="w-full border rounded p-2 text-sm"
+                    value={form.version}
+                    onChange={e => setForm({ ...form, version: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Título del Procedimiento *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej. Procedimiento de Conteo Cíclico y Ajustes"
+                  className="w-full border rounded p-2 text-sm"
+                  value={form.titulo}
+                  onChange={e => setForm({ ...form, titulo: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Área / Departamento *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej. Almacén / Calidad / Mantenimiento"
+                  className="w-full border rounded p-2 text-sm"
+                  value={form.area}
+                  onChange={e => setForm({ ...form, area: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Descripción breve</label>
+                <textarea
+                  rows={2}
+                  placeholder="Alcance o notas de esta revisión..."
+                  className="w-full border rounded p-2 text-sm"
+                  value={form.descripcion}
+                  onChange={e => setForm({ ...form, descripcion: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Archivo (PDF, Word, Excel, Imagen) *</label>
+                <input
+                  type="file"
+                  required
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                  onChange={e => setArchivo(e.target.files?.[0] || null)}
+                  className="block w-full text-sm text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                />
+              </div>
+
+              <div className="pt-3 border-t flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalAbierto(false)}
+                  disabled={subiendo}
+                  className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={subiendo}
+                  className="px-4 py-2 text-sm bg-blue-600 text-white rounded font-semibold hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {subiendo ? 'Subiendo documento...' : 'Guardar Procedimiento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\SeccionRequisitosIncidentes.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\SeccionRequisitosIncidentes.tsx
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import * as XLSX from 'xlsx';
+import { toast } from 'sonner';
+import { auth } from '@/lib/firebase';
+import { auditoriaService } from '../services/auditoriaService';
+import { cloudinaryService } from '../services/cloudinaryService';
+import type { EstatusRequisito, PeriodicidadRequisito, IncidenteFlash } from '../types';
+
+interface Props {
+  esPrivilegiado: boolean;
+  usuarioEmail: string | null;
+}
+
+const requisitoSchema = z.object({
+  codigo: z.string().trim().min(2, 'Código requerido'),
+  requisito: z.string().trim().min(4, 'Requisito u obligación requerida'),
+  norma_o_autoridad: z.string().trim().min(2, 'Norma o autoridad requerida'),
+  area: z.string().trim().min(2, 'Área requerida'),
+  periodicidad: z.enum(['Mensual', 'Trimestral', 'Semestral', 'Anual']),
+  fecha_vencimiento: z.string().min(1, 'Fecha de vencimiento requerida'),
+  responsable: z.string().trim().min(2, 'Responsable requerido'),
+});
+
+type RequisitoFormValues = z.infer<typeof requisitoSchema>;
+
+const incidenteSchema = z.object({
+  titulo: z.string().trim().min(3, 'Título requerido'),
+  area: z.string().trim().min(2, 'Área requerida'),
+  tipo: z.enum(['Incidente', 'Derrame / Ambiental', 'Condicion insegura', 'MOC']),
+  severidad: z.enum(['Baja', 'Media', 'Alta', 'Critica']),
+  detalle: z.string().trim().min(5, 'Describe lo ocurrido o el cambio solicitado'),
+});
+
+type IncidenteFormValues = z.infer<typeof incidenteSchema>;
+
+const BADGE_REQ: Record<EstatusRequisito, string> = {
+  Cumple: 'bg-emerald-100 text-emerald-800',
+  'En tiempo': 'bg-blue-100 text-blue-800',
+  'Por vencer': 'bg-amber-100 text-amber-800',
+  Vencido: 'bg-red-100 text-red-800',
+};
+
+export function SeccionRequisitosIncidentes({ esPrivilegiado, usuarioEmail }: Props) {
+  const queryClient = useQueryClient();
+  const [filtroEstatus, setFiltroEstatus] = useState<string>('');
+  const [archivoEvidencia, setArchivoEvidencia] = useState<File | null>(null);
+  const [subiendoEv, setSubiendoEv] = useState(false);
+
+  const { data: requisitos = [], isLoading: cargandoReq } = useQuery({
+    queryKey: ['auditoria_requisitos'],
+    queryFn: () => auditoriaService.getRequisitos(),
+  });
+
+  const { data: incidentes = [], isLoading: cargandoInc } = useQuery({
+    queryKey: ['auditoria_incidentes_flash'],
+    queryFn: () => auditoriaService.getIncidentesFlash(),
+  });
+
+  const formReq = useForm<RequisitoFormValues>({
+    resolver: zodResolver(requisitoSchema) as any,
+    defaultValues: {
+      codigo: '',
+      requisito: '',
+      norma_o_autoridad: 'ISO 9001:2015',
+      area: '',
+      periodicidad: 'Mensual' as PeriodicidadRequisito,
+      fecha_vencimiento: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+      responsable: '',
+    },
+  });
+
+  const formInc = useForm<IncidenteFormValues>({
+    resolver: zodResolver(incidenteSchema) as any,
+    defaultValues: {
+      titulo: '',
+      area: '',
+      tipo: 'Incidente',
+      severidad: 'Media',
+      detalle: '',
+    },
+  });
+
+  const requisitosFiltrados = requisitos.filter((r) =>
+    filtroEstatus ? r.estatus === filtroEstatus : true
+  );
+
+  async function onCrearRequisito(values: RequisitoFormValues) {
+    try {
+      const currentUser = auth.currentUser;
+      await auditoriaService.crearRequisito(
+        {
+          ...values,
+          estatus: 'En tiempo',
+        },
+        {
+          userId: currentUser?.uid || 'anonimo',
+          creadoPor: currentUser?.email || usuarioEmail || null,
+        }
+      );
+      queryClient.invalidateQueries({ queryKey: ['auditoria_requisitos'] });
+      formReq.reset();
+      toast.success('Requisito guardado en Supabase');
+    } catch (e) {
+      toast.error('Error al guardar requisito: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+
+  async function onCrearIncidente(values: IncidenteFormValues) {
+    try {
+      let evidenciaUrl: string | null = null;
+      if (archivoEvidencia) {
+        setSubiendoEv(true);
+        evidenciaUrl = await cloudinaryService.subirEvidencia(archivoEvidencia);
+        setSubiendoEv(false);
+      }
+
+      const currentUser = auth.currentUser;
+      await auditoriaService.crearIncidenteFlash(
+        {
+          ...values,
+          estado: values.tipo === 'MOC' ? 'Pendiente aprobacion' : 'Abierto',
+          reportado_por: currentUser?.email || usuarioEmail || 'usuario_planta',
+          evidencia_url: evidenciaUrl,
+        },
+        {
+          userId: currentUser?.uid || 'anonimo',
+          creadoPor: currentUser?.email || usuarioEmail || null,
+        }
+      );
+
+      queryClient.invalidateQueries({ queryKey: ['auditoria_incidentes_flash'] });
+      formInc.reset();
+      setArchivoEvidencia(null);
+      toast.success(values.tipo === 'MOC' ? 'Solicitud MOC guardada en Supabase' : 'Reporte Flash guardado en Supabase');
+    } catch (e) {
+      setSubiendoEv(false);
+      toast.error('Error al registrar: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+
+  async function handleEstatusReq(id: number, estatus: EstatusRequisito) {
+    await auditoriaService.cambiarEstatusRequisito(id, estatus);
+    queryClient.invalidateQueries({ queryKey: ['auditoria_requisitos'] });
+    toast.success(`Requisito marcado como ${estatus}`);
+  }
+
+  function exportarMatrizExcel() {
+    if (requisitosFiltrados.length === 0) {
+      toast.warning('No hay requisitos para exportar');
+      return;
+    }
+    const ws = XLSX.utils.json_to_sheet(requisitosFiltrados);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Matriz_Requisitos');
+    XLSX.writeFile(wb, `Matriz_Requisitos_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success('Matriz de requisitos exportada a Excel');
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white rounded-xl shadow-sm p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-slate-800 text-base">
+              Matriz de Requisitos, Vencimientos y Periodicidad
+            </h3>
+            <p className="text-xs text-slate-500">
+              Control preventivo de obligaciones normativas, legales y de calidad en planta
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+              value={filtroEstatus}
+              onChange={(e) => setFiltroEstatus(e.target.value)}
+            >
+              <option value="">Todos los estatus</option>
+              <option value="Cumple">Cumple</option>
+              <option value="En tiempo">En tiempo</option>
+              <option value="Por vencer">Por vencer</option>
+              <option value="Vencido">Vencido</option>
+            </select>
+            <button
+              type="button"
+              onClick={exportarMatrizExcel}
+              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700"
+            >
+              Exportar Matriz
+            </button>
+          </div>
+        </div>
+
+        {esPrivilegiado && (
+          <form
+            onSubmit={formReq.handleSubmit(onCrearRequisito)}
+            className="grid grid-cols-1 md:grid-cols-6 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200"
+          >
+            <input
+              {...formReq.register('codigo')}
+              placeholder="Código (REQ-01)"
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white uppercase"
+            />
+            <input
+              {...formReq.register('requisito')}
+              placeholder="Requisito / Obligación"
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white md:col-span-2"
+            />
+            <input
+              {...formReq.register('area')}
+              placeholder="Área"
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            />
+            <input
+              type="date"
+              {...formReq.register('fecha_vencimiento')}
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            />
+            <button
+              type="submit"
+              disabled={formReq.formState.isSubmitting}
+              className="bg-blue-600 text-white rounded-lg px-3 py-1.5 text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+            >
+              + Requisito
+            </button>
+            <input
+              {...formReq.register('norma_o_autoridad')}
+              placeholder="Norma / Autoridad"
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white md:col-span-2"
+            />
+            <select
+              {...formReq.register('periodicidad')}
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="Mensual">Mensual</option>
+              <option value="Trimestral">Trimestral</option>
+              <option value="Semestral">Semestral</option>
+              <option value="Anual">Anual</option>
+            </select>
+            <input
+              {...formReq.register('responsable')}
+              placeholder="Responsable"
+              className="border rounded-lg px-2.5 py-1.5 text-xs bg-white md:col-span-3"
+            />
+          </form>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-600 border-b">
+              <tr>
+                <th className="p-2.5">Código</th>
+                <th className="p-2.5">Requisito</th>
+                <th className="p-2.5">Norma / Fuente</th>
+                <th className="p-2.5">Área</th>
+                <th className="p-2.5">Vence</th>
+                <th className="p-2.5">Estatus</th>
+                {esPrivilegiado && <th className="p-2.5 text-right">Cambiar Estatus</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {cargandoReq ? (
+                <tr>
+                  <td colSpan={7} className="p-4 text-center text-slate-400">
+                    Cargando requisitos...
+                  </td>
+                </tr>
+              ) : requisitosFiltrados.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-4 text-center text-slate-400">
+                    Sin requisitos registrados
+                  </td>
+                </tr>
+              ) : (
+                requisitosFiltrados.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50">
+                    <td className="p-2.5 font-mono font-bold text-blue-700">{r.codigo}</td>
+                    <td className="p-2.5 font-medium text-slate-800">{r.requisito}</td>
+                    <td className="p-2.5 text-slate-600">{r.norma_o_autoridad}</td>
+                    <td className="p-2.5 text-slate-600">{r.area}</td>
+                    <td className="p-2.5 whitespace-nowrap">{r.fecha_vencimiento}</td>
+                    <td className="p-2.5">
+                      <span className={`px-2 py-0.5 rounded-full font-semibold ${BADGE_REQ[r.estatus]}`}>
+                        {r.estatus}
+                      </span>
+                    </td>
+                    {esPrivilegiado && (
+                      <td className="p-2.5 text-right">
+                        <select
+                          value={r.estatus}
+                          onChange={(e) => handleEstatusReq(r.id, e.target.value as EstatusRequisito)}
+                          className="border rounded px-2 py-1 text-xs bg-white"
+                        >
+                          <option value="Cumple">Cumple</option>
+                          <option value="En tiempo">En tiempo</option>
+                          <option value="Por vencer">Por vencer</option>
+                          <option value="Vencido">Vencido</option>
+                        </select>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm p-4 space-y-4">
+        <div>
+          <h3 className="font-bold text-slate-800 text-base">
+            Reporte Flash de Incidentes / Desviaciones y Control de Cambios (MOC)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Captura rápida en piso de incidentes, condiciones inseguras o solicitudes MOC
+          </p>
+        </div>
+
+        <form
+          onSubmit={formInc.handleSubmit(onCrearIncidente)}
+          className="grid grid-cols-1 md:grid-cols-6 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200"
+        >
+          <select
+            {...formInc.register('tipo')}
+            className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+          >
+            <option value="Incidente">Incidente</option>
+            <option value="Derrame / Ambiental">Derrame / Ambiental</option>
+            <option value="Condicion insegura">Condición insegura</option>
+            <option value="MOC">MOC (Cambio)</option>
+          </select>
+          <select
+            {...formInc.register('severidad')}
+            className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+          >
+            <option value="Baja">Severidad Baja</option>
+            <option value="Media">Severidad Media</option>
+            <option value="Alta">Severidad Alta</option>
+            <option value="Critica">Severidad Crítica</option>
+          </select>
+          <input
+            {...formInc.register('area')}
+            placeholder="Área de planta"
+            className="border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+          />
+          <input
+            {...formInc.register('titulo')}
+            placeholder="Título corto (ej. Fuga / Cambio insumo)"
+            className="border rounded-lg px-2.5 py-1.5 text-xs bg-white md:col-span-2"
+          />
+          <button
+            type="submit"
+            disabled={formInc.formState.isSubmitting || subiendoEv}
+            className="bg-slate-900 text-white rounded-lg px-3 py-1.5 text-xs font-bold hover:bg-slate-800 disabled:opacity-50"
+          >
+            {subiendoEv ? 'Subiendo...' : 'Enviar Reporte'}
+          </button>
+          <input
+            {...formInc.register('detalle')}
+            placeholder="Detalle de lo ocurrido o justificación del cambio..."
+            className="border rounded-lg px-2.5 py-1.5 text-xs bg-white md:col-span-4"
+          />
+          <input
+            type="file"
+            onChange={(e) => setArchivoEvidencia(e.target.files?.[0] || null)}
+            className="text-xs text-slate-600 md:col-span-2"
+          />
+        </form>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {cargandoInc ? (
+            <div className="col-span-full text-xs text-slate-400 py-4 text-center">
+              Cargando reportes...
+            </div>
+          ) : incidentes.length === 0 ? (
+            <div className="col-span-full text-xs text-slate-400 py-4 text-center">
+              Sin reportes flash registrados aún.
+            </div>
+          ) : (
+            incidentes.map((inc: IncidenteFlash) => (
+              <div key={inc.id} className="border border-slate-200 rounded-xl p-3 space-y-1.5 bg-slate-50/40">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono font-bold text-blue-700">{inc.folio}</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">
+                    {inc.tipo} · {inc.severidad}
+                  </span>
+                </div>
+                <div className="font-bold text-sm text-slate-800">{inc.titulo}</div>
+                <div className="text-xs text-slate-500">
+                  Área: <strong>{inc.area}</strong> · Estado: <strong>{inc.estado}</strong>
+                </div>
+                <p className="text-xs text-slate-600">{inc.detalle}</p>
+                {inc.evidencia_url && (
+                  <a
+                    href={inc.evidencia_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block text-xs text-blue-600 hover:underline pt-1"
+                  >
+                    Ver evidencia adjunta
+                  </a>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\TablaHallazgos.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\components\TablaHallazgos.tsx
+import type { Hallazgo, FiltrosAuditoria, EstadoHallazgo } from '../types';
+import { ESTADOS } from '../lib/constants';
+
+interface Props {
+  hallazgos: Hallazgo[];
+  filtros: FiltrosAuditoria;
+  setFiltros: (f: FiltrosAuditoria) => void;
+  onEditar: (id: number) => void;
+}
+
+// Mapa de colores para los chips basados en las gráficas
+const COLORES_CHIP: Record<EstadoHallazgo, string> = {
+  'Completado':   'bg-[#28a745] text-white',
+  'En progreso':  'bg-[#ffc107] text-slate-900',
+  'Pendiente':    'bg-[#fd7e14] text-white',
+  'En espera':    'bg-[#6c757d] text-white',
+  'Cancelado':    'bg-[#dc3545] text-white',
+};
+
+export function TablaHallazgos({ hallazgos, filtros, setFiltros, onEditar }: Props) {
+  const areas = [...new Set(hallazgos.map(h => h.area))].sort();
+
+  return (
+    <div className="bg-white rounded-xl shadow-sm p-4">
+      <div className="flex flex-wrap gap-2 mb-4 items-center justify-between">
+        <h3 className="font-semibold text-slate-700">Detalle de Hallazgos</h3>
+        <div className="flex gap-2 flex-wrap">
+          <select className="border rounded px-2 py-1 text-sm" value={filtros.estado || ''} onChange={e => setFiltros({ ...filtros, estado: e.target.value as any })}>
+            <option value="">Todos los estados</option>
+            {ESTADOS.map((e: string) => <option key={e} value={e}>{e}</option>)}
+          </select>
+          <select className="border rounded px-2 py-1 text-sm" value={filtros.area || ''} onChange={e => setFiltros({ ...filtros, area: e.target.value })}>
+            <option value="">Todas las áreas</option>
+            {areas.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+          <input type="text" placeholder="Buscar..." className="border rounded px-2 py-1 text-sm w-40" value={filtros.texto || ''} onChange={e => setFiltros({ ...filtros, texto: e.target.value })} />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 text-slate-600 font-medium border-b">
+            <tr>
+              <th className="p-3">ID</th>
+              <th className="p-3">Área</th>
+              <th className="p-3">Acción</th>
+              <th className="p-3">Responsable</th>
+              <th className="p-3">Fecha</th>
+              <th className="p-3">Estado</th>
+              <th className="p-3">%</th>
+              <th className="p-3 text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {hallazgos.map(h => (
+              <tr key={h.id} className="border-b hover:bg-slate-50">
+                <td className="p-3 font-medium">{h.id_original || h.id}</td>
+                <td className="p-3">{h.area}</td>
+                <td className="p-3 min-w-[250px] max-w-[400px] whitespace-normal break-words text-sm text-slate-700">{h.accion}</td>
+                <td className="p-3">{h.responsable || '-'}</td>
+                <td className="p-3">{h.fecha_compromiso || '-'}</td>
+                <td className="p-3">
+                  <span className={`px-2 py-1 rounded-full text-xs font-semibold ${COLORES_CHIP[h.estado as EstadoHallazgo] || 'bg-slate-100'}`}>
+                    {h.estado}
+                  </span>
+                </td>
+                <td className="p-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-16 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                      <div className="h-full bg-blue-600" style={{ width: h.avance + '%' }}></div>
+                    </div>
+                    <span>{h.avance}%</span>
+                  </div>
+                </td>
+                <td className="p-3 text-center">
+                  <button onClick={() => onEditar(h.id)} className="text-blue-600 hover:underline text-xs">Editar</button>
+                </td>
+              </tr>
+            ))}
+            {hallazgos.length === 0 && (
+              <tr><td colSpan={8} className="p-4 text-center text-slate-500">No hay hallazgos</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: hooks\useAuditoria.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\hooks\useAuditoria.ts
+import { useState, useEffect, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { onAuthStateChanged } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '@/lib/firebase';
+import { auditoriaService } from '../services/auditoriaService';
+import type { FiltrosAuditoria } from '../types';
+
+export function useAuditoria() {
+  const queryClient = useQueryClient();
+  const [filtros, setFiltros] = useState<FiltrosAuditoria>({});
+  const [usuarioActual, setUsuarioActual] = useState<{ email: string | null; rol: string }>({
+    email: null,
+    rol: 'cargando',
+  });
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user && user.email) {
+        try {
+          const userDoc = await getDoc(doc(db, 'users', user.uid));
+          const rolRaw = userDoc.exists() ? String(userDoc.data().rol || 'auditado') : 'auditado';
+          setUsuarioActual({ email: user.email, rol: rolRaw.toLowerCase().trim() });
+        } catch (err) {
+          console.error('Error obteniendo rol:', err);
+          setUsuarioActual({ email: user.email, rol: 'auditado' });
+        }
+      } else {
+        setUsuarioActual({ email: null, rol: 'anonimo' });
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const {
+    data: hallazgos = [],
+    isLoading: loadingQuery,
+    error: queryError,
+  } = useQuery({
+    queryKey: ['auditoria_hallazgos'],
+    enabled: usuarioActual.rol !== 'cargando',
+    queryFn: () => auditoriaService.getHallazgos(),
+  });
+
+  const recargar = () => {
+    queryClient.invalidateQueries({ queryKey: ['auditoria_hallazgos'] });
+  };
+
+  const hallazgosPermitidos = useMemo(() => {
+    if (usuarioActual.rol === 'admin' || usuarioActual.rol === 'auditor') {
+      return hallazgos;
+    }
+    const emailNorm = (usuarioActual.email || '').toLowerCase().trim();
+    return hallazgos.filter(
+      (h) => (h.responsable_email || '').toLowerCase().trim() === emailNorm
+    );
+  }, [hallazgos, usuarioActual]);
+
+  const hallazgosFiltrados = useMemo(() => {
+    return hallazgosPermitidos.filter((h) => {
+      if (filtros.estado && h.estado !== filtros.estado) return false;
+      if (filtros.area && h.area !== filtros.area) return false;
+      if (filtros.origen && h.origen !== filtros.origen) return false;
+      if (filtros.responsable && h.responsable !== filtros.responsable) return false;
+      if (filtros.texto) {
+        const t = filtros.texto.toLowerCase();
+        const match = (
+          (h.accion || '') +
+          ' ' +
+          (h.area || '') +
+          ' ' +
+          (h.clausula_iso || '') +
+          ' ' +
+          (h.responsable || '')
+        )
+          .toLowerCase()
+          .includes(t);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [hallazgosPermitidos, filtros]);
+
+  const resumen = useMemo(() => {
+    return auditoriaService.calcularResumen(hallazgosPermitidos);
+  }, [hallazgosPermitidos]);
+
+  return {
+    hallazgos: hallazgosPermitidos,
+    hallazgosFiltrados,
+    resumen,
+    loading: loadingQuery || usuarioActual.rol === 'cargando',
+    error: queryError instanceof Error ? queryError.message : null,
+    filtros,
+    setFiltros,
+    recargar,
+    usuarioActual,
+  };
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: hooks\useUsuarios.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\hooks\useUsuarios.ts
+import { useState, useEffect } from 'react';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+
+export interface UsuarioFirebase {
+  id: string;
+  nombre: string;
+  email: string;
+  rol: string;
+}
+
+export function useUsuarios() {
+  const [usuarios, setUsuarios] = useState<UsuarioFirebase[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchUsuarios = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, 'users'));
+        const lista: UsuarioFirebase[] = [];
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          // Solo agregamos usuarios que tengan correo
+          if (data.email) {
+            lista.push({
+              id: doc.id,
+              nombre: data.nombre || data.email.split('@')[0],
+              email: data.email,
+              rol: data.rol || 'sin rol',
+            });
+          }
+        });
+        // Ordenamos alfabéticamente por nombre
+        lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
+        setUsuarios(lista);
+      } catch (err) {
+        console.error("Error al cargar usuarios de Firebase:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchUsuarios();
+  }, []);
+
+  return { usuarios, loading };
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: lib\constants.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\lib\constants.ts
+import type { EstadoHallazgo } from '../types';
+
+export const ESTADOS: EstadoHallazgo[] = [
+  'Pendiente',
+  'En progreso',
+  'Completado',
+  'En espera',
+  'Cancelado',
+];
+
+export const COLORES_ESTADO: Record<EstadoHallazgo, string> = {
+  'Pendiente':    '#fd7e14',
+  'En progreso':  '#ffc107',
+  'Completado':   '#28a745',
+  'En espera':    '#6c757d',
+  'Cancelado':    '#dc3545',
+};
+
+export const ESTADO_A_AVANCE: Partial<Record<EstadoHallazgo, number>> = {
+  'Pendiente':   0,
+  'En progreso': 25,
+  'Completado':  100,
+};
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaAuditoria.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\PaginaAuditoria.tsx
+import { useState } from 'react';
+import * as XLSX from 'xlsx';
+import { toast } from 'sonner';
+import { useAuditoria } from './hooks/useAuditoria';
+import { KpiCards } from './components/KpiCards';
+import { TablaHallazgos } from './components/TablaHallazgos';
+import { GraficosAuditoria } from './components/GraficosAuditoria';
+import { ModalEditarHallazgo } from './components/ModalEditarHallazgo';
+import { ModalCrearHallazgo } from './components/ModalCrearHallazgo';
+import { SeccionProcedimientos } from './components/SeccionProcedimientos';
+import { SeccionRequisitosIncidentes } from './components/SeccionRequisitosIncidentes';
+import { auditoriaService } from './services/auditoriaService';
+import type { Hallazgo, HallazgoInput } from './types';
+
+export function PaginaAuditoria() {
+  const {
+    hallazgos,
+    hallazgosFiltrados,
+    resumen,
+    loading,
+    error,
+    filtros,
+    setFiltros,
+    recargar,
+    usuarioActual,
+  } = useAuditoria();
+
+  const [modalEditarAbierto, setModalEditarAbierto] = useState(false);
+  const [hallazgoSeleccionado, setHallazgoSeleccionado] = useState<Hallazgo | null>(null);
+  const [modalCrearAbierto, setModalCrearAbierto] = useState(false);
+  const [tabActiva, setTabActiva] = useState<'hallazgos' | 'cumplimiento' | 'procedimientos'>('hallazgos');
+
+  const handleEditar = (id: number) => {
+    const h = hallazgos.find((x) => x.id === id);
+    if (h) {
+      setHallazgoSeleccionado(h);
+      setModalEditarAbierto(true);
+    }
+  };
+
+  const handleGuardar = async (id: number, cambios: Record<string, unknown>) => {
+    await auditoriaService.updateHallazgo(id, {
+      ...cambios,
+      _usuarioEmail: usuarioActual.email,
+    });
+    setModalEditarAbierto(false);
+    setHallazgoSeleccionado(null);
+    recargar();
+  };
+
+  const handleCrear = async (data: HallazgoInput, crearUsuario: boolean) => {
+    await auditoriaService.crearHallazgo(data, crearUsuario, usuarioActual.email);
+    setModalCrearAbierto(false);
+    recargar();
+  };
+
+  const handleExportarExcel = () => {
+    if (hallazgosFiltrados.length === 0) {
+      toast.warning('No hay hallazgos para exportar con los filtros actuales.');
+      return;
+    }
+
+    const filas = hallazgosFiltrados.map((h) => ({
+      ID: h.id_original || h.id,
+      Área: h.area,
+      Origen: h.origen || 'Auditoria Interna',
+      'Cláusula ISO': h.clausula_iso || '',
+      'Hallazgo / Acción': h.accion,
+      'Causa Raíz': h.causa_raiz || '',
+      Responsable: h.responsable || '',
+      'Correo Responsable': h.responsable_email || '',
+      'Fecha Compromiso': h.fecha_compromiso || '',
+      Estado: h.estado,
+      '% Avance': h.avance,
+      'Verificación Eficacia': h.verificacion_eficacia || '',
+      'Próximo Paso': h.proximo_paso || '',
+      Bloqueadores: h.bloqueadores || '',
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Auditoria_ISO9001');
+    XLSX.writeFile(wb, `Auditoria_Hallazgos_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success(`Exportados ${filas.length} hallazgos a Excel.`);
+  };
+
+  if (loading) {
+    return (
+      <div className="p-8 flex items-center justify-center h-full">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-8 text-center text-red-500">
+        <p>Error al cargar datos: {error}</p>
+        <button onClick={recargar} className="mt-4 bg-blue-600 text-white px-4 py-2 rounded">
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  const esPrivilegiado = usuarioActual.rol === 'admin' || usuarioActual.rol === 'auditor';
+
+  return (
+    <div className="p-4 md:p-6 lg:p-8 space-y-6">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">
+            {esPrivilegiado ? 'Control de Cumplimiento y Auditoría (ISO 9001)' : 'Mis No Conformidades'}
+          </h1>
+          <p className="text-slate-500 text-sm">
+            {esPrivilegiado
+              ? 'Hallazgos CAPA, matriz de requisitos, incidentes flash y procedimientos de planta'
+              : `Hola, ${usuarioActual.email}`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExportarExcel}
+            className="bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 shadow-sm text-sm font-medium"
+          >
+            Exportar Excel
+          </button>
+          <button
+            type="button"
+            onClick={recargar}
+            className="bg-white border text-slate-700 px-4 py-2 rounded-lg hover:bg-slate-50 text-sm"
+          >
+            Actualizar
+          </button>
+
+          {esPrivilegiado && (
+            <button
+              type="button"
+              onClick={() => setModalCrearAbierto(true)}
+              className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow-sm text-sm font-medium"
+            >
+              + Nuevo Hallazgo
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setTabActiva('hallazgos')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tabActiva === 'hallazgos'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 border hover:bg-slate-50'
+          }`}
+        >
+          Hallazgos y CAPA
+        </button>
+        <button
+          type="button"
+          onClick={() => setTabActiva('cumplimiento')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tabActiva === 'cumplimiento'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 border hover:bg-slate-50'
+          }`}
+        >
+          Requisitos, Incidentes y MOC
+        </button>
+        <button
+          type="button"
+          onClick={() => setTabActiva('procedimientos')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tabActiva === 'procedimientos'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 border hover:bg-slate-50'
+          }`}
+        >
+          Procedimientos Controlados
+        </button>
+      </div>
+
+      {tabActiva === 'procedimientos' ? (
+        <SeccionProcedimientos
+          esPrivilegiado={esPrivilegiado}
+          usuarioEmail={usuarioActual.email}
+        />
+      ) : tabActiva === 'cumplimiento' ? (
+        <SeccionRequisitosIncidentes
+          esPrivilegiado={esPrivilegiado}
+          usuarioEmail={usuarioActual.email}
+        />
+      ) : (
+        <>
+          <KpiCards resumen={resumen} />
+
+          {esPrivilegiado && <GraficosAuditoria resumen={resumen} />}
+
+          <TablaHallazgos
+            hallazgos={hallazgosFiltrados}
+            filtros={filtros}
+            setFiltros={setFiltros}
+            onEditar={handleEditar}
+          />
+        </>
+      )}
+
+      <ModalEditarHallazgo
+        hallazgo={hallazgoSeleccionado}
+        onClose={() => {
+          setModalEditarAbierto(false);
+          setHallazgoSeleccionado(null);
+        }}
+        onGuardar={handleGuardar}
+      />
+
+      {modalCrearAbierto && (
+        <ModalCrearHallazgo
+          onClose={() => setModalCrearAbierto(false)}
+          onCrear={handleCrear}
+        />
+      )}
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: services\auditoriaService.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\services\auditoriaService.ts
+import { supabase } from '@/lib/supabase';
+import { secondaryAuth, db } from '@/lib/firebase';
+import { createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import type {
+  Hallazgo,
+  HallazgoUpdate,
+  ResumenAuditoria,
+  HallazgoInput,
+  ProcedimientoAuditoria,
+  RegistroAuditoriaLog,
+  RequisitoNormativo,
+  IncidenteFlash,
+} from '../types';
+
+const LS_REQUISITOS = 'erp_auditoria_requisitos_v1';
+const LS_INCIDENTES = 'erp_auditoria_incidentes_v1';
+
+const REQUISITOS_INICIALES: RequisitoNormativo[] = [];
+
+function leerLocal<T>(key: string, fallback: T[]): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T[];
+  } catch {
+    return fallback;
+  }
+}
+
+function guardarLocal<T>(key: string, items: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignorar si almacenamiento no disponible
+  }
+}
+
+export const auditoriaService = {
+  async getProcedimientos(): Promise<ProcedimientoAuditoria[]> {
+    const { data, error } = await supabase
+      .from('auditoria_procedimientos')
+      .select('*')
+      .order('creado_en', { ascending: false });
+    if (error) throw error;
+    return (data || []) as ProcedimientoAuditoria[];
+  },
+
+  async crearProcedimiento(proc: Omit<ProcedimientoAuditoria, 'id' | 'creado_en'>): Promise<void> {
+    const { error } = await supabase
+      .from('auditoria_procedimientos')
+      .insert([proc]);
+    if (error) throw error;
+  },
+
+  async eliminarProcedimiento(id: number): Promise<void> {
+    const { error } = await supabase
+      .from('auditoria_procedimientos')
+      .delete()
+      .eq('id', id);
+    if (error) throw error;
+  },
+
+  async getHallazgos(): Promise<Hallazgo[]> {
+    const { data, error } = await supabase
+      .from('auditoria_hallazgos')
+      .select('*')
+      .order('id_original', { ascending: true });
+
+    if (error) throw error;
+    return (data || []) as Hallazgo[];
+  },
+
+  async updateHallazgo(id: number, cambios: HallazgoUpdate): Promise<void> {
+    const { _motivoCambio, _usuarioEmail, ...payload } = cambios;
+
+    const { data: actual } = await supabase
+      .from('auditoria_hallazgos')
+      .select('historial_auditoria, estado, avance')
+      .eq('id', id)
+      .maybeSingle();
+
+    const historialPrevio: RegistroAuditoriaLog[] = Array.isArray(actual?.historial_auditoria)
+      ? actual.historial_auditoria
+      : [];
+
+    const nuevoLog: RegistroAuditoriaLog = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fecha: new Date().toISOString(),
+      accion:
+        payload.estado === 'Completado' && actual?.estado !== 'Completado'
+          ? 'CIERRE'
+          : actual?.estado === 'Completado' && payload.estado && payload.estado !== 'Completado'
+          ? 'REAPERTURA'
+          : 'EDITAR',
+      usuario: _usuarioEmail || 'sistema',
+      motivo: _motivoCambio || 'Actualización de seguimiento',
+      resumen: `Estado: ${payload.estado ?? actual?.estado ?? '-'} · Avance: ${payload.avance ?? actual?.avance ?? 0}%`,
+    };
+
+    const { error } = await supabase
+      .from('auditoria_hallazgos')
+      .update({
+        ...payload,
+        historial_auditoria: [nuevoLog, ...historialPrevio],
+        ultima_actualizacion: new Date().toISOString(),
+      })
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  async crearHallazgo(data: HallazgoInput, crearUsuario: boolean, creadorEmail?: string | null): Promise<void> {
+    if (crearUsuario && data.responsable_email) {
+      try {
+        const tempPassword = Math.random().toString(36).slice(-10) + 'A1!';
+        const userCredential = await createUserWithEmailAndPassword(
+          secondaryAuth,
+          data.responsable_email,
+          tempPassword
+        );
+        const user = userCredential.user;
+
+        await setDoc(doc(db, 'users', user.uid), {
+          nombre: data.responsable,
+          email: data.responsable_email,
+          rol: 'auditado',
+          activo: true,
+          creadoEn: new Date().toISOString(),
+        });
+
+        await sendPasswordResetEmail(secondaryAuth, data.responsable_email);
+        await signOut(secondaryAuth);
+      } catch (error: unknown) {
+        const firebaseError = error as { code?: string; message?: string };
+        if (firebaseError.code !== 'auth/email-already-in-use') {
+          throw new Error('Error al crear usuario en Firebase: ' + firebaseError.message);
+        }
+      }
+    }
+
+    const logInicial: RegistroAuditoriaLog = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fecha: new Date().toISOString(),
+      accion: 'CREAR',
+      usuario: creadorEmail || 'auditor',
+      motivo: 'Registro inicial de hallazgo / no conformidad',
+      resumen: `Área: ${data.area} · Origen: ${data.origen || 'Auditoria Interna'}`,
+    };
+
+    const { error: supabaseError } = await supabase
+      .from('auditoria_hallazgos')
+      .insert([{
+        ...data,
+        evidencias: [],
+        historial_auditoria: [logInicial],
+        ultima_actualizacion: new Date().toISOString(),
+      }]);
+
+    if (supabaseError) throw supabaseError;
+  },
+
+  async getRequisitos(): Promise<RequisitoNormativo[]> {
+    const { data, error } = await supabase
+      .from('auditoria_requisitos')
+      .select('*')
+      .order('fecha_vencimiento', { ascending: true });
+    if (!error && Array.isArray(data)) {
+      return data as RequisitoNormativo[];
+    }
+    return leerLocal<RequisitoNormativo>(LS_REQUISITOS, REQUISITOS_INICIALES);
+  },
+
+  async crearRequisito(
+    item: Omit<RequisitoNormativo, 'id'>,
+    meta?: { userId?: string | null; creadoPor?: string | null }
+  ): Promise<void> {
+    const payload = {
+      ...item,
+      user_id: meta?.userId || 'anonimo',
+      creado_por: meta?.creadoPor || null,
+    };
+    const { error } = await supabase.from('auditoria_requisitos').insert([payload]);
+    if (error) {
+      const actuales = leerLocal<RequisitoNormativo>(LS_REQUISITOS, REQUISITOS_INICIALES);
+      const maxId = actuales.reduce((m, r) => Math.max(m, r.id), 0);
+      guardarLocal(LS_REQUISITOS, [{ ...item, id: maxId + 1 }, ...actuales]);
+      throw error;
+    }
+  },
+
+  async cambiarEstatusRequisito(id: number, estatus: RequisitoNormativo['estatus']): Promise<void> {
+    const { error } = await supabase
+      .from('auditoria_requisitos')
+      .update({ estatus })
+      .eq('id', id);
+    if (!error) return;
+    const actuales = leerLocal<RequisitoNormativo>(LS_REQUISITOS, REQUISITOS_INICIALES);
+    guardarLocal(
+      LS_REQUISITOS,
+      actuales.map((r) => (r.id === id ? { ...r, estatus } : r))
+    );
+  },
+
+  async getIncidentesFlash(): Promise<IncidenteFlash[]> {
+    const { data, error } = await supabase
+      .from('auditoria_incidentes_flash')
+      .select('*')
+      .order('creado_en', { ascending: false });
+    if (!error && Array.isArray(data)) {
+      return data as IncidenteFlash[];
+    }
+    return leerLocal<IncidenteFlash>(LS_INCIDENTES, []);
+  },
+
+  async crearIncidenteFlash(
+    item: Omit<IncidenteFlash, 'id' | 'folio' | 'creado_en'>,
+    meta?: { userId?: string | null; creadoPor?: string | null }
+  ): Promise<void> {
+    const nuevo = {
+      ...item,
+      user_id: meta?.userId || 'anonimo',
+      creado_por: meta?.creadoPor || item.reportado_por || null,
+      folio: `FL-${String(Math.floor(1000 + Math.random() * 9000))}`,
+      creado_en: new Date().toISOString(),
+    };
+    const { error } = await supabase.from('auditoria_incidentes_flash').insert([nuevo]);
+    if (error) {
+      const actuales = leerLocal<IncidenteFlash>(LS_INCIDENTES, []);
+      const maxId = actuales.reduce((m, r) => Math.max(m, r.id), 0);
+      guardarLocal(LS_INCIDENTES, [{ ...nuevo, id: maxId + 1 }, ...actuales]);
+      throw error;
+    }
+  },
+
+  calcularResumen(hallazgos: Hallazgo[]): ResumenAuditoria {
+    const total = hallazgos.length;
+    let completados = 0,
+      enProgreso = 0,
+      pendientes = 0,
+      enEspera = 0,
+      cancelados = 0,
+      porVencer = 0,
+      atrasados = 0;
+    let sumaAvance = 0;
+    const porArea: ResumenAuditoria['porArea'] = {};
+    const porResponsable: ResumenAuditoria['porResponsable'] = {};
+
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    const limitePorVencer = new Date(hoy);
+    limitePorVencer.setDate(limitePorVencer.getDate() + 7);
+
+    hallazgos.forEach((h) => {
+      const avance = Number(h.avance) || 0;
+      sumaAvance += avance;
+
+      if (h.estado === 'Completado') completados++;
+      else if (h.estado === 'En progreso') enProgreso++;
+      else if (h.estado === 'Pendiente') pendientes++;
+      else if (h.estado === 'Cancelado') cancelados++;
+      else enEspera++;
+
+      if (h.estado !== 'Completado' && h.estado !== 'Cancelado' && h.fecha_compromiso) {
+        const f = new Date(h.fecha_compromiso + 'T00:00:00');
+        if (f < hoy) atrasados++;
+        else if (f <= limitePorVencer) porVencer++;
+      }
+
+      const area = h.area || 'Sin área';
+      if (!porArea[area]) {
+        porArea[area] = { total: 0, completados: 0, avancePromedio: 0, porcentajeCompletado: 0 };
+      }
+      porArea[area].total++;
+      if (h.estado === 'Completado') porArea[area].completados++;
+      porArea[area].avancePromedio += avance;
+
+      const resp = (h.responsable || '').trim() || 'Sin asignar';
+      if (!porResponsable[resp]) {
+        porResponsable[resp] = { total: 0, completados: 0, avancePromedio: 0 };
+      }
+      porResponsable[resp].total++;
+      if (h.estado === 'Completado') porResponsable[resp].completados++;
+      porResponsable[resp].avancePromedio += avance;
+    });
+
+    Object.keys(porArea).forEach((k) => {
+      porArea[k].avancePromedio = Math.round(porArea[k].avancePromedio / porArea[k].total);
+      porArea[k].porcentajeCompletado = Math.round((porArea[k].completados / porArea[k].total) * 100);
+    });
+
+    Object.keys(porResponsable).forEach((k) => {
+      porResponsable[k].avancePromedio = Math.round(porResponsable[k].avancePromedio / porResponsable[k].total);
+    });
+
+    return {
+      total,
+      completados,
+      enProgreso,
+      pendientes,
+      enEspera,
+      cancelados,
+      porVencer,
+      atrasados,
+      avancePromedio: total > 0 ? Math.round(sumaAvance / total) : 0,
+      porcentajeCompletado: total > 0 ? Math.round((completados / total) * 100) : 0,
+      porArea,
+      porResponsable,
+    };
+  },
+};
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: services\cloudinaryService.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\services\cloudinaryService.ts
+export const cloudinaryService = {
+  async subirEvidencia(file: File): Promise<string> {
+    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+
+    if (!cloudName || !uploadPreset) {
+      throw new Error('Faltan las variables de entorno de Cloudinary');
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('upload_preset', uploadPreset);
+
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!res.ok) {
+      throw new Error('Error al subir a Cloudinary');
+    }
+
+    const data = await res.json();
+    return data.secure_url;
+  }
+};
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: types.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\auditoria\types.ts
+export type EstadoHallazgo =
+  | 'Pendiente'
+  | 'En progreso'
+  | 'Completado'
+  | 'En espera'
+  | 'Cancelado';
+
+export type OrigenHallazgo =
+  | 'Auditoria Interna'
+  | 'Auditoria Externa'
+  | 'Cliente'
+  | 'Seguridad / EHS'
+  | 'Operacion / Planta';
+
+export type EstatusRequisito = 'Cumple' | 'En tiempo' | 'Por vencer' | 'Vencido';
+export type PeriodicidadRequisito = 'Mensual' | 'Trimestral' | 'Semestral' | 'Anual';
+export type EstadoIncidenteFlash = 'Abierto' | 'En investigacion' | 'Cerrado';
+export type EstadoMoc = 'Pendiente aprobacion' | 'Aprobado' | 'Rechazado';
+
+export interface EvidenciaItem {
+  url: string;
+  nombre?: string;
+  provider: 'cloudinary' | 'drive';
+  subidoEn?: string;
+}
+
+export interface RegistroAuditoriaLog {
+  id: string;
+  fecha: string;
+  accion: 'CREAR' | 'EDITAR' | 'CIERRE' | 'REAPERTURA';
+  usuario: string;
+  motivo: string;
+  resumen: string;
+}
+
+export interface Hallazgo {
+  id: number;
+  id_original: number | null;
+  area: string;
+  accion: string;
+  origen?: OrigenHallazgo;
+  clausula_iso?: string | null;
+  causa_raiz?: string | null;
+  verificacion_eficacia?: string | null;
+  verificado_por?: string | null;
+  responsable: string;
+  responsable_email: string | null;
+  fecha_compromiso: string | null;
+  estado: EstadoHallazgo;
+  avance: number;
+  ultima_actualizacion: string | null;
+  proximo_paso: string | null;
+  bloqueadores: string | null;
+  comentarios: string | null;
+  evidencia_url: string | null;
+  evidencias: EvidenciaItem[];
+  historial_auditoria?: RegistroAuditoriaLog[];
+  creado_en: string | null;
+}
+
+export interface HallazgoUpdate {
+  estado?: EstadoHallazgo;
+  avance?: number;
+  fecha_compromiso?: string | null;
+  origen?: OrigenHallazgo;
+  clausula_iso?: string | null;
+  causa_raiz?: string | null;
+  verificacion_eficacia?: string | null;
+  verificado_por?: string | null;
+  proximo_paso?: string | null;
+  bloqueadores?: string | null;
+  comentarios?: string | null;
+  responsable?: string;
+  responsable_email?: string | null;
+  evidencias?: EvidenciaItem[];
+  historial_auditoria?: RegistroAuditoriaLog[];
+  ultima_actualizacion?: string;
+  _motivoCambio?: string;
+  _usuarioEmail?: string | null;
+}
+
+export interface ResumenAuditoria {
+  total: number;
+  completados: number;
+  enProgreso: number;
+  pendientes: number;
+  enEspera: number;
+  cancelados: number;
+  porVencer: number;
+  atrasados: number;
+  avancePromedio: number;
+  porcentajeCompletado: number;
+  porArea: Record<string, {
+    total: number;
+    completados: number;
+    avancePromedio: number;
+    porcentajeCompletado: number;
+  }>;
+  porResponsable: Record<string, {
+    total: number;
+    completados: number;
+    avancePromedio: number;
+  }>;
+}
+
+export interface FiltrosAuditoria {
+  estado?: EstadoHallazgo | '';
+  area?: string;
+  origen?: OrigenHallazgo | '';
+  responsable?: string;
+  texto?: string;
+}
+
+export interface HallazgoInput {
+  area: string;
+  accion: string;
+  origen?: OrigenHallazgo;
+  clausula_iso?: string | null;
+  causa_raiz?: string | null;
+  verificacion_eficacia?: string | null;
+  responsable: string;
+  responsable_email: string | null;
+  fecha_compromiso: string | null;
+  estado: EstadoHallazgo;
+  avance: number;
+  proximo_paso?: string | null;
+  bloqueadores?: string | null;
+  comentarios?: string | null;
+}
+
+export interface ProcedimientoAuditoria {
+  id: number;
+  codigo: string;
+  titulo: string;
+  area: string;
+  version: string;
+  descripcion: string | null;
+  archivo_url: string;
+  archivo_nombre: string;
+  subido_por: string | null;
+  creado_en: string;
+}
+
+export interface RequisitoNormativo {
+  id: number;
+  codigo: string;
+  requisito: string;
+  norma_o_autoridad: string;
+  area: string;
+  periodicidad: PeriodicidadRequisito;
+  fecha_vencimiento: string;
+  estatus: EstatusRequisito;
+  responsable: string;
+  evidencia_url?: string | null;
+}
+
+export interface IncidenteFlash {
+  id: number;
+  folio: string;
+  titulo: string;
+  area: string;
+  tipo: 'Incidente' | 'Derrame / Ambiental' | 'Condicion insegura' | 'MOC';
+  severidad: 'Baja' | 'Media' | 'Alta' | 'Critica';
+  estado: EstadoIncidenteFlash | EstadoMoc;
+  reportado_por: string;
+  detalle: string;
+  evidencia_url?: string | null;
+  creado_en: string;
+}

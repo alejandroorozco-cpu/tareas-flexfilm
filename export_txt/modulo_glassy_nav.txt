@@ -1,0 +1,246 @@
+### ================================================================= 
+MODULO: glassy_nav
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\glassy_nav
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+glassy_nav/
+  |-- GlassyNav.css
+  |-- GlassyNav.tsx
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: GlassyNav.css RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\glassy_nav\GlassyNav.css
+.gnav {
+  --acc: #38bdf8;
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: min(430px, calc(100vw - 24px));
+  height: 68px;
+  border-radius: 999px;
+  display: flex;
+  align-items: stretch;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.72);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+html:not(.dark) .gnav {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.gnav button {
+  flex: 1;
+  position: relative;
+  z-index: 2;
+  background: none;
+  border: 0;
+  color: rgba(226, 232, 240, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.18s ease-out, transform 0.16s ease-out;
+}
+
+html:not(.dark) .gnav button {
+  color: rgba(51, 65, 85, 0.78);
+}
+
+.gnav button:active {
+  transform: scale(0.94);
+}
+
+.gnav button.on {
+  color: var(--acc);
+}
+
+html:not(.dark) .gnav button.on {
+  color: #1d4ed8;
+}
+
+.gnav button.on svg {
+  filter: drop-shadow(0 0 7px var(--acc));
+}
+
+.gnav__ind {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: left 0.5s cubic-bezier(0.3, 1.25, 0.38, 1);
+  bottom: -4px;
+  width: 92px;
+  height: 16px;
+  border-top: 3px solid var(--acc);
+  border-radius: 50%;
+  filter: drop-shadow(0 0 8px var(--acc));
+}
+
+html:not(.dark) .gnav__ind {
+  border-top-color: #2563eb;
+  filter: drop-shadow(0 0 7px rgba(37, 99, 235, 0.55));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gnav__ind,
+  .gnav button {
+    transition: none !important;
+  }
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: GlassyNav.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\glassy_nav\GlassyNav.tsx
+import type { ComponentType, CSSProperties } from "react";
+import "./GlassyNav.css";
+
+export type GlassyTab = {
+  id: string;
+  label: string;
+  icon: ComponentType<{ className?: string; style?: CSSProperties }>;
+  badge?: number;
+  center?: boolean;
+};
+
+type GlassyNavProps = {
+  tabs?: GlassyTab[];
+  activa?: string;
+  activeId?: string;
+  onCambiar?: (id: string) => void;
+  onChange?: (id: string) => void;
+  accent?: string;
+};
+
+const svgIcon = (paths: JSX.Element) => (
+  <svg
+    width="22"
+    height="22"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {paths}
+  </svg>
+);
+
+const DEFAULT_TABS: GlassyTab[] = [
+  {
+    id: "inicio",
+    label: "Inicio",
+    icon: () =>
+      svgIcon(
+        <>
+          <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          <polyline points="9 22 9 12 15 12 15 22" />
+        </>
+      ),
+  },
+  {
+    id: "inventario",
+    label: "Inventario",
+    icon: () =>
+      svgIcon(
+        <>
+          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+          <path d="M3.3 7 12 12l8.7-5" />
+          <path d="M12 22V12" />
+        </>
+      ),
+  },
+  {
+    id: "nuevo",
+    label: "Nuevo",
+    icon: () =>
+      svgIcon(
+        <>
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 8v8M8 12h8" />
+        </>
+      ),
+  },
+  {
+    id: "avisos",
+    label: "Avisos",
+    icon: () =>
+      svgIcon(
+        <>
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+        </>
+      ),
+  },
+  {
+    id: "perfil",
+    label: "Perfil",
+    icon: () =>
+      svgIcon(
+        <>
+          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </>
+      ),
+  },
+];
+
+export default function GlassyNav({
+  tabs = DEFAULT_TABS,
+  activa,
+  activeId,
+  onCambiar,
+  onChange,
+  accent,
+}: GlassyNavProps) {
+  const actualId = activa ?? activeId ?? "inicio";
+  const manejarCambio = onCambiar ?? onChange ?? (() => {});
+  const idx = Math.max(
+    0,
+    tabs.findIndex((t) => t.id === actualId)
+  );
+  const count = Math.max(1, tabs.length);
+
+  return (
+    <nav
+      className="gnav"
+      style={accent ? ({ "--acc": accent } as CSSProperties) : undefined}
+    >
+      <span
+        className="gnav__ind"
+        aria-hidden="true"
+        style={{ left: `${((idx + 0.5) * 100) / count}%` }}
+      />
+      {tabs.map((tab) => {
+        const Icon = tab.icon;
+        const esActiva = tab.id === actualId;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            className={esActiva ? "on" : undefined}
+            onClick={() => manejarCambio(tab.id)}
+          >
+            <Icon />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}

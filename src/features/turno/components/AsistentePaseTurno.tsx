@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 interface AsistentePaseTurnoProps {
   responsableSaliente: string;
   responsableEntrante: string;
-  onAplicarGinsPendientes: (texto: string) => void;
+  onAplicarGinsPendientes?: (texto: string) => void;
   onAplicarIncidencias: (texto: string) => void;
 }
 
@@ -181,7 +181,7 @@ export function AsistentePaseTurno({
               <button
                 type="button"
                 disabled={resumen.foliosGinPendientes.length === 0}
-                onClick={() => onAplicarGinsPendientes(resumen.foliosGinPendientes.join(", "))}
+                onClick={() => onAplicarGinsPendientes?.(resumen.foliosGinPendientes.join(", "))}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-semibold text-slate-700 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-40"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-blue-600" />

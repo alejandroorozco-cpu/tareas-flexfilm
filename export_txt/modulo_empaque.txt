@@ -1,0 +1,1348 @@
+### ================================================================= 
+MODULO: empaque
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+empaque/
+  |-- components\ModalMaterial.tsx
+  |-- components\ModalMovimiento.tsx
+  |-- components\SelectorColumnas.tsx
+  |-- components\VistaInventario.tsx
+  |-- components\VistaInventarioERP.tsx
+  |-- components\VistaMovimientos.tsx
+  |-- hooks\useEmpaque.ts
+  |-- PaginaEmpaque.tsx
+  |-- services\empaqueApi.ts
+  |-- services\erpApi.ts
+  |-- types.ts
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\ModalMaterial.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\components\ModalMaterial.tsx
+// src/features/empaque/components/ModalMaterial.tsx
+import { useState, useEffect } from "react";
+import { X, Save, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { crearMaterial, actualizarMaterial } from "../services/empaqueApi";
+import type { MaterialEmpaque, NuevoMaterialForm } from "../types";
+
+interface Props {
+  abierto: boolean;
+  material: MaterialEmpaque | null;
+  onCerrar: () => void;
+  onGuardado: () => void;
+}
+
+const FORM_INICIAL: NuevoMaterialForm = {
+  codigo: "",
+  nombre: "",
+  tipo: "",
+  medida: "",
+  unidad: "PIEZA",
+  stock_actual: "0",
+  stock_minimo: "0",
+  ubicacion: "",
+};
+
+export function ModalMaterial({ abierto, material, onCerrar, onGuardado }: Props) {
+  const { usuario } = useAuthStore();
+  const [form, setForm] = useState<NuevoMaterialForm>(FORM_INICIAL);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (material) {
+      setForm({
+        codigo: material.codigo,
+        nombre: material.nombre,
+        tipo: material.tipo,
+        medida: material.medida || "",
+        unidad: material.unidad,
+        stock_actual: String(material.stock_actual),
+        stock_minimo: String(material.stock_minimo),
+        ubicacion: material.ubicacion || "",
+      });
+    } else {
+      setForm(FORM_INICIAL);
+    }
+  }, [material, abierto]);
+
+  function set(campo: keyof NuevoMaterialForm, valor: string) {
+    setForm((f) => ({ ...f, [campo]: valor }));
+  }
+
+  async function guardar() {
+    if (!form.codigo.trim() || !form.nombre.trim() || !form.tipo.trim()) {
+      toast.error("Código, Nombre y Tipo son obligatorios");
+      return;
+    }
+    setGuardando(true);
+    try {
+      const payload = {
+        codigo: form.codigo.toUpperCase().trim(),
+        nombre: form.nombre.trim(),
+        tipo: form.tipo.trim(),
+        medida: form.medida.trim() || null,
+        unidad: form.unidad.trim(),
+        stock_actual: Number(form.stock_actual) || 0,
+        stock_minimo: Number(form.stock_minimo) || 0,
+        ubicacion: form.ubicacion.trim() || null,
+        creado_por: usuario?.uid || null,
+      };
+
+      if (material) {
+        await actualizarMaterial(material.id, payload);
+        toast.success("Material actualizado");
+      } else {
+        await crearMaterial(payload);
+        toast.success("Material creado");
+      }
+      onGuardado();
+      onCerrar();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Error desconocido";
+      toast.error("Error: " + msg);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  if (!abierto) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onCerrar}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-slate-200">
+          <h2 className="text-lg font-bold text-slate-900">
+            {material ? "Editar Material" : "Nuevo Material"}
+          </h2>
+          <button onClick={onCerrar} className="p-2 rounded-lg text-slate-400 hover:bg-slate-100">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
+          <div className="grid grid-cols-2 gap-3">
+            <Campo label="Código *" value={form.codigo} onChange={(v) => set("codigo", v.toUpperCase())} />
+            <Campo label="Tipo *" value={form.tipo} onChange={(v) => set("tipo", v)} placeholder="Tarima, Caja, etc." />
+          </div>
+          <Campo label="Nombre *" value={form.nombre} onChange={(v) => set("nombre", v)} />
+          <div className="grid grid-cols-2 gap-3">
+            <Campo label="Medida" value={form.medida} onChange={(v) => set("medida", v)} placeholder="Ej. 1.2x1x0.15" />
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Unidad</label>
+              <select
+                value={form.unidad}
+                onChange={(e) => set("unidad", e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none"
+              >
+                <option value="PIEZA">PIEZA</option>
+                <option value="KG">KG</option>
+                <option value="EA">EA</option>
+                <option value="METRO">METRO</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Campo label="Stock Actual" type="number" value={form.stock_actual} onChange={(v) => set("stock_actual", v)} />
+            <Campo label="Stock Mínimo" type="number" value={form.stock_minimo} onChange={(v) => set("stock_minimo", v)} />
+          </div>
+          <Campo label="Ubicación" value={form.ubicacion} onChange={(v) => set("ubicacion", v)} placeholder="Ej. Almacén A - Estante 3" />
+        </div>
+
+        <div className="flex justify-end gap-2 p-4 border-t border-slate-200">
+          <button onClick={onCerrar} className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold hover:bg-slate-200">
+            Cancelar
+          </button>
+          <button
+            onClick={guardar}
+            disabled={guardando}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark disabled:opacity-50"
+          >
+            {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            Guardar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Campo({
+  label, value, onChange, type = "text", placeholder,
+}: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string;
+}) {
+  return (
+    <div>
+      <label className="block text-xs font-semibold text-slate-600 mb-1">{label}</label>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none"
+      />
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\ModalMovimiento.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\components\ModalMovimiento.tsx
+// src/features/empaque/components/ModalMovimiento.tsx
+import { useState } from "react";
+import { X, Save, Loader2, ArrowDownCircle, ArrowUpCircle, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { registrarMovimiento } from "../services/empaqueApi";
+import type { MaterialEmpaque } from "../types";
+
+interface Props {
+  abierto: boolean;
+  materiales: MaterialEmpaque[];
+  onCerrar: () => void;
+  onGuardado: () => void;
+}
+
+export function ModalMovimiento({ abierto, materiales, onCerrar, onGuardado }: Props) {
+  const { usuario } = useAuthStore();
+  const [materialId, setMaterialId] = useState<number | "">("");
+  const [tipo, setTipo] = useState<"entrada" | "salida" | "ajuste">("entrada");
+  const [cantidad, setCantidad] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar() {
+    if (!materialId || !cantidad) {
+      toast.error("Selecciona un material y una cantidad");
+      return;
+    }
+    setGuardando(true);
+    try {
+      await registrarMovimiento({
+        material_id: Number(materialId),
+        tipo,
+        cantidad: Number(cantidad),
+        motivo: motivo.trim() || null,
+        creado_por: usuario?.uid || null,
+      });
+      toast.success("Movimiento registrado");
+      setMaterialId("");
+      setCantidad("");
+      setMotivo("");
+      setTipo("entrada");
+      onGuardado();
+      onCerrar();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Error desconocido";
+      toast.error("Error: " + msg);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  if (!abierto) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onCerrar}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-slate-200">
+          <h2 className="text-lg font-bold text-slate-900">Registrar Movimiento</h2>
+          <button onClick={onCerrar} className="p-2 rounded-lg text-slate-400 hover:bg-slate-100">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Material *</label>
+            <select
+              value={materialId}
+              onChange={(e) => setMaterialId(e.target.value ? Number(e.target.value) : "")}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none"
+            >
+              <option value="">Selecciona un material...</option>
+              {materiales.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.codigo} - {m.nombre} (Stock: {m.stock_actual} {m.unidad})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo *</label>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setTipo("entrada")}
+                className={`flex flex-col items-center gap-1 p-2 rounded-lg border-2 text-xs font-semibold ${
+                  tipo === "entrada" ? "border-green-500 bg-green-50 text-green-700" : "border-slate-200 text-slate-500"
+                }`}
+              >
+                <ArrowDownCircle className="w-5 h-5" /> Entrada
+              </button>
+              <button
+                type="button"
+                onClick={() => setTipo("salida")}
+                className={`flex flex-col items-center gap-1 p-2 rounded-lg border-2 text-xs font-semibold ${
+                  tipo === "salida" ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-500"
+                }`}
+              >
+                <ArrowUpCircle className="w-5 h-5" /> Salida
+              </button>
+              <button
+                type="button"
+                onClick={() => setTipo("ajuste")}
+                className={`flex flex-col items-center gap-1 p-2 rounded-lg border-2 text-xs font-semibold ${
+                  tipo === "ajuste" ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-500"
+                }`}
+              >
+                <RefreshCw className="w-5 h-5" /> Ajuste
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad *</label>
+            <input
+              type="number"
+              value={cantidad}
+              onChange={(e) => setCantidad(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Motivo</label>
+            <textarea
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              rows={2}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none resize-none"
+              placeholder="Ej. Recepción de proveedor, merma, etc."
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 p-4 border-t border-slate-200">
+          <button onClick={onCerrar} className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold hover:bg-slate-200">
+            Cancelar
+          </button>
+          <button
+            onClick={guardar}
+            disabled={guardando}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark disabled:opacity-50"
+          >
+            {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            Guardar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\SelectorColumnas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\components\SelectorColumnas.tsx
+// src/features/empaque/components/SelectorColumnas.tsx
+import { useState, useEffect } from "react";
+import { Settings2, X, Save, GripVertical } from "lucide-react";
+import { toast } from "sonner";
+
+interface Props {
+  todasLasColumnas: string[];
+  columnasVisibles: string[];
+  onGuardar: (columnas: string[]) => void;
+}
+
+export function SelectorColumnas({ todasLasColumnas, columnasVisibles, onGuardar }: Props) {
+  const [abierto, setAbierto] = useState(false);
+  
+  // Estado local para manejar tanto la selección como el orden
+  const [seleccionadas, setSeleccionadas] = useState<string[]>(columnasVisibles);
+  const [draggedItem, setDraggedItem] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Al abrir, nos aseguramos de tener TODAS las columnas, 
+    // poniendo primero las visibles (en su orden) y luego el resto.
+    const resto = todasLasColumnas.filter((c) => !columnasVisibles.includes(c));
+    setSeleccionadas([...columnasVisibles, ...resto]);
+  }, [columnasVisibles, todasLasColumnas, abierto]);
+
+  const toggleColumna = (col: string) => {
+    // Al desmarcar, lo mandamos al final de la lista
+    if (columnasVisibles.includes(col)) {
+      const nuevasVisibles = columnasVisibles.filter((c) => c !== col);
+      const resto = todasLasColumnas.filter((c) => !nuevasVisibles.includes(c));
+      setSeleccionadas([...nuevasVisibles, ...resto]);
+      onGuardar(nuevasVisibles); 
+    } else {
+      const nuevasVisibles = [...columnasVisibles, col];
+      const resto = todasLasColumnas.filter((c) => !nuevasVisibles.includes(c));
+      setSeleccionadas([...nuevasVisibles, ...resto]);
+      onGuardar(nuevasVisibles);
+    }
+  };
+
+  const guardar = () => {
+    const finales = seleccionadas.filter((c) => columnasVisibles.includes(c));
+    if (finales.length === 0) {
+      toast.error("Debes seleccionar al menos una columna.");
+      return;
+    }
+    onGuardar(finales);
+    setAbierto(false);
+    toast.success("Vista actualizada");
+  };
+
+  // --- Lógica Drag & Drop ---
+  const onDragStart = (e: React.DragEvent, col: string) => {
+    setDraggedItem(col);
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const onDragOver = (e: React.DragEvent, col: string) => {
+    e.preventDefault(); // Necesario para permitir el drop
+    if (!draggedItem || draggedItem === col) return;
+
+    // Reordenar visualmente mientras arrastras
+    const nuevoOrden = [...seleccionadas];
+    const draggedIdx = nuevoOrden.indexOf(draggedItem);
+    const targetIdx = nuevoOrden.indexOf(col);
+    
+    nuevoOrden.splice(draggedIdx, 1);
+    nuevoOrden.splice(targetIdx, 0, draggedItem);
+    
+    setSeleccionadas(nuevoOrden);
+  };
+
+  const onDragEnd = () => {
+    setDraggedItem(null);
+    // Guardamos el nuevo orden si las movidas están visibles
+    const finales = seleccionadas.filter((c) => columnasVisibles.includes(c));
+    onGuardar(finales);
+  };
+
+  return (
+    <>
+      <button
+        onClick={() => setAbierto(true)}
+        className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold hover:bg-slate-200 transition"
+      >
+        <Settings2 className="w-4 h-4" /> Columnas
+      </button>
+
+      {abierto && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex justify-end" onClick={() => setAbierto(false)}>
+          <div
+            className="bg-white w-full max-w-sm h-full shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-4 border-b border-slate-200">
+              <h2 className="text-lg font-bold text-slate-900">Seleccionar y Ordenar</h2>
+              <button onClick={() => setAbierto(false)} className="p-2 rounded-lg text-slate-400 hover:bg-slate-100">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              <p className="text-xs text-slate-500 mb-4">
+                Arrastra las columnas para cambiar su orden. Las que no estén marcadas no se mostrarán.
+              </p>
+              {seleccionadas.map((col) => {
+                const isChecked = columnasVisibles.includes(col);
+                return (
+                  <div
+                    key={col}
+                    draggable
+                    onDragStart={(e) => onDragStart(e, col)}
+                    onDragOver={(e) => onDragOver(e, col)}
+                    onDragEnd={onDragEnd}
+                    className={`flex items-center gap-2 p-2 rounded-lg border-2 transition-all ${
+                      isChecked ? "border-brand/20 bg-brand/5" : "border-transparent hover:bg-slate-50 opacity-60"
+                    }`}
+                  >
+                    <GripVertical className="w-4 h-4 text-slate-400 cursor-grab active:cursor-grabbing" />
+                    
+                    <label className="flex items-center gap-2 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleColumna(col)}
+                        className="w-4 h-4 text-brand rounded border-slate-300 focus:ring-brand"
+                      />
+                      <span className="font-mono text-xs">{col}</span>
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="p-4 border-t border-slate-200 flex justify-end">
+              <button
+                onClick={guardar}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition"
+              >
+                <Save className="w-4 h-4" /> Guardar Orden
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\VistaInventario.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\components\VistaInventario.tsx
+// src/features/empaque/components/VistaInventario.tsx
+import { Plus, Pencil, Trash2, AlertCircle } from "lucide-react";
+import type { MaterialEmpaque } from "../types";
+
+interface Props {
+  materiales: MaterialEmpaque[];
+  busqueda: string;
+  onNuevo: () => void;
+  onEditar: (m: MaterialEmpaque) => void;
+  onEliminar: (id: number) => void;
+}
+
+export function VistaInventario({ materiales, busqueda, onNuevo, onEditar, onEliminar }: Props) {
+  const filtrados = materiales.filter(
+    (m) =>
+      m.codigo.toLowerCase().includes(busqueda.toLowerCase()) ||
+      m.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
+      m.tipo.toLowerCase().includes(busqueda.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <button
+          onClick={onNuevo}
+          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition"
+        >
+          <Plus className="w-4 h-4" /> Nuevo Material
+        </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              <th className="px-4 py-3">Código</th>
+              <th className="px-4 py-3">Nombre</th>
+              <th className="px-4 py-3">Tipo</th>
+              <th className="px-4 py-3">Medida</th>
+              <th className="px-4 py-3 text-right">Stock</th>
+              <th className="px-4 py-3 text-right">Mín.</th>
+              <th className="px-4 py-3">Ubicación</th>
+              <th className="px-4 py-3 text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtrados.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  No hay materiales registrados.
+                </td>
+              </tr>
+            ) : (
+              filtrados.map((m) => {
+                const bajoStock = m.stock_actual <= m.stock_minimo;
+                return (
+                  <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-4 py-3 font-mono font-semibold text-brand">{m.codigo}</td>
+                    <td className="px-4 py-3">{m.nombre}</td>
+                    <td className="px-4 py-3 text-slate-500">{m.tipo}</td>
+                    <td className="px-4 py-3 text-slate-500">{m.medida || "—"}</td>
+                    <td className={`px-4 py-3 text-right font-bold ${bajoStock ? "text-red-600" : "text-slate-900"}`}>
+                      <div className="flex items-center justify-end gap-1">
+                        {bajoStock && <AlertCircle className="w-3.5 h-3.5" />}
+                        {m.stock_actual} {m.unidad}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-500">{m.stock_minimo} {m.unidad}</td>
+                    <td className="px-4 py-3 text-slate-500">{m.ubicacion || "—"}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          onClick={() => onEditar(m)}
+                          className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition"
+                          title="Editar"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => onEliminar(m.id)}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition"
+                          title="Eliminar"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\VistaInventarioERP.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\components\VistaInventarioERP.tsx
+// src/features/empaque/components/VistaInventarioERP.tsx
+import { useState, useEffect, useMemo } from "react";
+import { Search, Loader2, ChevronLeft, ChevronRight, ArrowUpDown, ArrowDown, ArrowUp, Filter } from "lucide-react";
+import { toast } from "sonner";
+import { listarInventarioERP, type RegistroERP } from "../services/erpApi";
+import { SelectorColumnas } from "./SelectorColumnas";
+
+const COLUMNAS_DEFAULT = ["order_number", "customer_name", "film_type", "width", "length_mtrs", "total_stock"];
+const STORAGE_KEY = "empaque_erp_columnas_visibles";
+const FILAS_POR_PAGINA = 100;
+
+type SortConfig = { key: string; direction: "asc" | "desc" } | null;
+
+export function VistaInventarioERP() {
+  const [datos, setDatos] = useState<RegistroERP[]>([]);
+  const [cargando, setCargando] = useState(true);
+  
+  // Filtros y orden
+  const [busquedaGlobal, setBusquedaGlobal] = useState("");
+  const [filtrosColumna, setFiltrosColumna] = useState<Record<string, string>>({});
+  const [sortConfig, setSortConfig] = useState<SortConfig>(null);
+
+  // Paginación y selección
+  const [paginaActual, setPaginaActual] = useState(1);
+  const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
+  const [columnasVisibles, setColumnasVisibles] = useState<string[]>(() => {
+    const guardadas = localStorage.getItem(STORAGE_KEY);
+    return guardadas ? JSON.parse(guardadas) : COLUMNAS_DEFAULT;
+  });
+
+  useEffect(() => {
+    async function cargar() {
+      setCargando(true);
+      try {
+        const res = await listarInventarioERP();
+        setDatos(res);
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : "Error desconocido";
+        toast.error("Error al cargar el ERP: " + msg);
+      } finally {
+        setCargando(false);
+      }
+    }
+    cargar();
+  }, []);
+
+  const todasLasColumnas = datos.length > 0 ? Object.keys(datos[0]) : COLUMNAS_DEFAULT;
+
+  const guardarColumnas = (nuevas: string[]) => {
+    setColumnasVisibles(nuevas);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nuevas));
+  };
+
+  // --- Lógica de filtrado y ordenamiento ---
+  const procesarDatos = useMemo(() => {
+    let resultado = [...datos];
+
+    // 1. Filtro Global
+    if (busquedaGlobal.trim()) {
+      const b = busquedaGlobal.toLowerCase();
+      resultado = resultado.filter((row) =>
+        columnasVisibles.some((col) => String(row[col] || "").toLowerCase().includes(b))
+      );
+    }
+
+    // 2. Filtros por Columna
+    Object.entries(filtrosColumna).forEach(([col, filtro]) => {
+      if (filtro.trim()) {
+        resultado = resultado.filter((row) => 
+          String(row[col] || "").toLowerCase().includes(filtro.toLowerCase())
+        );
+      }
+    });
+
+    // 3. Ordenamiento
+    if (sortConfig) {
+      const { key, direction } = sortConfig;
+      resultado.sort((a, b) => {
+        const valA = String(a[key] || "");
+        const valB = String(b[key] || "");
+        
+        // Intento de ordenamiento numérico
+        const numA = parseFloat(valA.replace(/,/g, ''));
+        const numB = parseFloat(valB.replace(/,/g, ''));
+        
+        if (!isNaN(numA) && !isNaN(numB) && valA.trim() !== '' && valB.trim() !== '') {
+            return direction === "asc" ? numA - numB : numB - numA;
+        }
+        
+        // Ordenamiento alfabético
+        const res = valA.localeCompare(valB);
+        return direction === "asc" ? res : -res;
+      });
+    }
+
+    return resultado;
+  }, [datos, busquedaGlobal, filtrosColumna, sortConfig, columnasVisibles]);
+
+  // Paginación sobre el resultado filtrado
+  const totalPaginas = Math.ceil(procesarDatos.length / FILAS_POR_PAGINA);
+  const inicio = (paginaActual - 1) * FILAS_POR_PAGINA;
+  const paginaDatos = procesarDatos.slice(inicio, inicio + FILAS_POR_PAGINA);
+
+  // Resetear página al cambiar filtros u orden
+  useEffect(() => {
+    setPaginaActual(1);
+  }, [busquedaGlobal, filtrosColumna, sortConfig]);
+
+  // --- Lógica de selección ---
+  const toggleSeleccion = (id: number) => {
+    const nuevo = new Set(seleccionados);
+    if (nuevo.has(id)) nuevo.delete(id);
+    else nuevo.add(id);
+    setSeleccionados(nuevo);
+  };
+
+  const toggleTodosPagina = () => {
+    const idsPagina = paginaDatos.map((r) => r.id!).filter(Boolean);
+    const todosSeleccionados = idsPagina.every((id) => seleccionados.has(id));
+    
+    const nuevo = new Set(seleccionados);
+    if (todosSeleccionados) {
+      idsPagina.forEach((id) => nuevo.delete(id));
+    } else {
+      idsPagina.forEach((id) => nuevo.add(id));
+    }
+    setSeleccionados(nuevo);
+  };
+
+  // --- Lógica de orden ---
+  const handleSort = (key: string) => {
+    let direction: "asc" | "desc" = "asc";
+    if (sortConfig && sortConfig.key === key && sortConfig.direction === "asc") {
+      direction = "desc";
+    }
+    setSortConfig({ key, direction });
+  };
+
+  if (cargando) {
+    return (
+      <div className="flex justify-center items-center h-64 text-slate-400">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Barra de herramientas superior */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 items-center justify-between">
+        <div className="relative flex-1 w-full">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar globalmente en las columnas visibles..."
+            value={busquedaGlobal}
+            onChange={(e) => setBusquedaGlobal(e.target.value)}
+            className="w-full pl-10 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          {seleccionados.size > 0 && (
+            <span className="text-sm font-semibold text-brand bg-brand/10 px-3 py-1.5 rounded-lg">
+              {seleccionados.size} seleccionados
+            </span>
+          )}
+          <SelectorColumnas
+            todasLasColumnas={todasLasColumnas}
+            columnasVisibles={columnasVisibles}
+            onGuardar={guardarColumnas}
+          />
+        </div>
+      </div>
+
+      {/* Tabla dinámica */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
+        <table className="w-full text-sm text-left whitespace-nowrap">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            {/* Fila de Títulos y Ordenamiento */}
+            <tr className="text-xs font-bold uppercase tracking-wide text-slate-500 border-b border-slate-200">
+              <th className="px-4 py-3 w-10 text-center">
+                <input
+                  type="checkbox"
+                  checked={paginaDatos.length > 0 && paginaDatos.every((r) => seleccionados.has(r.id!))}
+                  onChange={toggleTodosPagina}
+                  className="w-4 h-4 text-brand rounded border-slate-300 focus:ring-brand cursor-pointer"
+                />
+              </th>
+              {columnasVisibles.map((col) => (
+                <th key={col} className="px-4 py-3">
+                  <button 
+                    onClick={() => handleSort(col)}
+                    className="flex items-center gap-1 hover:text-brand transition-colors group uppercase"
+                  >
+                    {col.replace(/_/g, " ")}
+                    {sortConfig?.key === col ? (
+                      sortConfig.direction === "asc" ? <ArrowUp className="w-3 h-3 text-brand" /> : <ArrowDown className="w-3 h-3 text-brand" />
+                    ) : (
+                      <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                    )}
+                  </button>
+                </th>
+              ))}
+            </tr>
+            {/* Fila de Filtros por Columna */}
+            <tr className="bg-white">
+              <th className="px-4 py-1"></th>
+              {columnasVisibles.map((col) => (
+                <th key={`filtro-${col}`} className="px-2 py-1">
+                  <div className="relative">
+                    <Filter className="absolute left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-300" />
+                    <input
+                      type="text"
+                      placeholder="Filtrar..."
+                      value={filtrosColumna[col] || ""}
+                      onChange={(e) => setFiltrosColumna({ ...filtrosColumna, [col]: e.target.value })}
+                      className="w-full pl-6 pr-2 py-1 text-xs border border-slate-200 rounded outline-none focus:border-brand/50 focus:ring-1 focus:ring-brand/30 font-normal normal-case"
+                    />
+                  </div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {paginaDatos.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={columnasVisibles.length + 1}
+                  className="px-4 py-8 text-center text-slate-500"
+                >
+                  No hay registros que coincidan con los filtros.
+                </td>
+              </tr>
+            ) : (
+              paginaDatos.map((row) => {
+                const isSelected = seleccionados.has(row.id!);
+                return (
+                  <tr 
+                    key={row.id} 
+                    className={`transition-colors ${isSelected ? 'bg-brand/5 hover:bg-brand/10' : 'hover:bg-slate-50'}`}
+                  >
+                    <td className="px-4 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSeleccion(row.id!)}
+                        className="w-4 h-4 text-brand rounded border-slate-300 focus:ring-brand cursor-pointer"
+                      />
+                    </td>
+                    {columnasVisibles.map((col) => {
+                      const val = row[col];
+                      return (
+                        <td key={col} className="px-4 py-3 text-slate-700">
+                          {val !== null && val !== undefined && val !== ""
+                            ? String(val)
+                            : "—"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Controles de Paginación */}
+      <div className="flex flex-col sm:flex-row items-center justify-between text-sm text-slate-500 bg-white p-4 rounded-xl border border-slate-200">
+        <div>
+          Mostrando <span className="font-semibold text-slate-900">{paginaDatos.length}</span> de{" "}
+          <span className="font-semibold text-slate-900">{procesarDatos.length}</span> registros (filtrados)
+        </div>
+        
+        <div className="flex items-center gap-2 mt-4 sm:mt-0">
+          <button
+            onClick={() => setPaginaActual((p) => Math.max(1, p - 1))}
+            disabled={paginaActual === 1}
+            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          
+          <span className="font-medium text-slate-700">
+            Página {paginaActual} de {totalPaginas || 1}
+          </span>
+          
+          <button
+            onClick={() => setPaginaActual((p) => Math.min(totalPaginas, p + 1))}
+            disabled={paginaActual === totalPaginas || totalPaginas === 0}
+            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\VistaMovimientos.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\components\VistaMovimientos.tsx
+// src/features/empaque/components/VistaMovimientos.tsx
+import { Plus } from "lucide-react";
+import type { MovimientoEmpaque, MaterialEmpaque } from "../types";
+
+interface Props {
+  movimientos: MovimientoEmpaque[];
+  materiales: MaterialEmpaque[];
+  onNuevo: () => void;
+}
+
+export function VistaMovimientos({ movimientos, materiales, onNuevo }: Props) {
+  function getMaterial(id: number): MaterialEmpaque | undefined {
+    return materiales.find((m) => m.id === id);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <button
+          onClick={onNuevo}
+          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition"
+        >
+          <Plus className="w-4 h-4" /> Registrar Movimiento
+        </button>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              <th className="px-4 py-3">Fecha</th>
+              <th className="px-4 py-3">Material</th>
+              <th className="px-4 py-3 text-center">Tipo</th>
+              <th className="px-4 py-3 text-right">Cantidad</th>
+              <th className="px-4 py-3">Motivo</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {movimientos.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                  No hay movimientos registrados.
+                </td>
+              </tr>
+            ) : (
+              movimientos.map((m) => {
+                const mat = getMaterial(m.material_id);
+                return (
+                  <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-4 py-3 text-slate-600">
+                      {new Date(m.creado_en).toLocaleString("es-MX")}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-mono text-xs text-brand">{mat?.codigo || "—"}</div>
+                      <div className="text-slate-700">{mat?.nombre || "Material eliminado"}</div>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <span
+                        className={`px-2 py-0.5 rounded text-xs font-bold ${
+                          m.tipo === "entrada"
+                            ? "bg-green-100 text-green-700"
+                            : m.tipo === "salida"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-blue-100 text-blue-700"
+                        }`}
+                      >
+                        {m.tipo.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold">
+                      {m.cantidad} {mat?.unidad || ""}
+                    </td>
+                    <td className="px-4 py-3 text-slate-500">{m.motivo || "—"}</td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: hooks\useEmpaque.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\hooks\useEmpaque.ts
+// src/features/empaque/hooks/useEmpaque.ts
+import { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
+import type { MaterialEmpaque, MovimientoEmpaque } from "../types";
+import { listarMateriales, listarMovimientos } from "../services/empaqueApi";
+
+export function useEmpaque() {
+  const [materiales, setMateriales] = useState<MaterialEmpaque[]>([]);
+  const [movimientos, setMovimientos] = useState<MovimientoEmpaque[]>([]);
+  const [cargando, setCargando] = useState(true);
+
+  const cargarDatos = useCallback(async () => {
+    setCargando(true);
+    try {
+      const [mats, movs] = await Promise.all([
+        listarMateriales(),
+        listarMovimientos(),
+      ]);
+      setMateriales(mats);
+      setMovimientos(movs);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : "Error desconocido";
+      toast.error("Error al cargar datos: " + msg);
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarDatos();
+  }, [cargarDatos]);
+
+  return {
+    materiales,
+    movimientos,
+    cargando,
+    recargar: cargarDatos,
+  };
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaEmpaque.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\PaginaEmpaque.tsx
+// src/features/empaque/PaginaEmpaque.tsx
+import { useState } from "react";
+import { Package, ArrowLeftRight, Search, Loader2, Database } from "lucide-react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { useEmpaque } from "./hooks/useEmpaque";
+import { eliminarMaterial } from "./services/empaqueApi";
+import { VistaInventario } from "./components/VistaInventario";
+import { VistaMovimientos } from "./components/VistaMovimientos";
+import { VistaInventarioERP } from "./components/VistaInventarioERP";
+import { ModalMaterial } from "./components/ModalMaterial";
+import { ModalMovimiento } from "./components/ModalMovimiento";
+import { ModalConfirmar } from "@/features/scrap/components/ModalConfirmar";
+import type { VistaEmpaque, MaterialEmpaque } from "./types";
+
+export function PaginaEmpaque() {
+  const { usuario } = useAuthStore();
+  const { materiales, movimientos, cargando, recargar } = useEmpaque();
+
+  const [vista, setVista] = useState<VistaEmpaque>("inventario");
+  const [busqueda, setBusqueda] = useState("");
+
+  const [modalMaterial, setModalMaterial] = useState(false);
+  const [materialEditar, setMaterialEditar] = useState<MaterialEmpaque | null>(null);
+  const [modalMovimiento, setModalMovimiento] = useState(false);
+
+  const [modalConfirmar, setModalConfirmar] = useState(false);
+  const [idAEliminar, setIdAEliminar] = useState<number | null>(null);
+
+  const esAdmin = usuario?.rol === "admin";
+  const esSupervisor = usuario?.rol === "supervisor";
+  const puedeEditar = esAdmin || esSupervisor;
+
+  async function confirmarEliminar() {
+    if (!idAEliminar) return;
+    try {
+      await eliminarMaterial(idAEliminar);
+      toast.success("Material eliminado");
+      recargar();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Error desconocido";
+      toast.error("Error: " + msg);
+    } finally {
+      setModalConfirmar(false);
+      setIdAEliminar(null);
+    }
+  }
+
+  if (!puedeEditar) {
+    return (
+      <div className="p-8 text-center text-red-600 font-bold bg-red-50 rounded-xl m-8">
+        No tienes permisos para acceder a este módulo.
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1400px] mx-auto pb-24">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Package className="w-8 h-8 text-slate-400" /> Material de Empaque
+          </h1>
+          <p className="text-slate-500 mt-1">Control de inventario, kardex y reporte ERP</p>
+        </div>
+        <div className="flex bg-slate-200 p-1 rounded-lg">
+          <button
+            onClick={() => setVista("inventario")}
+            className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+              vista === "inventario" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Package className="w-4 h-4 inline mr-2" /> Inventario
+          </button>
+          <button
+            onClick={() => setVista("movimientos")}
+            className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+              vista === "movimientos" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <ArrowLeftRight className="w-4 h-4 inline mr-2" /> Movimientos
+          </button>
+          <button
+            onClick={() => setVista("erp")}
+            className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+              vista === "erp" ? "bg-white shadow-sm text-slate-900" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Database className="w-4 h-4 inline mr-2" /> Inventario ERP
+          </button>
+        </div>
+      </div>
+
+      {vista === "inventario" && (
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar por código, nombre o tipo..."
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              className="w-full pl-10 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand/30 outline-none"
+            />
+          </div>
+        </div>
+      )}
+
+      {vista === "erp" ? (
+        <VistaInventarioERP />
+      ) : cargando ? (
+        <div className="flex justify-center items-center h-64 text-slate-400">
+          <Loader2 className="w-8 h-8 animate-spin" />
+        </div>
+      ) : vista === "inventario" ? (
+        <VistaInventario
+          materiales={materiales}
+          busqueda={busqueda}
+          onNuevo={() => { setMaterialEditar(null); setModalMaterial(true); }}
+          onEditar={(m) => { setMaterialEditar(m); setModalMaterial(true); }}
+          onEliminar={(id) => { setIdAEliminar(id); setModalConfirmar(true); }}
+        />
+      ) : (
+        <VistaMovimientos
+          movimientos={movimientos}
+          materiales={materiales}
+          onNuevo={() => setModalMovimiento(true)}
+        />
+      )}
+
+      <ModalMaterial
+        abierto={modalMaterial}
+        material={materialEditar}
+        onCerrar={() => setModalMaterial(false)}
+        onGuardado={recargar}
+      />
+      <ModalMovimiento
+        abierto={modalMovimiento}
+        materiales={materiales}
+        onCerrar={() => setModalMovimiento(false)}
+        onGuardado={recargar}
+      />
+      <ModalConfirmar
+        abierto={modalConfirmar}
+        titulo="Eliminar Material"
+        mensaje="¿Estás seguro de que deseas eliminar este material? Esta acción no se puede deshacer."
+        onConfirmar={confirmarEliminar}
+        onCancelar={() => { setModalConfirmar(false); setIdAEliminar(null); }}
+      />
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: services\empaqueApi.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\services\empaqueApi.ts
+// src/features/empaque/services/empaqueApi.ts
+import { supabase } from "@/lib/supabase";
+import type { MaterialEmpaque, MovimientoEmpaque } from "../types";
+
+// --- MATERIALES ---
+
+export async function listarMateriales(): Promise<MaterialEmpaque[]> {
+  const { data, error } = await supabase
+    .from("empaque_materiales")
+    .select("*")
+    .order("nombre", { ascending: true });
+
+  if (error) throw error;
+  return (data as MaterialEmpaque[]) || [];
+}
+
+export async function crearMaterial(payload: Omit<MaterialEmpaque, "id" | "creado_en" | "actualizado_en">) {
+  const { error } = await supabase.from("empaque_materiales").insert(payload);
+  if (error) throw error;
+}
+
+export async function actualizarMaterial(id: number, payload: Partial<MaterialEmpaque>) {
+  const { error } = await supabase
+    .from("empaque_materiales")
+    .update({ ...payload, actualizado_en: new Date().toISOString() })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function eliminarMaterial(id: number) {
+  const { error } = await supabase.from("empaque_materiales").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// --- MOVIMIENTOS (KARDEX) ---
+
+export async function listarMovimientos(): Promise<MovimientoEmpaque[]> {
+  const { data, error } = await supabase
+    .from("empaque_movimientos")
+    .select("*")
+    .order("creado_en", { ascending: false });
+
+  if (error) throw error;
+  return (data as MovimientoEmpaque[]) || [];
+}
+
+export async function registrarMovimiento(payload: Omit<MovimientoEmpaque, "id" | "creado_en">) {
+  // 1. Insertar el movimiento
+  const { error: errMov } = await supabase.from("empaque_movimientos").insert(payload);
+  if (errMov) throw errMov;
+
+  // 2. Actualizar el stock del material
+  const { data: material, error: errGet } = await supabase
+    .from("empaque_materiales")
+    .select("stock_actual")
+    .eq("id", payload.material_id)
+    .single();
+
+  if (errGet) throw errGet;
+
+  if (material) {
+    let nuevoStock = Number(material.stock_actual);
+    if (payload.tipo === "entrada") nuevoStock += Number(payload.cantidad);
+    if (payload.tipo === "salida") nuevoStock -= Number(payload.cantidad);
+    if (payload.tipo === "ajuste") nuevoStock = Number(payload.cantidad);
+
+    const { error: errUpd } = await supabase
+      .from("empaque_materiales")
+      .update({ stock_actual: nuevoStock, actualizado_en: new Date().toISOString() })
+      .eq("id", payload.material_id);
+
+    if (errUpd) throw errUpd;
+  }
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: services\erpApi.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\services\erpApi.ts
+// src/features/empaque/services/erpApi.ts
+import { supabase } from "@/lib/supabase";
+
+export type RegistroERP = Record<string, string | number | null> & { id?: number };
+
+export async function listarInventarioERP(): Promise<RegistroERP[]> {
+  let todosLosDatos: RegistroERP[] = [];
+  let traerMas = true;
+  let desde = 0;
+  const LOTE = 1000;
+
+  while (traerMas) {
+    const { data, error } = await supabase
+      .from("empaque_erp")
+      .select("*")
+      .order("order_number", { ascending: true })
+      .range(desde, desde + LOTE - 1);
+
+    if (error) throw error;
+
+    if (data && data.length > 0) {
+      todosLosDatos = [...todosLosDatos, ...(data as RegistroERP[])];
+      desde += LOTE;
+      
+      // Si el lote que trajimos fue menor al límite, significa que ya no hay más
+      if (data.length < LOTE) {
+        traerMas = false;
+      }
+    } else {
+      traerMas = false;
+    }
+  }
+
+  return todosLosDatos;
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: types.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\empaque\types.ts
+// src/features/empaque/types.ts
+
+export interface MaterialEmpaque {
+  id: number;
+  codigo: string;
+  nombre: string;
+  tipo: string;
+  medida: string | null;
+  unidad: string;
+  stock_actual: number;
+  stock_minimo: number;
+  ubicacion: string | null;
+  creado_por: string | null;
+  creado_en: string;
+  actualizado_en: string;
+}
+
+export interface MovimientoEmpaque {
+  id: number;
+  material_id: number;
+  tipo: "entrada" | "salida" | "ajuste";
+  cantidad: number;
+  motivo: string | null;
+  creado_por: string | null;
+  creado_en: string;
+}
+
+export type VistaEmpaque = "inventario" | "movimientos" | "erp";
+
+export interface NuevoMaterialForm {
+  codigo: string;
+  nombre: string;
+  tipo: string;
+  medida: string;
+  unidad: string;
+  stock_actual: string;
+  stock_minimo: string;
+  ubicacion: string;
+}

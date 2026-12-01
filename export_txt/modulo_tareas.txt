@@ -1,0 +1,4813 @@
+### ================================================================= 
+MODULO: tareas
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+tareas/
+  |-- AccionesTarea.tsx
+  |-- AlertaRezagadas.tsx
+  |-- ChipEstatus.tsx
+  |-- Dashboard.tsx
+  |-- IconoMontacargas.tsx
+  |-- IconoMontacargasAnimado.tsx
+  |-- ListaTareas.tsx
+  |-- ModalAutoasignar.tsx
+  |-- ModalCancelarTarea.tsx
+  |-- ModalCrearTarea.tsx
+  |-- ModalEditarTarea.tsx
+  |-- ModalExportarExcel.tsx
+  |-- ModalFotoReferencia.tsx
+  |-- ModalReasignar.tsx
+  |-- PaginaMetricas.tsx
+  |-- PaginaReporteSemanal.tsx
+  |-- PaginaTareas.tsx
+  |-- PanelOperador.tsx
+  |-- PanelSupervisor.tsx
+  |-- ReporteMontacargas.tsx
+  |-- TarjetaTarea.tsx
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: AccionesTarea.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\AccionesTarea.tsx
+import { useState } from "react";
+import { toast } from "sonner";
+import { Play, Pause, CheckCircle2, Loader2, Lock } from "lucide-react";
+import {
+  iniciarTarea,
+  pausarTarea,
+  continuarTarea,
+  finalizarTarea,
+} from "@/lib/firestore";
+import { cn } from "@/lib/utils";
+import type { Tarea } from "@/types";
+import { ModalFotoEvidencia } from "@/components/ModalFotoEvidencia";
+import { ModalFotoEvidenciaFin } from "@/components/ModalFotoEvidenciaFin";
+
+interface Props {
+  tarea: Tarea;
+  uidActual: string;
+  rolActual: string;
+}
+
+export function AccionesTarea({ tarea, uidActual, rolActual }: Props) {
+  const [procesando, setProcesando] = useState<string | null>(null);
+  const [modal, setModal] = useState<"iniciar" | "finalizar" | null>(null);
+
+  // ============================================================
+  // Reglas de ejecucion:
+  //  - Admin: puede ejecutar CUALQUIER tarea
+  //  - Supervisor: SOLO tareas tipo "supervisor"
+  //  - Operador: SOLO tareas tipo "montacargas"
+  // ============================================================
+  const puedeEjecutar =
+    rolActual === "admin" ||
+    (rolActual === "supervisor" && tarea.tipo === "supervisor") ||
+    (rolActual === "operador" && tarea.tipo === "montacargas");
+
+  if (!puedeEjecutar) {
+    return (
+      <div className="text-center text-xs text-slate-400 py-2 flex items-center justify-center gap-1.5">
+        <Lock className="w-3 h-3" />
+        No puedes ejecutar esta tarea
+      </div>
+    );
+  }
+
+  async function handlePausar() {
+    setProcesando("pausar");
+    try {
+      await pausarTarea(tarea.numero);
+      toast.success("Tarea pausada");
+    } catch (e) {
+      console.error(e);
+      toast.error("Error");
+    } finally {
+      setProcesando(null);
+    }
+  }
+
+  async function handleContinuar() {
+    setProcesando("continuar");
+    try {
+      await continuarTarea(tarea.numero, {
+        fotoUrl: null,
+        motivoSinFoto: null,
+      });
+      toast.success("Tarea reanudada");
+    } catch (e) {
+      console.error(e);
+      toast.error("Error");
+    } finally {
+      setProcesando(null);
+    }
+  }
+
+  async function confirmarInicio(
+    fotoUrl: string | null,
+    motivo: string | null
+  ) {
+    await iniciarTarea(tarea.numero, {
+      fotoUrl,
+      motivoSinFoto: motivo,
+    });
+    toast.success("Tarea iniciada");
+  }
+
+  async function confirmarFin(
+    fotos: string[],
+    motivo: string | null
+  ) {
+    await finalizarTarea(tarea.numero, uidActual, fotos, motivo);
+    toast.success("Tarea finalizada");
+  }
+
+  const btnBase =
+    "flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-50";
+
+  if (tarea.estatus === "pendiente") {
+    return (
+      <>
+        <button
+          onClick={() => setModal("iniciar")}
+          className={cn(
+            btnBase,
+            "bg-brand text-white shadow-sm shadow-brand/20 hover:bg-brand-dark"
+          )}
+        >
+          <Play className="w-4 h-4" />
+          Iniciar
+        </button>
+        <ModalFotoEvidencia
+          abierto={modal === "iniciar"}
+          onCerrar={() => setModal(null)}
+          titulo="Foto al iniciar"
+          subtitulo={tarea.numero + " · " + tarea.titulo}
+          onConfirmar={confirmarInicio}
+        />
+      </>
+    );
+  }
+
+  if (tarea.estatus === "en_ejecucion") {
+    return (
+      <>
+        <div className="flex gap-2">
+          <button
+            onClick={handlePausar}
+            disabled={!!procesando}
+            className={cn(
+              btnBase,
+              "bg-amber-500 text-white hover:bg-amber-600"
+            )}
+          >
+            {procesando === "pausar" ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Pause className="w-4 h-4" />
+            )}
+            Pausar
+          </button>
+          <button
+            onClick={() => setModal("finalizar")}
+            className={cn(
+              btnBase,
+              "bg-green-600 text-white hover:bg-green-700"
+            )}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Finalizar
+          </button>
+        </div>
+        <ModalFotoEvidenciaFin
+          abierto={modal === "finalizar"}
+          onCerrar={() => setModal(null)}
+          titulo="Fotos al finalizar"
+          subtitulo={tarea.numero + " · " + tarea.titulo}
+          onConfirmar={confirmarFin}
+        />
+      </>
+    );
+  }
+
+  if (tarea.estatus === "pausada") {
+    return (
+      <>
+        <div className="flex gap-2">
+          <button
+            onClick={handleContinuar}
+            disabled={!!procesando}
+            className={cn(btnBase, "bg-brand text-white hover:bg-brand-dark")}
+          >
+            {procesando === "continuar" ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Play className="w-4 h-4" />
+            )}
+            Continuar
+          </button>
+          <button
+            onClick={() => setModal("finalizar")}
+            className={cn(
+              btnBase,
+              "bg-green-600 text-white hover:bg-green-700"
+            )}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Finalizar
+          </button>
+        </div>
+        <ModalFotoEvidenciaFin
+          abierto={modal === "finalizar"}
+          onCerrar={() => setModal(null)}
+          titulo="Fotos al finalizar"
+          subtitulo={tarea.numero + " · " + tarea.titulo}
+          onConfirmar={confirmarFin}
+        />
+      </>
+    );
+  }
+
+  return null;
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: AlertaRezagadas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\AlertaRezagadas.tsx
+import { useState } from "react";
+import { formatDuracion } from "@/lib/tiempo";
+import type { Tarea, Usuario } from "@/types";
+import { AlertTriangle, Clock, ChevronDown, ChevronUp } from "lucide-react";
+
+interface Props {
+  tareas: Tarea[];
+  usuarios: Record<string, Usuario>;
+}
+
+export function AlertaRezagadas({ tareas, usuarios }: Props) {
+  const [expandido, setExpandido] = useState(false);
+
+  if (tareas.length === 0) return null;
+
+  const ahora = Date.now();
+  const visibles = expandido ? tareas : tareas.slice(0, 3);
+  const restantes = tareas.length - 3;
+
+  return (
+    <div className="bg-orange-50 border-2 border-orange-200 rounded-2xl p-4 space-y-3">
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center shrink-0">
+          <AlertTriangle className="w-5 h-5 text-orange-600" />
+        </div>
+        <div className="flex-1">
+          <div className="font-bold text-orange-800">
+            {tareas.length === 1
+              ? "1 tarea rezagada"
+              : tareas.length + " tareas rezagadas"}
+          </div>
+          <div className="text-sm text-orange-700 mt-0.5">
+            Llevan demasiado tiempo sin avanzar. Revisa si necesitan atencion.
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {visibles.map((t) => {
+          const operador = usuarios[t.asignadoA];
+          const referencia = t.ultimoInicioMs ?? t.creadaEn;
+          const tiempo = ahora - referencia;
+          return (
+            <div
+              key={t.numero}
+              className="flex items-center justify-between gap-3 bg-white rounded-xl p-3 border border-orange-100"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="font-mono font-bold text-sm text-orange-700 shrink-0">
+                  {t.numero}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 truncate">
+                    {t.titulo}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {operador?.nombre ?? "—"} · {t.estatus}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 text-orange-700 shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                <span className="font-mono text-sm font-bold tabular-nums">
+                  {formatDuracion(tiempo)}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {tareas.length > 3 && (
+        <button
+          onClick={() => setExpandido(!expandido)}
+          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold text-orange-700 hover:bg-orange-100 transition"
+        >
+          {expandido ? (
+            <>
+              <ChevronUp className="w-4 h-4" />
+              Ver menos
+            </>
+          ) : (
+            <>
+              <ChevronDown className="w-4 h-4" />
+              Ver {restantes} mas
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ChipEstatus.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ChipEstatus.tsx
+import type { EstatusTarea } from "@/types";
+import { cn } from "@/lib/utils";
+
+const ESTILOS: Record<EstatusTarea, { label: string; classes: string }> = {
+  pendiente: { label: "Pendiente", classes: "bg-slate-100 text-slate-700 border-slate-200" },
+  en_ejecucion: { label: "En ejecución", classes: "bg-blue-100 text-blue-700 border-blue-200" },
+  pausada: { label: "Pausada", classes: "bg-amber-100 text-amber-700 border-amber-200" },
+  finalizada: { label: "Finalizada", classes: "bg-green-100 text-green-700 border-green-200" },
+  cancelada: { label: "Cancelada", classes: "bg-red-100 text-red-700 border-red-200" },
+};
+
+export function ChipEstatus({ estatus }: { estatus: EstatusTarea }) {
+  const e = ESTILOS[estatus];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border",
+        e.classes
+      )}
+    >
+      {e.label}
+    </span>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: Dashboard.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\Dashboard.tsx
+import { cn } from "@/lib/utils";
+import type { Tarea, Usuario } from "@/types";
+import {
+  ClipboardList,
+  Play,
+  Pause,
+  CheckCircle2,
+  Clock,
+  TrendingUp,
+} from "lucide-react";
+import { useMetricas } from "@/hooks/useMetricas";
+
+export type FiltroTareas =
+  | "todas"
+  | "pendiente"
+  | "en_ejecucion"
+  | "pausada"
+  | "finalizada";
+
+interface Props {
+  tareas: Tarea[];
+  usuarios?: Record<string, Usuario>;
+  filtroActivo: FiltroTareas;
+  onFiltroChange: (f: FiltroTareas) => void;
+}
+
+export function Dashboard({
+  tareas,
+  usuarios = {},
+  filtroActivo,
+  onFiltroChange,
+}: Props) {
+  const metricas = useMetricas(tareas, usuarios);
+
+  const cards: {
+    key: FiltroTareas;
+    label: string;
+    valor: number;
+    icon: typeof ClipboardList;
+    gradient: string;
+    iconBg: string;
+    textColor: string;
+  }[] = [
+    {
+      key: "todas",
+      label: "Hoy",
+      valor: metricas.tareasHoy,
+      icon: ClipboardList,
+      gradient: "from-slate-50 to-white",
+      iconBg: "bg-slate-100",
+      textColor: "text-slate-700",
+    },
+    {
+      key: "en_ejecucion",
+      label: "En ejecucion",
+      valor: metricas.enEjecucion,
+      icon: Play,
+      gradient: "from-blue-50 to-white",
+      iconBg: "bg-blue-100",
+      textColor: "text-blue-700",
+    },
+    {
+      key: "pausada",
+      label: "Pausadas",
+      valor: metricas.pausadas,
+      icon: Pause,
+      gradient: "from-amber-50 to-white",
+      iconBg: "bg-amber-100",
+      textColor: "text-amber-700",
+    },
+    {
+      key: "finalizada",
+      label: "Finalizadas",
+      valor: metricas.finalizadasHoy,
+      icon: CheckCircle2,
+      gradient: "from-green-50 to-white",
+      iconBg: "bg-green-100",
+      textColor: "text-green-700",
+    },
+    {
+      key: "pendiente",
+      label: "Pendientes",
+      valor: metricas.pendientes,
+      icon: Clock,
+      gradient: "from-slate-50 to-white",
+      iconBg: "bg-slate-100",
+      textColor: "text-slate-700",
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      {cards.map((c) => {
+        const Icon = c.icon;
+        const activo = filtroActivo === c.key;
+        return (
+          <button
+            key={c.key}
+            onClick={() => onFiltroChange(c.key)}
+            className={cn(
+              "group relative rounded-2xl p-4 border-2 text-left transition-all overflow-hidden",
+              "bg-gradient-to-br",
+              c.gradient,
+              activo
+                ? "border-brand shadow-md shadow-brand/10 -translate-y-0.5"
+                : "border-slate-200 hover:border-slate-300 hover:shadow-card-hover hover:-translate-y-0.5"
+            )}
+          >
+            <div className="flex items-start justify-between mb-3">
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                {c.label}
+              </span>
+              <div
+                className={cn(
+                  "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-110",
+                  c.iconBg
+                )}
+              >
+                <Icon className={cn("w-4 h-4", c.textColor)} />
+              </div>
+            </div>
+            <div
+              className={cn(
+                "text-3xl font-extrabold tabular-nums leading-none",
+                c.textColor
+              )}
+            >
+              {c.valor}
+            </div>
+            {activo && (
+              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand" />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ResumenRapido({ tareas }: { tareas: Tarea[] }) {
+  const totalMs = tareas.reduce((acc, t) => acc + t.tiempoAcumuladoMs, 0);
+  const horas = Math.floor(totalMs / 3600000);
+  const min = Math.floor((totalMs % 3600000) / 60000);
+
+  return (
+    <div className="flex items-center gap-3 bg-gradient-to-br from-brand/5 to-white border border-brand/10 rounded-2xl p-4">
+      <div className="w-10 h-10 rounded-xl bg-brand/10 flex items-center justify-center">
+        <TrendingUp className="w-5 h-5 text-brand" />
+      </div>
+      <div>
+        <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+          Tiempo total hoy
+        </div>
+        <div className="text-xl font-bold text-slate-900 tabular-nums">
+          {horas}h {min}m
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: IconoMontacargas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\IconoMontacargas.tsx
+interface Props {
+  girando: boolean;
+  size?: number;
+}
+
+export function IconoMontacargas({ girando, size = 28 }: Props) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 100 100"
+      fill="none"
+      width={size}
+      height={size}
+      className={girando ? "animate-spin-slow" : ""}
+      style={{ transformOrigin: "50% 75%" }}
+    >
+      <rect x="10" y="55" width="55" height="30" rx="4" fill="#2563eb" />
+      <rect x="20" y="30" width="30" height="25" fill="#1e40af" />
+      <rect x="65" y="20" width="6" height="65" fill="#334155" />
+      <rect x="65" y="75" width="25" height="6" fill="#334155" />
+      <circle cx="25" cy="88" r="8" fill="#0f172a" />
+      <circle cx="55" cy="88" r="8" fill="#0f172a" />
+    </svg>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: IconoMontacargasAnimado.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\IconoMontacargasAnimado.tsx
+import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  size?: number;
+  /** Si el montacargas anima (true) o queda estatico (false) */
+  animando?: boolean;
+  /** Velocidad de la animacion en segundos por ciclo completo */
+  duracion?: number;
+}
+
+/**
+ * Icono de montacargas animado:
+ *  - Recorre la fila de izquierda a derecha
+ *  - Choca con el borde derecho y explota
+ *  - Reaparece desde la izquierda (loop)
+ */
+export function IconoMontacargasAnimado({
+  size = 22,
+  animando = true,
+  duracion = 4,
+}: Props) {
+  const [fase, setFase] = useState<"recorriendo" | "explosion">("recorriendo");
+  const [key, setKey] = useState(0);
+
+  useEffect(() => {
+    if (!animando) return;
+
+    // Cambia de fase "recorriendo" -> "explosion" -> "recorriendo"
+    const interval = setInterval(() => {
+      setFase((prev) => (prev === "recorriendo" ? "explosion" : "recorriendo"));
+      setKey((k) => k + 1);
+    }, duracion * 1000);
+
+    return () => clearInterval(interval);
+  }, [animando, duracion]);
+
+  if (!animando) {
+    // Version estatica (sin animacion)
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 100 100"
+        fill="none"
+        width={size}
+        height={size}
+      >
+        <rect x="10" y="55" width="55" height="30" rx="4" fill="#2563eb" />
+        <rect x="20" y="30" width="30" height="25" fill="#1e40af" />
+        <rect x="65" y="20" width="6" height="65" fill="#334155" />
+        <rect x="65" y="75" width="25" height="6" fill="#334155" />
+        <circle cx="25" cy="88" r="8" fill="#0f172a" />
+        <circle cx="55" cy="88" r="8" fill="#0f172a" />
+      </svg>
+    );
+  }
+
+  return (
+    <div
+      key={key}
+      className="relative inline-block overflow-hidden"
+      style={{
+        width: size * 3.5, // Espacio total donde se mueve
+        height: size * 1.5,
+      }}
+    >
+      {fase === "recorriendo" && (
+        <>
+          {/* Montacargas moviendose */}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 100 100"
+            fill="none"
+            width={size}
+            height={size}
+            className="absolute top-1/2 -translate-y-1/2 animate-monta-recorrer"
+            style={{
+              animationDuration: `${duracion * 0.85}s`,
+              animationFillMode: "forwards",
+            }}
+          >
+            <rect x="10" y="55" width="55" height="30" rx="4" fill="#2563eb" />
+            <rect x="20" y="30" width="30" height="25" fill="#1e40af" />
+            <rect x="65" y="20" width="6" height="65" fill="#334155" />
+            <rect x="65" y="75" width="25" height="6" fill="#334155" />
+            {/* Llantas girando */}
+            <g
+              className="animate-monta-llanta"
+              style={{ transformOrigin: "25px 88px" }}
+            >
+              <circle cx="25" cy="88" r="8" fill="#0f172a" />
+              <line
+                x1="25"
+                y1="82"
+                x2="25"
+                y2="94"
+                stroke="#94a3b8"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="19"
+                y1="88"
+                x2="31"
+                y2="88"
+                stroke="#94a3b8"
+                strokeWidth="1.5"
+              />
+            </g>
+            <g
+              className="animate-monta-llanta"
+              style={{
+                transformOrigin: "55px 88px",
+                animationDelay: "0.15s",
+              }}
+            >
+              <circle cx="55" cy="88" r="8" fill="#0f172a" />
+              <line
+                x1="55"
+                y1="82"
+                x2="55"
+                y2="94"
+                stroke="#94a3b8"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="49"
+                y1="88"
+                x2="61"
+                y2="88"
+                stroke="#94a3b8"
+                strokeWidth="1.5"
+              />
+            </g>
+          </svg>
+
+          {/* Lineas de velocidad detras del montacargas */}
+          <div
+            className="absolute top-1/2 -translate-y-1/2 animate-monta-lineas"
+            style={{
+              animationDuration: `${duracion * 0.85}s`,
+              animationFillMode: "forwards",
+              left: -size,
+            }}
+          >
+            <div className="flex flex-col gap-0.5">
+              <div className="w-4 h-0.5 bg-white/60 rounded-full" />
+              <div className="w-6 h-0.5 bg-white/80 rounded-full ml-1" />
+              <div className="w-3 h-0.5 bg-white/60 rounded-full ml-2" />
+            </div>
+          </div>
+        </>
+      )}
+
+      {fase === "explosion" && (
+        <>
+          {/* Icono destruido en el borde derecho */}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 100 100"
+            fill="none"
+            width={size}
+            height={size}
+            className="absolute right-0 top-1/2 -translate-y-1/2 animate-monta-explosion-icono"
+            style={{
+              animationDuration: "0.5s",
+              animationFillMode: "forwards",
+            }}
+          >
+            <rect x="10" y="55" width="55" height="30" rx="4" fill="#dc2626" />
+            <rect x="20" y="30" width="30" height="25" fill="#b91c1c" />
+            <circle cx="25" cy="88" r="8" fill="#450a0a" />
+            <circle cx="55" cy="88" r="8" fill="#450a0a" />
+          </svg>
+
+          {/* Explosion - destello central */}
+          <div
+            className="absolute right-0 top-1/2 -translate-y-1/2 animate-monta-explosion-flash"
+            style={{ animationDuration: "0.6s" }}
+          >
+            <div className="w-12 h-12 rounded-full bg-yellow-300 blur-md" />
+          </div>
+
+          {/* Particulas */}
+          <div
+            className="absolute right-4 top-1/2 -translate-y-1/2 animate-monta-particula-1"
+            style={{ animationDuration: "0.7s" }}
+          >
+            <div className="w-2 h-2 rounded-full bg-orange-500" />
+          </div>
+          <div
+            className="absolute right-6 top-1/3 animate-monta-particula-2"
+            style={{ animationDuration: "0.7s" }}
+          >
+            <div className="w-1.5 h-1.5 rounded-full bg-red-500" />
+          </div>
+          <div
+            className="absolute right-8 top-2/3 animate-monta-particula-3"
+            style={{ animationDuration: "0.7s" }}
+          >
+            <div className="w-2 h-2 rounded-full bg-yellow-500" />
+          </div>
+
+          {/* Anillo de explosion */}
+          <div
+            className="absolute right-4 top-1/2 -translate-y-1/2 animate-monta-explosion-ring"
+            style={{ animationDuration: "0.7s" }}
+          >
+            <div className="w-8 h-8 rounded-full border-4 border-yellow-400" />
+          </div>
+
+          {/* Texto BOOM */}
+          <div
+            className="absolute right-12 top-1/2 -translate-y-1/2 animate-monta-boom-text"
+            style={{ animationDuration: "0.8s" }}
+          >
+            <span className="text-xs font-black text-yellow-300 drop-shadow-lg tracking-wider">
+              💥
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ListaTareas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ListaTareas.tsx
+import { useMemo } from "react";
+import type { Tarea, Usuario } from "@/types";
+import { TarjetaTarea } from "./TarjetaTarea";
+import type { FiltroTareas } from "./Dashboard";
+import { PackageOpen, Sparkles } from "lucide-react";
+
+interface Props {
+  tareas: Tarea[];
+  usuarios: Record<string, Usuario>;
+  filtro: FiltroTareas;
+}
+
+export function ListaTareas({ tareas, usuarios, filtro }: Props) {
+  const filtradas = useMemo(() => {
+    if (filtro === "todas") return tareas;
+    return tareas.filter((t) => t.estatus === filtro);
+  }, [tareas, filtro]);
+
+  if (filtradas.length === 0) {
+    return (
+      <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-16 text-center">
+        <div className="w-16 h-16 rounded-2xl bg-slate-50 flex items-center justify-center mx-auto mb-4">
+          <PackageOpen className="w-8 h-8 text-slate-300" />
+        </div>
+        <p className="text-slate-700 font-semibold text-lg">
+          No hay tareas para mostrar
+        </p>
+        <p className="text-slate-400 text-sm mt-1 max-w-xs mx-auto">
+          {filtro === "todas"
+            ? "Cuando crees la primera tarea aparecerá aquí automáticamente."
+            : "Prueba seleccionando otro filtro en el panel superior."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 animate-fade-in">
+      {filtradas.map((t) => (
+        <TarjetaTarea
+          key={t.numero}
+          tarea={t}
+          operador={usuarios[t.asignadoA]}
+          asignador={usuarios[t.asignadoPor]}
+        />
+      ))}
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalAutoasignar.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalAutoasignar.tsx
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Loader2, Plus } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { crearTarea } from "@/lib/firestore";
+import { useAuthStore } from "@/store/authStore";
+import type { TipoTarea } from "@/types";
+
+const schema = z.object({
+  titulo: z.string().min(3, "Minimo 3 caracteres"),
+  descripcion: z.string(),
+});
+
+type FormData = z.infer<typeof schema>;
+
+interface Props {
+  abierto: boolean;
+  onCerrar: () => void;
+}
+
+export function ModalAutoasignar({ abierto, onCerrar }: Props) {
+  const { usuario } = useAuthStore();
+  const [enviando, setEnviando] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: { titulo: "", descripcion: "" },
+  });
+
+  async function onSubmit(data: FormData) {
+    if (!usuario) return;
+
+    if (usuario.estatus === "comida") {
+      toast.error("No puedes autoasignarte tareas mientras comes");
+      return;
+    }
+
+    // Determinar tipo y montacargas segun rol
+    const esSupervisor =
+      usuario.rol === "supervisor" || usuario.rol === "admin";
+
+    if (esSupervisor) {
+      // Supervisores y admins no manejan montacargas
+      await crearTareaConTipo(data, "supervisor", "SUPERVISOR");
+    } else {
+      // Operadores deben tener montacargas
+      if (!usuario.montacargasAsignado) {
+        toast.error("Primero asigna tu montacargas en el panel");
+        return;
+      }
+      await crearTareaConTipo(
+        data,
+        "montacargas",
+        usuario.montacargasAsignado
+      );
+    }
+  }
+
+  async function crearTareaConTipo(
+    data: FormData,
+    tipo: TipoTarea,
+    montacargas: string
+  ) {
+    if (!usuario) return;
+    setEnviando(true);
+    try {
+      const numero = await crearTarea({
+        titulo: data.titulo,
+        descripcion: data.descripcion || "",
+        tipo,
+        asignadoA: usuario.uid,
+        asignadoPor: usuario.uid,
+        montacargas,
+        colorTarjeta: usuario.colorTarjeta,
+        autoasignada: true,
+      });
+      toast.success("Tarea " + numero + " autoasignada");
+      reset();
+      onCerrar();
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al crear tarea");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Modal
+      abierto={abierto}
+      onCerrar={onCerrar}
+      titulo="Autoasignarme tarea"
+      subtitulo="Crea una tarea rapida para ti"
+      ancho="md"
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Que vas a hacer?
+          </label>
+          <input
+            type="text"
+            placeholder="Ej. Limpiar pasillo 5"
+            {...register("titulo")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+          />
+          {errors.titulo && (
+            <p className="text-red-500 text-xs mt-1">{errors.titulo.message}</p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Detalles <span className="text-slate-400 font-normal">(opcional)</span>
+          </label>
+          <textarea
+            rows={3}
+            placeholder="Describe brevemente..."
+            {...register("descripcion")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50 resize-none"
+          />
+        </div>
+
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-700">
+          Se asignara a ti mismo ({usuario?.nombre}) con montacargas{" "}
+          <span className="font-mono font-bold">
+            {usuario?.rol === "operador"
+              ? usuario?.montacargasAsignado || "SIN ASIGNAR"
+              : "SUPERVISOR"}
+          </span>
+        </div>
+
+        <div className="flex gap-3 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onCerrar}
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {enviando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
+            Crear
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalCancelarTarea.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalCancelarTarea.tsx
+import { useState } from "react";
+import { toast } from "sonner";
+import { Loader2, XCircle, AlertTriangle } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { doc, updateDoc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import type { Tarea } from "@/types";
+
+interface Props {
+  tarea: Tarea | null;
+  uidActual: string;
+  onCerrar: () => void;
+}
+
+export function ModalCancelarTarea({ tarea, uidActual, onCerrar }: Props) {
+  const [motivo, setMotivo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  if (!tarea) return null;
+
+  async function handleCancelar() {
+    if (motivo.trim().length < 5) {
+      toast.error("El motivo debe tener minimo 5 caracteres");
+      return;
+    }
+
+    setEnviando(true);
+    try {
+      const refActiva = doc(db, "tareas_activas", tarea!.numero);
+      const refHistorico = doc(db, "tareas_historico", tarea!.numero);
+
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(refActiva);
+        if (!snap.exists()) throw new Error("Tarea no encontrada");
+        const t = snap.data() as Tarea;
+
+        const ahora = Date.now();
+        let tiempoFinal = t.tiempoAcumuladoMs;
+        if (t.estatus === "en_ejecucion" && t.ultimoInicioMs) {
+          tiempoFinal += ahora - t.ultimoInicioMs;
+        }
+
+        const cancelada: Tarea = {
+          ...t,
+          estatus: "cancelada",
+          canceladaPor: uidActual,
+          motivoCancelacion: motivo.trim(),
+          finalizadaEn: ahora,
+          tiempoAcumuladoMs: tiempoFinal,
+          ultimoInicioMs: null,
+        };
+
+        tx.set(refHistorico, cancelada);
+        tx.delete(refActiva);
+      });
+
+      toast.success("Tarea " + tarea!.numero + " cancelada");
+      setMotivo("");
+      onCerrar();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al cancelar");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  function handleCerrar() {
+    if (enviando) return;
+    setMotivo("");
+    onCerrar();
+  }
+
+  return (
+    <Modal
+      abierto={!!tarea}
+      onCerrar={handleCerrar}
+      titulo={"Cancelar " + tarea.numero}
+      subtitulo={tarea.titulo}
+      ancho="md"
+    >
+      <div className="p-6 space-y-4">
+        <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <div className="text-xs text-red-800">
+            Esta accion <b>mueve la tarea al historial como cancelada</b>. No se
+            puede deshacer desde aqui.
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Motivo de cancelacion <span className="text-red-500">*</span>
+          </label>
+          <textarea
+            rows={4}
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Ej. Tarea duplicada, cambio de prioridad, error de asignacion..."
+            autoFocus
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-400 resize-none"
+          />
+          <div className="text-xs text-slate-400 mt-1">
+            {motivo.length} caracteres (minimo 5)
+          </div>
+        </div>
+
+        <div className="flex gap-3 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={handleCerrar}
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+          >
+            Volver
+          </button>
+          <button
+            type="button"
+            onClick={handleCancelar}
+            disabled={enviando || motivo.trim().length < 5}
+            className="flex-1 py-2.5 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700 transition disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {enviando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <XCircle className="w-4 h-4" />
+            )}
+            Cancelar tarea
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalCrearTarea.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalCrearTarea.tsx
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Loader2, Plus, Users, UserCog } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { crearTarea } from "@/lib/firestore";
+import { ModalFotoReferencia } from "./ModalFotoReferencia";
+import type { Usuario, TipoTarea } from "@/types";
+import { cn } from "@/lib/utils";
+import { textoLegibleSobre } from "@/lib/colores";
+import { useAuthStore } from "@/store/authStore";
+
+const schema = z.object({
+  titulo: z.string().min(3, "Minimo 3 caracteres"),
+  descripcion: z.string(),
+  asignadoA: z.string().min(1, "Selecciona un usuario"),
+});
+
+type FormData = z.infer<typeof schema>;
+
+interface Props {
+  abierto: boolean;
+  onCerrar: () => void;
+  usuarios: Record<string, Usuario>;
+  tareasActivas: { asignadoA: string }[];
+}
+
+export function ModalCrearTarea({
+  abierto,
+  onCerrar,
+  usuarios,
+  tareasActivas,
+}: Props) {
+  const { usuario } = useAuthStore();
+  const esAdmin = usuario?.rol === "admin";
+  const [enviando, setEnviando] = useState(false);
+  const [fotosReferencia, setFotosReferencia] = useState<string[]>([]);
+  const [tipoSeleccionado, setTipoSeleccionado] = useState<TipoTarea>(
+    "montacargas"
+  );
+
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    reset,
+    formState: { errors },
+  } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: { titulo: "", descripcion: "", asignadoA: "" },
+  });
+
+  const operadorSeleccionado = watch("asignadoA");
+
+  // ============================================================
+  // Logica de filtrado:
+  //  - Admin: puede elegir entre Operador o Supervisor
+  //  - Supervisor: SOLO operadores (los supervisores se autoasignan)
+  // ============================================================
+  const usuariosFiltrados = Object.values(usuarios).filter((u) => {
+    if (esAdmin && tipoSeleccionado === "supervisor") {
+      // Admin: supervisores + admins
+      return (
+        (u.rol === "supervisor" || u.rol === "admin") &&
+        u.estatus === "activo"
+      );
+    }
+    // Admin con tipo montacargas + Supervisor: solo operadores
+    return (
+      u.rol === "operador" &&
+      u.estatus === "activo" &&
+      u.montacargasAsignado
+    );
+  });
+
+  function contarTareasDe(uid: string): number {
+    return tareasActivas.filter((t) => t.asignadoA === uid).length;
+  }
+
+  async function onSubmit(data: FormData) {
+    if (!usuario) return;
+    const asignado = usuarios[data.asignadoA];
+    if (!asignado) {
+      toast.error("Usuario no encontrado");
+      return;
+    }
+
+    // Determinar tipo real (admin puede elegir; supervisor siempre es montacargas)
+    const tipoReal: TipoTarea = esAdmin ? tipoSeleccionado : "montacargas";
+
+    const montacargas =
+      tipoReal === "supervisor"
+        ? "SUPERVISOR"
+        : asignado.montacargasAsignado || "";
+
+    if (tipoReal === "montacargas" && !montacargas) {
+      toast.error("El operador no tiene montacargas asignado");
+      return;
+    }
+
+    setEnviando(true);
+    try {
+      const numero = await crearTarea({
+        titulo: data.titulo,
+        descripcion: data.descripcion || "",
+        tipo: tipoReal,
+        asignadoA: data.asignadoA,
+        asignadoPor: usuario.uid,
+        montacargas,
+        colorTarjeta: asignado.colorTarjeta,
+        autoasignada: false,
+        fotosReferencia,
+      });
+      toast.success("Tarea " + numero + " creada");
+      reset();
+      setFotosReferencia([]);
+      onCerrar();
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al crear la tarea");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  function handleCerrar() {
+    if (enviando) return;
+    reset();
+    setFotosReferencia([]);
+    onCerrar();
+  }
+
+  return (
+    <Modal
+      abierto={abierto}
+      onCerrar={handleCerrar}
+      titulo="Nueva tarea"
+      subtitulo={
+        esAdmin
+          ? "Asigna una actividad a un operador o supervisor"
+          : "Asigna una actividad a un operador"
+      }
+      ancho="lg"
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-5">
+        {/* Selector de tipo - SOLO VISIBLE PARA ADMIN */}
+        {esAdmin && (
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Asignar a
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoSeleccionado("montacargas");
+                  setValue("asignadoA", "");
+                }}
+                className={cn(
+                  "flex items-center justify-center gap-2 px-3 py-3 rounded-lg border-2 text-sm font-semibold transition-all",
+                  tipoSeleccionado === "montacargas"
+                    ? "border-brand bg-brand/5 text-brand"
+                    : "border-slate-200 text-slate-600 hover:border-slate-300"
+                )}
+              >
+                <Users className="w-4 h-4" />
+                Operador / Montacargas
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoSeleccionado("supervisor");
+                  setValue("asignadoA", "");
+                }}
+                className={cn(
+                  "flex items-center justify-center gap-2 px-3 py-3 rounded-lg border-2 text-sm font-semibold transition-all",
+                  tipoSeleccionado === "supervisor"
+                    ? "border-brand bg-brand/5 text-brand"
+                    : "border-slate-200 text-slate-600 hover:border-slate-300"
+                )}
+              >
+                <UserCog className="w-4 h-4" />
+                Supervisor / Admin
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Titulo */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Titulo de la tarea
+          </label>
+          <input
+            type="text"
+            placeholder="Ej. Recoger tarimas del pasillo 3"
+            {...register("titulo")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+          />
+          {errors.titulo && (
+            <p className="text-red-500 text-xs mt-1">{errors.titulo.message}</p>
+          )}
+        </div>
+
+        {/* Descripcion */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Descripcion{" "}
+            <span className="text-slate-400 font-normal">(opcional)</span>
+          </label>
+          <textarea
+            rows={3}
+            placeholder="Detalles adicionales..."
+            {...register("descripcion")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50 resize-none"
+          />
+        </div>
+
+        {/* Lista de usuarios */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            {esAdmin && tipoSeleccionado === "supervisor"
+              ? "Asignar a supervisor o admin"
+              : "Asignar a operador"}
+          </label>
+          {usuariosFiltrados.length === 0 ? (
+            <div className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              {esAdmin && tipoSeleccionado === "supervisor"
+                ? "Aun no hay supervisores o admins activos."
+                : "Aun no hay operadores activos con montacargas asignado."}
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {usuariosFiltrados.map((u) => {
+                const seleccionado = operadorSeleccionado === u.uid;
+                const carga = contarTareasDe(u.uid);
+                const color = u.colorTarjeta;
+                return (
+                  <button
+                    type="button"
+                    key={u.uid}
+                    onClick={() => setValue("asignadoA", u.uid)}
+                    className={cn(
+                      "w-full flex items-center gap-3 p-2.5 rounded-lg border-2 transition-all text-left",
+                      seleccionado
+                        ? "border-brand bg-brand/5"
+                        : "border-slate-200 hover:border-slate-300"
+                    )}
+                  >
+                    <div
+                      className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm shrink-0"
+                      style={{
+                        backgroundColor: color,
+                        color: textoLegibleSobre(color),
+                      }}
+                    >
+                      {u.nombre
+                        .split(" ")
+                        .map((n) => n[0])
+                        .slice(0, 2)
+                        .join("")
+                        .toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-sm text-slate-900 truncate">
+                        {u.nombre}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {u.rol === "operador"
+                          ? u.montacargasAsignado || "Sin monta"
+                          : u.rol === "admin"
+                          ? "Admin"
+                          : "Supervisor"}
+                      </div>
+                    </div>
+                    <div
+                      className={cn(
+                        "text-xs font-bold px-2 py-1 rounded-full",
+                        carga === 0
+                          ? "bg-green-100 text-green-700"
+                          : carga <= 2
+                          ? "bg-amber-100 text-amber-700"
+                          : "bg-red-100 text-red-700"
+                      )}
+                    >
+                      {carga} {carga === 1 ? "tarea" : "tareas"}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {errors.asignadoA && (
+            <p className="text-red-500 text-xs mt-1">
+              {errors.asignadoA.message}
+            </p>
+          )}
+        </div>
+
+        {/* Fotos de referencia */}
+        <ModalFotoReferencia
+          fotos={fotosReferencia}
+          onChange={setFotosReferencia}
+        />
+
+        {/* Botones */}
+        <div className="flex gap-3 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={handleCerrar}
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={enviando || usuariosFiltrados.length === 0}
+            className="flex-1 py-2.5 rounded-lg bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {enviando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
+            Crear tarea
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalEditarTarea.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalEditarTarea.tsx
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Loader2, Save, UserCog } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { editarTarea } from "@/lib/editarTarea";
+import { cn } from "@/lib/utils";
+import { textoLegibleSobre } from "@/lib/colores";
+import type { Tarea, Usuario } from "@/types";
+
+const schema = z.object({
+  titulo: z.string().min(3, "Minimo 3 caracteres"),
+  descripcion: z.string(),
+  montacargas: z.string().min(1, "Obligatorio"),
+  asignadoA: z.string(),
+});
+
+type FormData = z.infer<typeof schema>;
+
+interface Props {
+  tarea: Tarea | null;
+  usuarios: Record<string, Usuario>;
+  uidActual: string;
+  onCerrar: () => void;
+}
+
+export function ModalEditarTarea({ tarea, usuarios, uidActual, onCerrar }: Props) {
+  const [enviando, setEnviando] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    values: tarea
+      ? {
+          titulo: tarea.titulo,
+          descripcion: tarea.descripcion,
+          montacargas: tarea.montacargas,
+          asignadoA: tarea.asignadoA,
+        }
+      : undefined,
+  });
+
+  if (!tarea) return null;
+
+  const operadorSeleccionado = watch("asignadoA");
+  const puedeReasignar = tarea.asignadoPor === uidActual;
+
+  const operadores = Object.values(usuarios).filter(
+    (u) =>
+      u.rol === "operador" &&
+      u.estatus === "activo" &&
+      u.montacargasAsignado
+  );
+
+  async function onSubmit(data: FormData) {
+    setEnviando(true);
+    try {
+      const reasignado = data.asignadoA !== tarea!.asignadoA;
+      const nuevoOperador = reasignado ? usuarios[data.asignadoA] : null;
+
+      if (reasignado && !nuevoOperador) {
+        toast.error("Operador no valido");
+        setEnviando(false);
+        return;
+      }
+
+      await editarTarea(tarea!.numero, {
+        titulo: data.titulo,
+        descripcion: data.descripcion,
+        montacargas: nuevoOperador
+          ? nuevoOperador.montacargasAsignado ?? data.montacargas
+          : data.montacargas,
+        asignadoA: reasignado ? data.asignadoA : undefined,
+        colorTarjeta: nuevoOperador
+          ? nuevoOperador.colorTarjeta
+          : undefined,
+      });
+
+      toast.success("Tarea actualizada");
+      onCerrar();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al guardar");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Modal
+      abierto={!!tarea}
+      onCerrar={onCerrar}
+      titulo={"Editar " + tarea.numero}
+      subtitulo="Corrige errores de la tarea"
+      ancho="md"
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Titulo
+          </label>
+          <input
+            type="text"
+            {...register("titulo")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+          />
+          {errors.titulo && (
+            <p className="text-red-500 text-xs mt-1">
+              {errors.titulo.message}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Descripcion
+          </label>
+          <textarea
+            rows={3}
+            {...register("descripcion")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50 resize-none"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Montacargas
+          </label>
+          <input
+            type="text"
+            {...register("montacargas")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50 font-mono"
+          />
+          {errors.montacargas && (
+            <p className="text-red-500 text-xs mt-1">
+              {errors.montacargas.message}
+            </p>
+          )}
+        </div>
+
+        {puedeReasignar && (
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+              <UserCog className="w-4 h-4" />
+              Reasignar a
+            </label>
+            <select
+              value={operadorSeleccionado}
+              onChange={(e) =>
+                setValue("asignadoA", e.target.value)
+              }
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+            >
+              {operadores.map((op) => (
+                <option key={op.uid} value={op.uid}>
+                  {op.nombre} {op.noEmpleado ? "· #" + op.noEmpleado : ""}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-slate-400 mt-1">
+              Solo el supervisor que creo la tarea puede reasignarla
+            </p>
+          </div>
+        )}
+
+        <div className="flex gap-3 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onCerrar}
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {enviando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            Guardar
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalExportarExcel.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalExportarExcel.tsx
+import { useState } from "react";
+import { toast } from "sonner";
+import { Loader2, Download, Calendar, FileSpreadsheet } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { exportarTareasExcel } from "@/lib/exportarExcel";
+import { cn } from "@/lib/utils";
+import type { Tarea, Usuario, TipoTarea, EstatusTarea } from "@/types";
+
+interface Props {
+  abierto: boolean;
+  onCerrar: () => void;
+  usuarios: Record<string, Usuario>;
+}
+
+type FiltroTipo = "todas" | TipoTarea;
+type FiltroEstatus = "todas" | EstatusTarea;
+
+export function ModalExportarExcel({ abierto, onCerrar, usuarios }: Props) {
+  const hoy = new Date().toISOString().split("T")[0];
+  const hace7dias = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .split("T")[0];
+
+  const [fechaDesde, setFechaDesde] = useState(hace7dias);
+  const [fechaHasta, setFechaHasta] = useState(hoy);
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>("todas");
+  const [filtroEstatus, setFiltroEstatus] = useState<FiltroEstatus>("todas");
+  const [incluirActivas, setIncluirActivas] = useState(true);
+  const [incluirHistorico, setIncluirHistorico] = useState(true);
+  const [descargando, setDescargando] = useState(false);
+
+  async function handleDescargar() {
+    if (!incluirActivas && !incluirHistorico) {
+      toast.error("Selecciona al menos una fuente de datos");
+      return;
+    }
+
+    // Validar fechas
+    const desde = new Date(fechaDesde + "T00:00:00").getTime();
+    const hasta = new Date(fechaHasta + "T23:59:59").getTime();
+
+    if (desde > hasta) {
+      toast.error("La fecha 'desde' no puede ser mayor que 'hasta'");
+      return;
+    }
+
+    setDescargando(true);
+    try {
+      const todas: Tarea[] = [];
+
+      // Cargar tareas activas
+      if (incluirActivas) {
+        const snapActivas = await getDocs(collection(db, "tareas_activas"));
+        snapActivas.docs.forEach((d) => {
+          const t = d.data() as Tarea;
+          if (!t.tipo) t.tipo = "montacargas";
+          todas.push(t);
+        });
+      }
+
+      // Cargar historico
+      if (incluirHistorico) {
+        const snapHistorico = await getDocs(collection(db, "tareas_historico"));
+        snapHistorico.docs.forEach((d) => {
+          const t = d.data() as Tarea;
+          if (!t.tipo) t.tipo = "montacargas";
+          todas.push(t);
+        });
+      }
+
+      // Filtrar por rango de fechas + tipo + estatus
+      const filtradas = todas.filter((t) => {
+        // Fecha: usar creadaEn
+        if (t.creadaEn < desde || t.creadaEn > hasta) return false;
+
+        // Tipo
+        if (filtroTipo !== "todas" && t.tipo !== filtroTipo) return false;
+
+        // Estatus
+        if (filtroEstatus !== "todas" && t.estatus !== filtroEstatus)
+          return false;
+
+        return true;
+      });
+
+      if (filtradas.length === 0) {
+        toast.error("No hay tareas en ese rango de fechas");
+        return;
+      }
+
+      const titulo = "Tareas_" + fechaDesde + "_a_" + fechaHasta;
+      exportarTareasExcel({
+        tareas: filtradas,
+        usuarios,
+        tipo: "historico",
+        titulo,
+      });
+
+      toast.success("Excel descargado (" + filtradas.length + " tareas)");
+      onCerrar();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al exportar");
+    } finally {
+      setDescargando(false);
+    }
+  }
+
+  function presetRango(dias: number) {
+    const hasta = new Date();
+    const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+    setFechaDesde(desde.toISOString().split("T")[0]);
+    setFechaHasta(hasta.toISOString().split("T")[0]);
+  }
+
+  return (
+    <Modal
+      abierto={abierto}
+      onCerrar={onCerrar}
+      titulo="Descargar Excel"
+      subtitulo="Selecciona el rango y filtros"
+      ancho="md"
+    >
+      <div className="p-6 space-y-5">
+        {/* Presets rapidos */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-2">
+            Rangos rapidos
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => presetRango(0)}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 transition"
+            >
+              Hoy
+            </button>
+            <button
+              type="button"
+              onClick={() => presetRango(7)}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 transition"
+            >
+              Ultimos 7 dias
+            </button>
+            <button
+              type="button"
+              onClick={() => presetRango(30)}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 transition"
+            >
+              Ultimos 30 dias
+            </button>
+            <button
+              type="button"
+              onClick={() => presetRango(90)}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 transition"
+            >
+              Ultimos 90 dias
+            </button>
+          </div>
+        </div>
+
+        {/* Rango de fechas */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Desde
+            </label>
+            <input
+              type="date"
+              value={fechaDesde}
+              onChange={(e) => setFechaDesde(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Hasta
+            </label>
+            <input
+              type="date"
+              value={fechaHasta}
+              onChange={(e) => setFechaHasta(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+            />
+          </div>
+        </div>
+
+        {/* Filtro por tipo */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Tipo de tarea
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { value: "todas", label: "Todas" },
+              { value: "montacargas", label: "Montacargas" },
+              { value: "supervisor", label: "Supervisores" },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setFiltroTipo(opt.value as FiltroTipo)}
+                className={cn(
+                  "px-3 py-2 rounded-lg border-2 text-xs font-semibold transition",
+                  filtroTipo === opt.value
+                    ? "border-brand bg-brand/5 text-brand"
+                    : "border-slate-200 text-slate-600 hover:border-slate-300"
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Filtro por estatus */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Estatus
+          </label>
+          <select
+            value={filtroEstatus}
+            onChange={(e) =>
+              setFiltroEstatus(e.target.value as FiltroEstatus)
+            }
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+          >
+            <option value="todas">Todas</option>
+            <option value="pendiente">Pendientes</option>
+            <option value="en_ejecucion">En ejecucion</option>
+            <option value="pausada">Pausadas</option>
+            <option value="finalizada">Finalizadas</option>
+            <option value="cancelada">Canceladas</option>
+          </select>
+        </div>
+
+        {/* Fuentes de datos */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-2">
+            Incluir
+          </label>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={incluirActivas}
+                onChange={(e) => setIncluirActivas(e.target.checked)}
+                className="w-4 h-4 rounded accent-brand"
+              />
+              <span className="text-sm text-slate-700">
+                Tareas activas (pendientes, en ejecucion, pausadas)
+              </span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={incluirHistorico}
+                onChange={(e) => setIncluirHistorico(e.target.checked)}
+                className="w-4 h-4 rounded accent-brand"
+              />
+              <span className="text-sm text-slate-700">
+                Tareas del historial (finalizadas, canceladas)
+              </span>
+            </label>
+          </div>
+        </div>
+
+        {/* Info */}
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-700 flex items-start gap-2">
+          <FileSpreadsheet className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            El Excel incluye <b>20 columnas</b>: numero, titulo, descripcion,
+            tipo, estatus, montacargas, operador, asignador, fechas, duracion,
+            fotos y mas.
+          </div>
+        </div>
+
+        {/* Botones */}
+        <div className="flex gap-3 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onCerrar}
+            disabled={descargando}
+            className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleDescargar}
+            disabled={descargando}
+            className="flex-1 py-2.5 rounded-lg bg-green-600 text-white font-semibold shadow-lg shadow-green-600/20 hover:bg-green-700 transition disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {descargando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            Descargar Excel
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalFotoReferencia.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalFotoReferencia.tsx
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  Camera,
+  Loader2,
+  X,
+  Plus,
+  Image as ImageIcon,
+} from "lucide-react";
+import { subirImagen, urlOptimizada } from "@/lib/cloudinary";
+import { cn } from "@/lib/utils";
+
+const MAX_FOTOS = 4;
+
+interface Props {
+  fotos: string[];
+  onChange: (fotos: string[]) => void;
+  label?: string;
+}
+
+export function ModalFotoReferencia({
+  fotos,
+  onChange,
+  label = "Fotos de referencia",
+}: Props) {
+  const camaraRef = useRef<HTMLInputElement>(null);
+  const galeriaRef = useRef<HTMLInputElement>(null);
+  const [subiendo, setSubiendo] = useState(false);
+  const [progreso, setProgreso] = useState(0);
+
+  async function handleArchivo(archivo: File) {
+    if (!archivo.type.startsWith("image/")) {
+      toast.error("Solo imagenes");
+      return;
+    }
+    if (archivo.size > 20 * 1024 * 1024) {
+      toast.error("Imagen muy grande (max 20MB)");
+      return;
+    }
+    if (fotos.length >= MAX_FOTOS) {
+      toast.error("Maximo " + MAX_FOTOS + " fotos");
+      return;
+    }
+
+    setSubiendo(true);
+    setProgreso(0);
+    try {
+      const r = await subirImagen(archivo, "tareas/referencias", setProgreso);
+      onChange([...fotos, r.url]);
+      toast.success("Foto " + (fotos.length + 1) + " lista");
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al subir");
+    } finally {
+      setSubiendo(false);
+      setProgreso(0);
+    }
+  }
+
+  function eliminarFoto(idx: number) {
+    onChange(fotos.filter((_, i) => i !== idx));
+  }
+
+  return (
+    <div>
+      <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+        {label} <span className="text-slate-400 font-normal">(opcional, max {MAX_FOTOS})</span>
+      </label>
+
+      {/* Grid de fotos */}
+      {fotos.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+          {fotos.map((f, idx) => (
+            <div
+              key={idx}
+              className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50 group"
+            >
+              <img
+                src={urlOptimizada(f, 300, 200)}
+                alt={"Ref " + (idx + 1)}
+                className="w-full h-20 object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => eliminarFoto(idx)}
+                className="absolute top-1 right-1 p-1 rounded-lg bg-white/90 hover:bg-red-500 hover:text-white text-red-500 shadow"
+              >
+                <X className="w-3 h-3" />
+              </button>
+              <div className="absolute bottom-1 left-1 bg-brand text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                #{idx + 1}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Subiendo */}
+      {subiendo && (
+        <div className="rounded-lg border-2 border-dashed border-brand/40 bg-brand/5 p-4 text-center mb-2">
+          <Loader2 className="w-6 h-6 text-brand animate-spin mx-auto mb-1" />
+          <div className="text-xs font-bold text-brand">
+            Subiendo... {progreso}%
+          </div>
+          <div className="w-full h-1.5 bg-slate-200 rounded-full mt-2 overflow-hidden">
+            <div
+              className="h-full bg-brand transition-all"
+              style={{ width: progreso + "%" }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Botones */}
+      {!subiendo && fotos.length < MAX_FOTOS && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => camaraRef.current?.click()}
+            className={cn(
+              "flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed border-slate-300",
+              "hover:border-brand hover:bg-brand/5 transition group"
+            )}
+          >
+            <Camera className="w-4 h-4 text-slate-400 group-hover:text-brand" />
+            <span className="text-xs font-semibold text-slate-600 group-hover:text-brand">
+              Tomar foto
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => galeriaRef.current?.click()}
+            className={cn(
+              "flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed border-slate-300",
+              "hover:border-brand hover:bg-brand/5 transition group"
+            )}
+          >
+            <ImageIcon className="w-4 h-4 text-slate-400 group-hover:text-brand" />
+            <span className="text-xs font-semibold text-slate-600 group-hover:text-brand">
+              Galería
+            </span>
+          </button>
+        </div>
+      )}
+
+      <input
+        ref={camaraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleArchivo(f);
+          e.target.value = "";
+        }}
+        className="hidden"
+      />
+      <input
+        ref={galeriaRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleArchivo(f);
+          e.target.value = "";
+        }}
+        className="hidden"
+      />
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalReasignar.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ModalReasignar.tsx
+import { useState } from "react";
+import { toast } from "sonner";
+import { Loader2, UserCog } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { doc, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import type { Tarea, Usuario } from "@/types";
+import { cn } from "@/lib/utils";
+import { textoLegibleSobre } from "@/lib/colores";
+
+interface Props {
+  tarea: Tarea | null;
+  usuarios: Record<string, Usuario>;
+  uidActual: string;
+  onCerrar: () => void;
+}
+
+export function ModalReasignar({ tarea, usuarios, uidActual, onCerrar }: Props) {
+  const [enviando, setEnviando] = useState(false);
+  const [seleccionado, setSeleccionado] = useState<string>("");
+
+  if (!tarea) return null;
+
+  // Capturar en constantes locales para que TS no se queje
+  const numeroTarea = tarea.numero;
+  const asignadoPorTarea = tarea.asignadoPor;
+  const asignadoATarea = tarea.asignadoA;
+
+  const puedeReasignar = asignadoPorTarea === uidActual;
+
+  const operadores = Object.values(usuarios).filter(
+    (u) =>
+      u.rol === "operador" &&
+      u.estatus === "activo" &&
+      u.uid !== asignadoATarea &&
+      u.montacargasAsignado
+  );
+
+  async function handleReasignar() {
+    if (!seleccionado) {
+      toast.error("Selecciona un operador");
+      return;
+    }
+    const nuevo = usuarios[seleccionado];
+    if (!nuevo) return;
+
+    setEnviando(true);
+    try {
+      await updateDoc(doc(db, "tareas_activas", numeroTarea), {
+        asignadoA: nuevo.uid,
+        montacargas: nuevo.montacargasAsignado,
+        colorTarjeta: nuevo.colorTarjeta,
+      });
+      toast.success("Tarea reasignada a " + nuevo.nombre);
+      onCerrar();
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al reasignar");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Modal
+      abierto={!!tarea}
+      onCerrar={onCerrar}
+      titulo={"Reasignar " + numeroTarea}
+      subtitulo={tarea.titulo}
+      ancho="md"
+    >
+      <div className="p-6 space-y-4">
+        {!puedeReasignar ? (
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
+            Solo el supervisor que asigno esta tarea puede reasignarla.
+          </div>
+        ) : (
+          <>
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-2">
+                Nuevo operador
+              </label>
+              {operadores.length === 0 ? (
+                <div className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                  No hay otros operadores disponibles con montacargas asignado.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {operadores.map((op) => (
+                    <button
+                      type="button"
+                      key={op.uid}
+                      onClick={() => setSeleccionado(op.uid)}
+                      className={cn(
+                        "w-full flex items-center gap-3 p-2.5 rounded-lg border-2 transition-all text-left",
+                        seleccionado === op.uid
+                          ? "border-brand bg-brand/5"
+                          : "border-slate-200 hover:border-slate-300"
+                      )}
+                    >
+                      <div
+                        className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm shrink-0"
+                        style={{
+                          backgroundColor: op.colorTarjeta,
+                          color: textoLegibleSobre(op.colorTarjeta),
+                        }}
+                      >
+                        {op.nombre
+                          .split(" ")
+                          .map((n) => n[0])
+                          .slice(0, 2)
+                          .join("")
+                          .toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-sm text-slate-900 truncate">
+                          {op.nombre}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {op.montacargasAsignado}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={onCerrar}
+                disabled={enviando}
+                className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleReasignar}
+                disabled={enviando || !seleccionado}
+                className="flex-1 py-2.5 rounded-lg bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {enviando ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <UserCog className="w-4 h-4" />
+                )}
+                Reasignar
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaMetricas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\PaginaMetricas.tsx
+import { useTareasActivas } from "@/hooks/useTareasActivas";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { useHistorialPaginado } from "@/hooks/useHistorialPaginado";
+import { useMetricas } from "@/hooks/useMetricas";
+import { AlertaRezagadas } from "./AlertaRezagadas";
+import { ReporteMontacargas } from "./ReporteMontacargas";
+import { formatDuracion } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+import {
+  Loader2,
+  TrendingUp,
+  Clock,
+  CheckCircle2,
+  User as UserIcon,
+  Award,
+  BarChart3,
+  AlertTriangle,
+  Zap,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+
+export function PaginaMetricas() {
+  const { tareas, cargando: cargandoTareas } = useTareasActivas();
+  const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
+  const { items: historial, cargarMas } = useHistorialPaginado();
+  const [rangoDias, setRangoDias] = useState<1 | 7 | 30>(1);
+
+  useEffect(() => {
+    cargarMas();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const historialRango = useMemo(() => {
+    const limite =
+      Date.now() - rangoDias * 24 * 60 * 60 * 1000;
+    return historial.filter(
+      (t) => t.finalizadaEn && t.finalizadaEn >= limite
+    );
+  }, [historial, rangoDias]);
+
+  const tareasParaMetricas = useMemo(
+    () => [...tareas, ...historialRango],
+    [tareas, historialRango]
+  );
+
+  const metricas = useMetricas(tareasParaMetricas, usuarios);
+
+  if (cargandoTareas || cargandoUsuarios) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="w-8 h-8 animate-spin text-brand" />
+      </div>
+    );
+  }
+
+  const maxTareas = Math.max(
+    1,
+    ...metricas.porOperador.map((o) => o.tareas)
+  );
+  const maxAuto = Math.max(
+    1,
+    ...metricas.topAutoasignadas.map((o) => o.autoasignadas)
+  );
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+      <div>
+        <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+          <BarChart3 className="w-8 h-8 text-slate-400" />
+          Metricas
+        </h1>
+        <p className="text-slate-500 mt-1">
+          Rendimiento del dia ·{" "}
+          {new Date().toLocaleDateString("es-MX", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          })}
+        </p>
+      </div>
+
+      <AlertaRezagadas tareas={metricas.tareasRezagadas} usuarios={usuarios} />
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          label="Tareas hoy"
+          valor={String(metricas.tareasHoy)}
+          icon={TrendingUp}
+          color="text-blue-700"
+          bg="bg-blue-100"
+        />
+        <KpiCard
+          label="Finalizadas"
+          valor={String(metricas.finalizadasHoy)}
+          icon={CheckCircle2}
+          color="text-green-700"
+          bg="bg-green-100"
+        />
+        <KpiCard
+          label="Tiempo total"
+          valor={formatDuracion(metricas.tiempoTotalMs)}
+          icon={Clock}
+          color="text-purple-700"
+          bg="bg-purple-100"
+          esMonospace
+        />
+        <KpiCard
+          label="Tiempo promedio"
+          valor={formatDuracion(metricas.tiempoPromedioMs)}
+          icon={Clock}
+          color="text-amber-700"
+          bg="bg-amber-100"
+          esMonospace
+        />
+      </div>
+
+      {/* Operador top */}
+      {metricas.operadorTop && (
+        <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded-2xl p-5 flex items-center gap-4">
+          <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
+            <Award className="w-7 h-7 text-amber-600" />
+          </div>
+          <div className="flex-1">
+            <div className="text-xs uppercase tracking-wide font-bold text-amber-700">
+              Operador mas activo hoy
+            </div>
+            <div className="text-xl font-bold text-slate-900 mt-0.5">
+              {metricas.operadorTop.nombre}
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-3xl font-bold text-amber-700 tabular-nums">
+              {metricas.operadorTop.tareas}
+            </div>
+            <div className="text-xs text-slate-500">tareas</div>
+          </div>
+        </div>
+      )}
+
+      {/* Ranking autoasignadas */}
+      {metricas.topAutoasignadas.length > 0 && (
+        <div className="bg-gradient-to-br from-violet-50 to-white border border-violet-200 rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-10 h-10 rounded-xl bg-violet-100 flex items-center justify-center">
+              <Zap className="w-5 h-5 text-violet-600" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                Ranking de autoasignadas
+              </h2>
+              <p className="text-xs text-slate-500">
+                Operadores que mas se buscan trabajo solos
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {metricas.topAutoasignadas.map((op, idx) => {
+              const pct = (op.autoasignadas / maxAuto) * 100;
+              const pos = idx + 1;
+              return (
+                <div key={op.uid}>
+                  <div className="flex items-center justify-between text-sm mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={cn(
+                          "w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0",
+                          pos === 1 && "bg-amber-400 text-white",
+                          pos === 2 && "bg-slate-300 text-white",
+                          pos === 3 && "bg-orange-400 text-white",
+                          pos > 3 && "bg-slate-100 text-slate-600"
+                        )}
+                      >
+                        {pos}
+                      </div>
+                      <div
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0"
+                        style={{ backgroundColor: op.color }}
+                      >
+                        {op.nombre
+                          .split(" ")
+                          .map((n) => n[0])
+                          .slice(0, 2)
+                          .join("")
+                          .toUpperCase()}
+                      </div>
+                      <span className="font-semibold text-slate-700">
+                        {op.nombre}
+                      </span>
+                    </div>
+                    <span className="font-bold text-violet-700">
+                      {op.autoasignadas}
+                    </span>
+                  </div>
+                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-violet-500 transition-all"
+                      style={{ width: pct + "%" }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Grafico actividad por operador */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <BarChart3 className="w-5 h-5 text-slate-400" />
+          <h2 className="text-lg font-bold text-slate-900">
+            Actividad por operador (hoy)
+          </h2>
+        </div>
+
+        {metricas.porOperador.length === 0 ? (
+          <p className="text-sm text-slate-400 italic">
+            Sin actividad registrada hoy.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {metricas.porOperador.map((op) => {
+              const pct = (op.tareas / maxTareas) * 100;
+              const pctAuto =
+                op.tareas > 0 ? (op.autoasignadas / op.tareas) * 100 : 0;
+              return (
+                <div key={op.uid}>
+                  <div className="flex items-center justify-between text-sm mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0"
+                        style={{ backgroundColor: op.color }}
+                      >
+                        {op.nombre
+                          .split(" ")
+                          .map((n) => n[0])
+                          .slice(0, 2)
+                          .join("")
+                          .toUpperCase()}
+                      </div>
+                      <span className="font-semibold text-slate-700">
+                        {op.nombre}
+                      </span>
+                      {op.autoasignadas > 0 && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">
+                          {Math.round(pctAuto)}% auto
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="text-slate-500 font-mono">
+                        {formatDuracion(op.tiempoMs)}
+                      </span>
+                      <span className="font-bold text-slate-700 w-8 text-right">
+                        {op.tareas}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex">
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        width: pct + "%",
+                        backgroundColor: op.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Distribucion de estatus */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <DistribucionCard
+          label="En ejecucion"
+          valor={metricas.enEjecucion}
+          total={metricas.tareasHoy}
+          color="bg-blue-500"
+          icon={Clock}
+        />
+        <DistribucionCard
+          label="Pausadas"
+          valor={metricas.pausadas}
+          total={metricas.tareasHoy}
+          color="bg-amber-500"
+          icon={AlertTriangle}
+        />
+        <DistribucionCard
+          label="Pendientes"
+          valor={metricas.pendientes}
+          total={metricas.tareasHoy}
+          color="bg-slate-500"
+          icon={UserIcon}
+        />
+      </div>
+    
+        {/* Reporte por montacargas */}
+        <ReporteMontacargas tareas={tareasParaMetricas} usuarios={usuarios} />
+      </div>
+    );
+}
+
+interface KpiCardProps {
+  label: string;
+  valor: string;
+  icon: typeof TrendingUp;
+  color: string;
+  bg: string;
+  esMonospace?: boolean;
+}
+
+function KpiCard({ label, valor, icon: Icon, color, bg, esMonospace }: KpiCardProps) {
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-card">
+      <div className="flex items-start justify-between mb-2">
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+          {label}
+        </span>
+        <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center", bg)}>
+          <Icon className={cn("w-4 h-4", color)} />
+        </div>
+      </div>
+      <div
+        className={cn(
+          "text-2xl font-bold tabular-nums",
+          color,
+          esMonospace && "font-mono text-xl"
+        )}
+      >
+        {valor}
+      </div>
+    </div>
+  );
+}
+
+interface DistribucionCardProps {
+  label: string;
+  valor: number;
+  total: number;
+  color: string;
+  icon: typeof Clock;
+}
+
+function DistribucionCard({
+  label,
+  valor,
+  total,
+  color,
+  icon: Icon,
+}: DistribucionCardProps) {
+  const pct = total > 0 ? (valor / total) * 100 : 0;
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-4">
+      <div className="flex items-center gap-2 mb-3">
+        <Icon className="w-4 h-4 text-slate-400" />
+        <span className="text-sm font-semibold text-slate-700">{label}</span>
+      </div>
+      <div className="flex items-end justify-between mb-2">
+        <span className="text-3xl font-bold text-slate-900 tabular-nums">
+          {valor}
+        </span>
+        <span className="text-sm text-slate-500 font-semibold">
+          {pct.toFixed(0)}%
+        </span>
+      </div>
+      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+        <div
+          className={cn("h-full rounded-full transition-all", color)}
+          style={{ width: pct + "%" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaReporteSemanal.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\PaginaReporteSemanal.tsx
+import { useEffect, useMemo, useState } from "react";
+import { obtenerTareasEnRango } from "@/lib/reportes";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { useIncidencias } from "@/hooks/useIncidencias";
+import { formatDuracion, formatFecha } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/authStore";
+import {
+  Loader2,
+  Calendar,
+  TrendingUp,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  Truck,
+  Award,
+  Users,
+  AlertTriangle,
+  Activity,
+  BarChart3,
+  Sun,
+  UserCog,
+} from "lucide-react";
+import type { Tarea, TipoTarea } from "@/types";
+
+type RangoResumen = "hoy" | "semana" | "anterior";
+
+export function PaginaReporteSemanal() {
+  const { usuario } = useAuthStore();
+  const { usuarios } = useUsuarios();
+  const { items: incidencias } = useIncidencias();
+  const [rango, setRango] = useState<RangoResumen>("hoy");
+  const [tipoVista, setTipoVista] = useState<TipoTarea>(
+    usuario?.rol === "operador" ? "montacargas" : "montacargas"
+  );
+  const [tareas, setTareas] = useState<Tarea[]>([]);
+  const [cargando, setCargando] = useState(true);
+
+  // Roles que pueden ver la pestana de supervisores
+  const puedeVerSupervisores =
+    usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  // Si el usuario es operador, forzar tipo montacargas
+  useEffect(() => {
+    if (!puedeVerSupervisores) setTipoVista("montacargas");
+  }, [puedeVerSupervisores]);
+
+  // Calcular rangos
+  const { inicio, fin, label } = useMemo(() => {
+    const ahora = new Date();
+
+    if (rango === "hoy") {
+      const inicioHoy = new Date(ahora);
+      inicioHoy.setHours(0, 0, 0, 0);
+      const finHoy = new Date(ahora);
+      finHoy.setHours(23, 59, 59, 999);
+      return {
+        inicio: inicioHoy.getTime(),
+        fin: finHoy.getTime(),
+        label: formatFecha(inicioHoy.getTime()),
+      };
+    }
+
+    const dia = ahora.getDay();
+    const offsetLunes = dia === 0 ? 6 : dia - 1;
+
+    const inicioEstaSemana = new Date(ahora);
+    inicioEstaSemana.setDate(ahora.getDate() - offsetLunes);
+    inicioEstaSemana.setHours(0, 0, 0, 0);
+
+    const finEstaSemana = new Date(inicioEstaSemana);
+    finEstaSemana.setDate(inicioEstaSemana.getDate() + 6);
+    finEstaSemana.setHours(23, 59, 59, 999);
+
+    if (rango === "semana") {
+      return {
+        inicio: inicioEstaSemana.getTime(),
+        fin: finEstaSemana.getTime(),
+        label:
+          formatFecha(inicioEstaSemana.getTime()) +
+          " — " +
+          formatFecha(finEstaSemana.getTime()),
+      };
+    }
+
+    const inicioAnterior = new Date(inicioEstaSemana);
+    inicioAnterior.setDate(inicioEstaSemana.getDate() - 7);
+    const finAnterior = new Date(inicioEstaSemana);
+    finAnterior.setTime(inicioEstaSemana.getTime() - 1);
+    return {
+      inicio: inicioAnterior.getTime(),
+      fin: finAnterior.getTime(),
+      label:
+        formatFecha(inicioAnterior.getTime()) +
+        " — " +
+        formatFecha(finAnterior.getTime()),
+    };
+  }, [rango]);
+
+  useEffect(() => {
+    setCargando(true);
+    obtenerTareasEnRango(inicio, fin)
+      .then((todas) => {
+        // Normalizar tareas viejas (sin tipo)
+        const normalizadas = todas.map((t) => ({
+          ...t,
+          tipo: t.tipo || "montacargas",
+        })) as Tarea[];
+        setTareas(normalizadas);
+      })
+      .catch((e) => console.error(e))
+      .finally(() => setCargando(false));
+  }, [inicio, fin]);
+
+  // Filtrar por tipo
+  const tareasDelTipo = useMemo(
+    () => tareas.filter((t) => t.tipo === tipoVista),
+    [tareas, tipoVista]
+  );
+
+  // Incidencias del rango
+  const incidenciasRango = useMemo(() => {
+    return incidencias.filter(
+      (i) => i.creadaEn >= inicio && i.creadaEn <= fin
+    );
+  }, [incidencias, inicio, fin]);
+
+  // Calcular metricas
+  const metricas = useMemo(() => {
+    const finalizadas = tareasDelTipo.filter((t) => t.estatus === "finalizada");
+    const canceladas = tareasDelTipo.filter((t) => t.estatus === "cancelada");
+    const total = tareasDelTipo.length;
+    const tiempoTotal = tareasDelTipo.reduce(
+      (acc, t) => acc + t.tiempoAcumuladoMs,
+      0
+    );
+    const tiempoPromedio = total > 0 ? tiempoTotal / total : 0;
+
+    // Por usuario
+    const porUsuarioMap = new Map<
+      string,
+      { tareas: number; tiempoMs: number; autoasignadas: number }
+    >();
+    tareasDelTipo.forEach((t) => {
+      const prev = porUsuarioMap.get(t.asignadoA) ?? {
+        tareas: 0,
+        tiempoMs: 0,
+        autoasignadas: 0,
+      };
+      porUsuarioMap.set(t.asignadoA, {
+        tareas: prev.tareas + 1,
+        tiempoMs: prev.tiempoMs + t.tiempoAcumuladoMs,
+        autoasignadas: prev.autoasignadas + (t.autoasignada ? 1 : 0),
+      });
+    });
+    const porUsuario = Array.from(porUsuarioMap.entries())
+      .map(([uid, data]) => ({
+        uid,
+        nombre: usuarios[uid]?.nombre ?? "—",
+        color: usuarios[uid]?.colorTarjeta ?? "#94a3b8",
+        ...data,
+      }))
+      .sort((a, b) => b.tareas - a.tareas);
+
+    // Por "montacargas" (solo para vista montacargas)
+    const porMontaMap = new Map<
+      string,
+      { tareas: number; tiempoMs: number; operadores: Set<string> }
+    >();
+    if (tipoVista === "montacargas") {
+      tareasDelTipo.forEach((t) => {
+        const key = t.montacargas || "Sin asignar";
+        if (!porMontaMap.has(key)) {
+          porMontaMap.set(key, {
+            tareas: 0,
+            tiempoMs: 0,
+            operadores: new Set(),
+          });
+        }
+        const m = porMontaMap.get(key)!;
+        m.tareas++;
+        m.tiempoMs += t.tiempoAcumuladoMs;
+        if (t.asignadoA) m.operadores.add(t.asignadoA);
+      });
+    }
+    const porMontacargas = Array.from(porMontaMap.entries())
+      .map(([monta, data]) => ({
+        montacargas: monta,
+        tareas: data.tareas,
+        tiempoMs: data.tiempoMs,
+        operadores: data.operadores.size,
+      }))
+      .sort((a, b) => b.tareas - a.tareas);
+
+    const tareasLargas = tareasDelTipo
+      .filter((t) => t.tiempoAcumuladoMs >= 60 * 60 * 1000)
+      .sort((a, b) => b.tiempoAcumuladoMs - a.tiempoAcumuladoMs)
+      .slice(0, 10);
+
+    return {
+      total,
+      finalizadas: finalizadas.length,
+      canceladas: canceladas.length,
+      tiempoTotal,
+      tiempoPromedio,
+      porUsuario,
+      porMontacargas,
+      tareasLargas,
+    };
+  }, [tareasDelTipo, usuarios, tipoVista]);
+
+  const maxTareasUsuario = Math.max(
+    1,
+    ...metricas.porUsuario.map((o) => o.tareas)
+  );
+  const maxTareasMonta = Math.max(
+    1,
+    ...metricas.porMontacargas.map((m) => m.tareas)
+  );
+
+  const labelTipo = tipoVista === "montacargas" ? "Montacargas" : "Supervisores";
+  const labelOperador = tipoVista === "montacargas" ? "Operador" : "Supervisor";
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Calendar className="w-8 h-8 text-slate-400" />
+            Resumen
+          </h1>
+          <p className="text-slate-500 mt-1">
+            {label} · {metricas.total} actividades · {labelTipo}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {/* Filtro de rango */}
+          <div className="flex bg-white rounded-xl border border-slate-200 p-1">
+            <button
+              onClick={() => setRango("hoy")}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold transition",
+                rango === "hoy"
+                  ? "bg-brand text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              <Sun className="w-4 h-4" />
+              Hoy
+            </button>
+            <button
+              onClick={() => setRango("semana")}
+              className={cn(
+                "px-3 py-2 rounded-lg text-sm font-semibold transition",
+                rango === "semana"
+                  ? "bg-brand text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              Esta semana
+            </button>
+            <button
+              onClick={() => setRango("anterior")}
+              className={cn(
+                "px-3 py-2 rounded-lg text-sm font-semibold transition",
+                rango === "anterior"
+                  ? "bg-brand text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              Semana pasada
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Filtro por tipo */}
+      {puedeVerSupervisores && (
+        <div className="flex bg-white rounded-xl border border-slate-200 p-1 w-fit">
+          <button
+            onClick={() => setTipoVista("montacargas")}
+            className={cn(
+              "flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition",
+              tipoVista === "montacargas"
+                ? "bg-brand text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-50"
+            )}
+          >
+            <Truck className="w-4 h-4" />
+            Montacargas
+          </button>
+          <button
+            onClick={() => setTipoVista("supervisor")}
+            className={cn(
+              "flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition",
+              tipoVista === "supervisor"
+                ? "bg-brand text-white shadow-sm"
+                : "text-slate-600 hover:bg-slate-50"
+            )}
+          >
+            <UserCog className="w-4 h-4" />
+            Supervisores
+          </button>
+        </div>
+      )}
+
+      {cargando ? (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="w-8 h-8 animate-spin text-brand" />
+        </div>
+      ) : (
+        <>
+          {/* KPIs principales */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <KPI
+              label="Total actividades"
+              valor={String(metricas.total)}
+              icon={Activity}
+              color="text-blue-700"
+              bg="bg-blue-100"
+            />
+            <KPI
+              label="Finalizadas"
+              valor={String(metricas.finalizadas)}
+              icon={CheckCircle2}
+              color="text-green-700"
+              bg="bg-green-100"
+            />
+            <KPI
+              label="Canceladas"
+              valor={String(metricas.canceladas)}
+              icon={XCircle}
+              color="text-red-700"
+              bg="bg-red-100"
+            />
+            <KPI
+              label="Tiempo total"
+              valor={formatDuracion(metricas.tiempoTotal)}
+              icon={Clock}
+              color="text-purple-700"
+              bg="bg-purple-100"
+              mono
+            />
+          </div>
+
+          {/* KPIs secundarios */}
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+            <KPI
+              label="Tiempo promedio"
+              valor={formatDuracion(metricas.tiempoPromedio)}
+              icon={TrendingUp}
+              color="text-amber-700"
+              bg="bg-amber-100"
+              mono
+            />
+            <KPI
+              label="Incidencias"
+              valor={String(incidenciasRango.length)}
+              icon={AlertTriangle}
+              color="text-orange-700"
+              bg="bg-orange-100"
+            />
+            <KPI
+              label={
+                tipoVista === "montacargas"
+                  ? "Montacargas activos"
+                  : "Supervisores activos"
+              }
+              valor={String(
+                tipoVista === "montacargas"
+                  ? metricas.porMontacargas.length
+                  : metricas.porUsuario.length
+              )}
+              icon={tipoVista === "montacargas" ? Truck : UserCog}
+              color="text-slate-700"
+              bg="bg-slate-100"
+            />
+          </div>
+
+          {/* Top usuario */}
+          {metricas.porUsuario.length > 0 && (
+            <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded-2xl p-5 flex items-center gap-4">
+              <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
+                <Award className="w-7 h-7 text-amber-600" />
+              </div>
+              <div className="flex-1">
+                <div className="text-xs uppercase tracking-wide font-bold text-amber-700">
+                  {labelOperador} mas activo
+                </div>
+                <div className="text-xl font-bold text-slate-900 mt-0.5">
+                  {metricas.porUsuario[0].nombre}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-3xl font-bold text-amber-700 tabular-nums">
+                  {metricas.porUsuario[0].tareas}
+                </div>
+                <div className="text-xs text-slate-500">tareas</div>
+              </div>
+            </div>
+          )}
+
+          {/* Actividad por usuario */}
+          <section className="bg-white rounded-2xl border border-slate-200 p-5">
+            <div className="flex items-center gap-2 mb-4">
+              <Users className="w-5 h-5 text-slate-400" />
+              <h2 className="font-bold text-slate-900">
+                Actividad por {labelOperador.toLowerCase()}
+              </h2>
+            </div>
+            {metricas.porUsuario.length === 0 ? (
+              <p className="text-sm text-slate-400 italic">
+                Sin actividad en este rango
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {metricas.porUsuario.map((u) => {
+                  const pct = (u.tareas / maxTareasUsuario) * 100;
+                  const pctAuto =
+                    u.tareas > 0 ? (u.autoasignadas / u.tareas) * 100 : 0;
+                  return (
+                    <div key={u.uid}>
+                      <div className="flex items-center justify-between text-sm mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <div
+                            className="w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0"
+                            style={{ backgroundColor: u.color }}
+                          >
+                            {u.nombre
+                              .split(" ")
+                              .map((n) => n[0])
+                              .slice(0, 2)
+                              .join("")
+                              .toUpperCase()}
+                          </div>
+                          <span className="font-semibold text-slate-700">
+                            {u.nombre}
+                          </span>
+                          {u.autoasignadas > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">
+                              {Math.round(pctAuto)}% auto
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 text-xs">
+                          <span className="text-slate-500 font-mono">
+                            {formatDuracion(u.tiempoMs)}
+                          </span>
+                          <span className="font-bold text-slate-700 w-8 text-right">
+                            {u.tareas}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: pct + "%",
+                            backgroundColor: u.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Actividad por montacargas (solo si es vista montacargas) */}
+          {tipoVista === "montacargas" && (
+            <section className="bg-white rounded-2xl border border-slate-200 p-5">
+              <div className="flex items-center gap-2 mb-4">
+                <Truck className="w-5 h-5 text-slate-400" />
+                <h2 className="font-bold text-slate-900">
+                  Actividad por montacargas
+                </h2>
+              </div>
+              {metricas.porMontacargas.length === 0 ? (
+                <p className="text-sm text-slate-400 italic">
+                  Sin actividad en este rango
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {metricas.porMontacargas.map((m) => {
+                    const pct = (m.tareas / maxTareasMonta) * 100;
+                    return (
+                      <div key={m.montacargas}>
+                        <div className="flex items-center justify-between text-sm mb-1.5">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 rounded-lg bg-brand/10 flex items-center justify-center shrink-0">
+                              <Truck className="w-3.5 h-3.5 text-brand" />
+                            </div>
+                            <span className="font-mono font-semibold text-slate-700">
+                              {m.montacargas}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              {m.operadores} operador
+                              {m.operadores !== 1 ? "es" : ""}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 text-xs">
+                            <span className="text-slate-500 font-mono">
+                              {formatDuracion(m.tiempoMs)}
+                            </span>
+                            <span className="font-bold text-slate-700 w-8 text-right">
+                              {m.tareas}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-blue-500 to-brand transition-all"
+                            style={{ width: pct + "%" }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Top tareas largas */}
+          {metricas.tareasLargas.length > 0 && (
+            <section className="bg-white rounded-2xl border border-slate-200 p-5">
+              <div className="flex items-center gap-2 mb-4">
+                <Clock className="w-5 h-5 text-red-500" />
+                <h2 className="font-bold text-slate-900">
+                  Top tareas largas (mayor a 1 hora)
+                </h2>
+              </div>
+              <div className="space-y-2">
+                {metricas.tareasLargas.map((t) => (
+                  <div
+                    key={t.numero}
+                    className="flex items-center justify-between gap-3 bg-red-50 rounded-lg p-2.5 border border-red-100"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-xs font-bold text-red-700 shrink-0">
+                        {t.numero}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm text-slate-900 truncate">
+                          {t.titulo}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {usuarios[t.asignadoA]?.nombre ?? "—"} ·{" "}
+                          {t.montacargas}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-red-700 shrink-0">
+                      <Clock className="w-3 h-3" />
+                      <span className="font-mono text-xs font-bold">
+                        {formatDuracion(t.tiempoAcumuladoMs)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Distribucion */}
+          <section className="bg-white rounded-2xl border border-slate-200 p-5">
+            <div className="flex items-center gap-2 mb-4">
+              <BarChart3 className="w-5 h-5 text-slate-400" />
+              <h2 className="font-bold text-slate-900">
+                Distribucion de tareas
+              </h2>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div className="bg-blue-50 rounded-xl p-4 text-center">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-blue-700 mb-1">
+                  Total
+                </div>
+                <div className="text-3xl font-bold text-blue-700 tabular-nums">
+                  {metricas.total}
+                </div>
+              </div>
+              <div className="bg-green-50 rounded-xl p-4 text-center">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-green-700 mb-1">
+                  Finalizadas
+                </div>
+                <div className="text-3xl font-bold text-green-700 tabular-nums">
+                  {metricas.finalizadas}
+                </div>
+              </div>
+              <div className="bg-red-50 rounded-xl p-4 text-center">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-red-700 mb-1">
+                  Canceladas
+                </div>
+                <div className="text-3xl font-bold text-red-700 tabular-nums">
+                  {metricas.canceladas}
+                </div>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface KPIProps {
+  label: string;
+  valor: string;
+  icon: typeof Activity;
+  color: string;
+  bg: string;
+  mono?: boolean;
+}
+
+function KPI({ label, valor, icon: Icon, color, bg, mono }: KPIProps) {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-3">
+      <div className="flex items-start justify-between mb-2">
+        <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+          {label}
+        </span>
+        <div
+          className={cn(
+            "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
+            bg
+          )}
+        >
+          <Icon className={cn("w-3.5 h-3.5", color)} />
+        </div>
+      </div>
+      <div
+        className={cn(
+          "text-2xl font-bold tabular-nums",
+          color,
+          mono && "font-mono text-lg"
+        )}
+      >
+        {valor}
+      </div>
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaTareas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\PaginaTareas.tsx
+import { useMemo, useState } from "react";
+import { useTareasActivas } from "@/hooks/useTareasActivas";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { TarjetaTarea } from "./TarjetaTarea";
+import { ModalCancelarTarea } from "./ModalCancelarTarea";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { cn } from "@/lib/utils";
+import { Loader2, Search, Filter, XCircle, ClipboardList } from "lucide-react";
+import type { EstatusTarea, Tarea } from "@/types";
+
+const estados: { key: EstatusTarea | "todas"; label: string }[] = [
+  { key: "todas", label: "Todas" },
+  { key: "pendiente", label: "Pendientes" },
+  { key: "en_ejecucion", label: "En ejecucion" },
+  { key: "pausada", label: "Pausadas" },
+];
+
+export function PaginaTareas() {
+  const { tareas, cargando: cargandoTareas } = useTareasActivas();
+  const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
+  const { usuario } = useAuthStore();
+
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroEstatus, setFiltroEstatus] = useState<EstatusTarea | "todas">(
+    "todas"
+  );
+  const [filtroOperador, setFiltroOperador] = useState<string>("todos");
+  const [tareaCancelar, setTareaCancelar] = useState<Tarea | null>(null);
+
+  const esSupervisor =
+    usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  const operadores = Object.values(usuarios).filter(
+    (u) => u.rol === "operador"
+  );
+
+  const filtradas = useMemo(() => {
+    return tareas.filter((t) => {
+      if (filtroEstatus !== "todas" && t.estatus !== filtroEstatus) return false;
+      if (filtroOperador !== "todos" && t.asignadoA !== filtroOperador)
+        return false;
+
+      if (busqueda.trim()) {
+        const q = busqueda.toLowerCase();
+        const operadorNombre = usuarios[t.asignadoA]?.nombre.toLowerCase() ?? "";
+        return (
+          t.numero.toLowerCase().includes(q) ||
+          t.titulo.toLowerCase().includes(q) ||
+          t.descripcion.toLowerCase().includes(q) ||
+          t.montacargas.toLowerCase().includes(q) ||
+          operadorNombre.includes(q)
+        );
+      }
+      return true;
+    });
+  }, [tareas, filtroEstatus, filtroOperador, busqueda, usuarios]);
+
+  if (cargandoTareas || cargandoUsuarios || !usuario) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="w-8 h-8 animate-spin text-brand" />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <ClipboardList className="w-8 h-8 text-slate-400" />
+            Tareas
+          </h1>
+          <p className="text-slate-500 mt-1">
+            {filtradas.length} de {tareas.length} tareas activas
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por numero, titulo, operador, montacargas..."
+              className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand/40"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-4">
+            <div className="flex-1 min-w-[200px]">
+              <div className="flex items-center gap-1.5 mb-2">
+                <Filter className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Estatus
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {estados.map((e) => (
+                  <button
+                    key={e.key}
+                    onClick={() => setFiltroEstatus(e.key)}
+                    className={cn(
+                      "px-3 py-1.5 rounded-lg text-xs font-semibold transition border",
+                      filtroEstatus === e.key
+                        ? "bg-brand text-white border-brand"
+                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                    )}
+                  >
+                    {e.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 min-w-[200px]">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                Operador
+              </div>
+              <select
+                value={filtroOperador}
+                onChange={(e) => setFiltroOperador(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand/40"
+              >
+                <option value="todos">Todos los operadores</option>
+                {operadores.map((op) => (
+                  <option key={op.uid} value={op.uid}>
+                    {op.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {filtradas.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-16 text-center">
+            <ClipboardList className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+            <p className="text-slate-700 font-semibold">Sin resultados</p>
+            <p className="text-slate-400 text-sm mt-1">
+              Prueba otros filtros o limpia la busqueda.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {filtradas.map((t) => (
+              <div key={t.numero} className="relative group">
+                <TarjetaTarea
+                  tarea={t}
+                  operador={usuarios[t.asignadoA]}
+                  asignador={usuarios[t.asignadoPor]}
+                />
+                {esSupervisor && t.estatus !== "finalizada" && (
+                  <button
+                    onClick={() => setTareaCancelar(t)}
+                    className="absolute top-2 right-2 p-1.5 rounded-lg bg-white/20 hover:bg-red-500/90 text-white opacity-0 group-hover:opacity-100 transition"
+                    title="Cancelar tarea"
+                  >
+                    <XCircle className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <ModalCancelarTarea
+        tarea={tareaCancelar}
+        uidActual={usuario.uid}
+        onCerrar={() => setTareaCancelar(null)}
+      />
+    </>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PanelOperador.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\PanelOperador.tsx
+import { useState } from "react";
+import { useTareasActivas } from "@/hooks/useTareasActivas";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { Dashboard, type FiltroTareas } from "./Dashboard";
+import { ModalAutoasignar } from "./ModalAutoasignar";
+import { ModalCrearIncidencia } from "@/features/incidencias/ModalCrearIncidencia";
+import { BotonComida } from "@/features/comida/BotonComida";
+import { actualizarMontacargas } from "@/features/usuarios/usuariosService";
+import { TarjetaTarea } from "./TarjetaTarea";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { cn } from "@/lib/utils";
+import {
+  Loader2,
+  Plus,
+  AlertTriangle,
+  Truck,
+  Pencil,
+  Coffee,
+} from "lucide-react";
+import type { Tarea, Usuario } from "@/types";
+
+export function PanelOperador() {
+  const { tareas, cargando: cargandoTareas } = useTareasActivas("operador");
+  const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
+  const { usuario } = useAuthStore();
+  const [filtro, setFiltro] = useState<FiltroTareas>("todas");
+  const [modalAuto, setModalAuto] = useState(false);
+  const [modalIncidencia, setModalIncidencia] = useState(false);
+  const [editandoMonta, setEditandoMonta] = useState(false);
+  const [nuevoMonta, setNuevoMonta] = useState(
+    usuario?.montacargasAsignado || ""
+  );
+
+  if (cargandoTareas || cargandoUsuarios || !usuario) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="w-8 h-8 animate-spin text-brand" />
+      </div>
+    );
+  }
+
+  const enComida = usuario.estatus === "comida";
+
+  async function guardarMonta() {
+    if (!usuario) return;
+    try {
+      await actualizarMontacargas(usuario.uid, nuevoMonta.trim() || null);
+      toast.success("Montacargas actualizado");
+      setEditandoMonta(false);
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al guardar");
+    }
+  }
+
+  const tareasOrdenadas = [...tareas].sort((a, b) => {
+    const aMia = a.asignadoA === usuario.uid ? 0 : 1;
+    const bMia = b.asignadoA === usuario.uid ? 0 : 1;
+    if (aMia !== bMia) return aMia - bMia;
+    return a.numero.localeCompare(b.numero);
+  });
+
+  const misTareas = tareas.filter((t) => t.asignadoA === usuario.uid);
+
+  return (
+    <>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+        {enComida && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+            <Coffee className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <div className="font-semibold text-amber-800">
+                Estas en modo comida
+              </div>
+              <div className="text-sm text-amber-700 mt-0.5">
+                Tus tareas activas fueron pausadas automaticamente.
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+              Hola, {usuario.nombre.split(" ")[0]} 👋
+            </h1>
+            <p className="text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+              <span>
+                {new Date().toLocaleDateString("es-MX", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })}
+              </span>
+              <span className="text-slate-300">·</span>
+              <span className="flex items-center gap-1.5">
+                <Truck className="w-4 h-4" />
+                {editandoMonta ? (
+                  <span className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={nuevoMonta}
+                      onChange={(e) => setNuevoMonta(e.target.value)}
+                      placeholder="MONT-01"
+                      autoFocus
+                      className="w-24 px-2 py-0.5 text-sm border border-slate-300 rounded font-mono"
+                    />
+                    <button
+                      onClick={guardarMonta}
+                      className="text-xs font-semibold text-brand"
+                    >
+                      Guardar
+                    </button>
+                    <button
+                      onClick={() => setEditandoMonta(false)}
+                      className="text-xs text-slate-400"
+                    >
+                      X
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => setEditandoMonta(true)}
+                    className="font-mono font-semibold text-slate-700 hover:text-brand flex items-center gap-1"
+                  >
+                    {usuario.montacargasAsignado || "Sin montacargas"}
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                )}
+              </span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <BotonComida />
+            <button
+              onClick={() => setModalIncidencia(true)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 transition"
+            >
+              <AlertTriangle className="w-4 h-4" />
+              <span className="hidden sm:inline">Incidencia</span>
+            </button>
+            <button
+              onClick={() => setModalAuto(true)}
+              disabled={enComida || !usuario.montacargasAsignado}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 transition",
+                enComida || !usuario.montacargasAsignado
+                  ? "opacity-50 cursor-not-allowed"
+                  : "hover:bg-brand-dark"
+              )}
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">Autoasignarme</span>
+            </button>
+          </div>
+        </div>
+
+        <Dashboard
+          tareas={tareas}
+          usuarios={usuarios}
+          filtroActivo={filtro}
+          onFiltroChange={setFiltro}
+        />
+
+        {/* MIS TAREAS con acciones completas */}
+        {misTareas.length > 0 && (
+          <div className="bg-gradient-to-br from-brand/10 to-brand/5 border-2 border-brand/20 rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="font-bold text-slate-900 text-lg">
+                  Mis tareas activas
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Trabaja directo desde aqui
+                </p>
+              </div>
+              <span className="text-2xl font-bold text-brand tabular-nums">
+                {misTareas.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {misTareas.map((t) => (
+                <TarjetaTarea
+                  key={t.numero}
+                  tarea={t}
+                  operador={usuarios[t.asignadoA]}
+                  asignador={usuarios[t.asignadoPor]}
+                  uidActual={usuario.uid}
+                  rolActual={usuario.rol}
+                  mostrarAcciones
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TODAS las tareas (solo lectura + acciones si no son mias y no soy yo) */}
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              Todas las tareas activas
+            </h2>
+            <span className="text-sm text-slate-500">
+              {tareas.length} activas
+            </span>
+          </div>
+          <ListaConAcciones
+            tareas={tareasOrdenadas}
+            usuarios={usuarios}
+            filtro={filtro}
+            uidActual={usuario.uid}
+            rolActual={usuario.rol}
+          />
+        </div>
+      </div>
+
+      <ModalAutoasignar
+        abierto={modalAuto}
+        onCerrar={() => setModalAuto(false)}
+      />
+      <ModalCrearIncidencia
+        abierto={modalIncidencia}
+        onCerrar={() => setModalIncidencia(false)}
+        tareasActivas={tareas}
+      />
+    </>
+  );
+}
+
+interface ListaProps {
+  tareas: Tarea[];
+  usuarios: Record<string, Usuario>;
+  filtro: FiltroTareas;
+  uidActual: string;
+  rolActual: string;
+}
+
+function ListaConAcciones({
+  tareas,
+  usuarios,
+  filtro,
+  uidActual,
+  rolActual,
+}: ListaProps) {
+  const filtradas =
+    filtro === "todas" ? tareas : tareas.filter((t) => t.estatus === filtro);
+
+  if (filtradas.length === 0) {
+    return (
+      <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
+        <p className="text-slate-500 font-medium">No hay tareas para mostrar</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {filtradas.map((t) => (
+        <TarjetaTarea
+          key={t.numero}
+          tarea={t}
+          operador={usuarios[t.asignadoA]}
+          asignador={usuarios[t.asignadoPor]}
+          uidActual={uidActual}
+          rolActual={rolActual}
+          mostrarAcciones
+        />
+      ))}
+    </div>
+  );
+}
+
+
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PanelSupervisor.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\PanelSupervisor.tsx
+import { useState } from "react";
+import { useTareasActivas } from "@/hooks/useTareasActivas";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { useMetricas } from "@/hooks/useMetricas";
+import { Dashboard, ResumenRapido, type FiltroTareas } from "./Dashboard";
+import { ListaTareas } from "./ListaTareas";
+import { ModalCrearTarea } from "./ModalCrearTarea";
+import { ModalReasignar } from "./ModalReasignar";
+import { ModalEditarTarea } from "./ModalEditarTarea";
+import { ModalAutoasignar } from "./ModalAutoasignar";
+import { ModalCrearIncidencia } from "@/features/incidencias/ModalCrearIncidencia";
+import { AlertaNoVolvieron } from "@/features/comida/AlertaNoVolvieron";
+import { AlertaRezagadas } from "./AlertaRezagadas";
+import { exportarTareasExcel } from "@/lib/exportarExcel";
+import { ModalExportarExcel } from "./ModalExportarExcel";
+import { TarjetaTarea } from "./TarjetaTarea";
+import { Loader2, Plus, AlertTriangle, Zap, Download } from "lucide-react";
+import { useAuthStore } from "@/store/authStore";
+import type { Tarea, Usuario } from "@/types";
+
+export function PanelSupervisor() {
+  const { usuario } = useAuthStore();
+  const { tareas, cargando: cargandoTareas, error } = useTareasActivas(
+    usuario?.rol
+  );
+  const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
+  const [filtro, setFiltro] = useState<FiltroTareas>("todas");
+  const [modalTarea, setModalTarea] = useState(false);
+  const [modalIncidencia, setModalIncidencia] = useState(false);
+  const [modalAutoasignar, setModalAutoasignar] = useState(false);
+  const [modalExcel, setModalExcel] = useState(false);
+  const [tareaReasignar, setTareaReasignar] = useState<Tarea | null>(null);
+  const [tareaEditar, setTareaEditar] = useState<Tarea | null>(null);
+
+  const metricas = useMetricas(tareas, usuarios);
+
+  if (cargandoTareas || cargandoUsuarios || !usuario) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="w-8 h-8 animate-spin text-brand" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-6">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-red-700">
+          Error al cargar tareas: {error}
+        </div>
+      </div>
+    );
+  }
+
+  const esAdmin = usuario.rol === "admin";
+  const esSupervisor = usuario.rol === "supervisor";
+
+  // Mis tareas: solo las que estan asignadas a mi
+  const misTareas = tareas.filter((t) => t.asignadoA === usuario.uid);
+
+  // Ordenadas: mias primero
+  const tareasOrdenadas = [...tareas].sort((a, b) => {
+    const aMia = a.asignadoA === usuario.uid ? 0 : 1;
+    const bMia = b.asignadoA === usuario.uid ? 0 : 1;
+    if (aMia !== bMia) return aMia - bMia;
+    return a.numero.localeCompare(b.numero);
+  });
+
+  const tareasPendientes = tareas.filter((t) => t.estatus !== "finalizada");
+
+  function handleDescargarExcel() {
+    setModalExcel(true);
+  }
+
+  return (
+    <>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+        <AlertaNoVolvieron />
+        <AlertaRezagadas tareas={metricas.tareasRezagadas} usuarios={usuarios} />
+
+        {/* Header */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+              Hola, {usuario.nombre.split(" ")[0]} 👋
+            </h1>
+            <p className="text-slate-500 mt-1">
+              {esAdmin ? "Vista de administrador" : "Vista de supervisor"} ·{" "}
+              {new Date().toLocaleDateString("es-MX", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              })}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+  <button
+              onClick={() => setModalExcel(true)}
+              disabled={tareas.length === 0}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-green-300 hover:bg-green-50 hover:text-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+              title="Descargar Excel con todas las tareas"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden sm:inline">Excel</span>
+            </button>
+            
+            <button
+              onClick={() => setModalIncidencia(true)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 transition"
+            >
+              <AlertTriangle className="w-4 h-4" />
+              <span className="hidden sm:inline">Incidencia</span>
+            </button>
+
+            {/* Supervisor puede autoasignarse */}
+            {(esSupervisor || esAdmin) && (
+              <button
+                onClick={() => setModalAutoasignar(true)}
+                disabled={usuario.estatus === "comida"}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
+              >
+                <Zap className="w-4 h-4" />
+                <span className="hidden sm:inline">Autoasignarme</span>
+              </button>
+            )}
+
+            {/* Admin y supervisor pueden crear tareas (supervisor solo de tipo supervisor) */}
+            {(esAdmin || esSupervisor) && (
+              <button
+                onClick={() => setModalTarea(true)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">Nueva tarea</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Dashboard + Resumen */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr,auto] gap-4">
+          <Dashboard
+            tareas={tareas}
+            usuarios={usuarios}
+            filtroActivo={filtro}
+            onFiltroChange={setFiltro}
+          />
+          <div className="hidden lg:block">
+            <ResumenRapido tareas={tareas} />
+          </div>
+        </div>
+
+        {/* MIS TAREAS */}
+        {misTareas.length > 0 && (
+          <section className="bg-gradient-to-br from-brand/10 to-brand/5 border-2 border-brand/20 rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="font-bold text-slate-900 text-lg">
+                  Mis tareas activas
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Trabaja directo desde aqui
+                </p>
+              </div>
+              <span className="text-2xl font-bold text-brand tabular-nums">
+                {misTareas.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {misTareas.map((t) => (
+                <TarjetaTarea
+                  key={t.numero}
+                  tarea={t}
+                  operador={usuarios[t.asignadoA]}
+                  asignador={usuarios[t.asignadoPor]}
+                  uidActual={usuario.uid}
+                  rolActual={usuario.rol}
+                  mostrarAcciones
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* TODAS LAS TAREAS */}
+        <section>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              {filtro === "todas"
+                ? esAdmin
+                  ? "Todas las tareas"
+                  : "Tareas de supervisores"
+                : `Tareas · ${
+                    {
+                      pendiente: "Pendientes",
+                      en_ejecucion: "En ejecucion",
+                      pausada: "Pausadas",
+                      finalizada: "Finalizadas",
+                    }[filtro]
+                  }`}
+            </h2>
+            <span className="text-sm text-slate-500">
+              {tareas.length} activas
+            </span>
+          </div>
+          <ListaTareasConAcciones
+            tareas={tareasOrdenadas}
+            usuarios={usuarios}
+            filtro={filtro}
+            uidActual={usuario.uid}
+            rolActual={usuario.rol}
+            esAdmin={esAdmin}
+            onEditar={(t) => setTareaEditar(t)}
+            onReasignar={(t) => setTareaReasignar(t)}
+          />
+        </section>
+      </div>
+
+      {/* Modales */}
+      <ModalCrearTarea
+        abierto={modalTarea}
+        onCerrar={() => setModalTarea(false)}
+        usuarios={usuarios}
+        tareasActivas={tareasPendientes}
+      />
+      <ModalAutoasignar
+        abierto={modalAutoasignar}
+        onCerrar={() => setModalAutoasignar(false)}
+      />
+      <ModalCrearIncidencia
+        abierto={modalIncidencia}
+        onCerrar={() => setModalIncidencia(false)}
+        tareasActivas={tareas}
+      />
+      <ModalReasignar
+        tarea={tareaReasignar}
+        usuarios={usuarios}
+        uidActual={usuario.uid}
+        onCerrar={() => setTareaReasignar(null)}
+      />
+      <ModalEditarTarea
+        tarea={tareaEditar}
+        usuarios={usuarios}
+        uidActual={usuario.uid}
+        onCerrar={() => setTareaEditar(null)}
+      />
+      <ModalExportarExcel
+        abierto={modalExcel}
+        onCerrar={() => setModalExcel(false)}
+        usuarios={usuarios}
+      />
+    </>
+  );
+}
+
+interface ListaProps {
+  tareas: Tarea[];
+  usuarios: Record<string, Usuario>;
+  filtro: FiltroTareas;
+  uidActual: string;
+  rolActual: string;
+  esAdmin: boolean;
+  onEditar: (t: Tarea) => void;
+  onReasignar: (t: Tarea) => void;
+}
+
+function ListaTareasConAcciones({
+  tareas,
+  usuarios,
+  filtro,
+  uidActual,
+  rolActual,
+  esAdmin,
+  onEditar,
+  onReasignar,
+}: ListaProps) {
+  const filtradas =
+    filtro === "todas" ? tareas : tareas.filter((t) => t.estatus === filtro);
+
+  if (filtradas.length === 0) {
+    return (
+      <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
+        <p className="text-slate-500 font-medium">No hay tareas para mostrar</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {filtradas.map((t) => {
+        const esMiaPor = t.asignadoPor === uidActual;
+        return (
+          <TarjetaTarea
+            key={t.numero}
+            tarea={t}
+            operador={usuarios[t.asignadoA]}
+            asignador={usuarios[t.asignadoPor]}
+            uidActual={uidActual}
+            rolActual={rolActual}
+            mostrarAcciones
+            puedeEditar={esAdmin || esMiaPor}
+            onEditar={onEditar}
+            puedeReasignar={esAdmin || esMiaPor}
+            onReasignar={() => onReasignar(t)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ReporteMontacargas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\ReporteMontacargas.tsx
+import { useMemo } from "react";
+import { formatDuracion } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+import {
+  Truck,
+  Clock,
+  AlertTriangle,
+  TrendingUp,
+  Activity,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+import { useState } from "react";
+import type { Tarea, Usuario } from "@/types";
+
+interface Props {
+  tareas: Tarea[];
+  usuarios: Record<string, Usuario>;
+}
+
+interface FilaMonta {
+  montacargas: string;
+  operadores: Set<string>;
+  total: number;
+  tiempoTotalMs: number;
+  tiempoPromedioMs: number;
+  largas: Tarea[]; // tareas > 1h
+}
+
+const UMBRAL_LARGA_MS = 60 * 60 * 1000; // 1 hora
+
+export function ReporteMontacargas({ tareas, usuarios }: Props) {
+  const [expandido, setExpandido] = useState<string | null>(null);
+
+  const filas = useMemo<FilaMonta[]>(() => {
+    const mapa = new Map<string, FilaMonta>();
+
+    tareas.forEach((t) => {
+      const key = t.montacargas || "Sin asignar";
+      if (!mapa.has(key)) {
+        mapa.set(key, {
+          montacargas: key,
+          operadores: new Set(),
+          total: 0,
+          tiempoTotalMs: 0,
+          tiempoPromedioMs: 0,
+          largas: [],
+        });
+      }
+      const f = mapa.get(key)!;
+      f.total++;
+      f.tiempoTotalMs += t.tiempoAcumuladoMs;
+      if (t.asignadoA) f.operadores.add(t.asignadoA);
+      if (t.tiempoAcumuladoMs >= UMBRAL_LARGA_MS) {
+        f.largas.push(t);
+      }
+    });
+
+    return Array.from(mapa.values())
+      .map((f) => ({
+        ...f,
+        tiempoPromedioMs: f.total > 0 ? f.tiempoTotalMs / f.total : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+  }, [tareas]);
+
+  const totalTareas = tareas.length;
+  const totalLargas = filas.reduce((acc, f) => acc + f.largas.length, 0);
+  const montaMasActivo =
+    filas.length > 0 ? filas[0].montacargas : null;
+
+  if (filas.length === 0) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+        <Truck className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+        <p className="text-slate-700 font-semibold">
+          No hay actividades registradas
+        </p>
+        <p className="text-slate-400 text-sm mt-1">
+          Cuando los montacargas hagan tareas aparecerán aquí.
+        </p>
+      </div>
+    );
+  }
+
+  const maxTotal = Math.max(...filas.map((f) => f.total));
+
+  return (
+    <div className="space-y-4">
+      {/* KPIs del reporte */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Montacargas activos
+          </div>
+          <div className="text-2xl font-bold text-slate-900 tabular-nums">
+            {filas.length}
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Total actividades
+          </div>
+          <div className="text-2xl font-bold text-slate-900 tabular-nums">
+            {totalTareas}
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Mas activo
+          </div>
+          <div className="text-base font-bold text-brand font-mono">
+            {montaMasActivo ?? "—"}
+          </div>
+        </div>
+        <div
+          className={cn(
+            "rounded-xl border p-3",
+            totalLargas > 0
+              ? "bg-red-50 border-red-200"
+              : "bg-white border-slate-200"
+          )}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wide text-red-700">
+            Tareas &gt; 1 hora
+          </div>
+          <div
+            className={cn(
+              "text-2xl font-bold tabular-nums",
+              totalLargas > 0 ? "text-red-600" : "text-slate-900"
+            )}
+          >
+            {totalLargas}
+          </div>
+        </div>
+      </div>
+
+      {/* Tabla por montacargas */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
+          <Activity className="w-4 h-4 text-slate-400" />
+          <h3 className="font-bold text-slate-700 text-sm">
+            Actividades por montacargas
+          </h3>
+        </div>
+
+        {/* Header tabla (desktop) */}
+        <div className="hidden lg:grid grid-cols-[160px,80px,140px,140px,120px,60px] gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          <div>Montacargas</div>
+          <div className="text-center">Tareas</div>
+          <div className="text-right">Tiempo total</div>
+          <div className="text-right">Promedio</div>
+          <div className="text-center">Largas &gt; 1h</div>
+          <div className="text-center">Ver</div>
+        </div>
+
+        <div className="divide-y divide-slate-100">
+          {filas.map((f) => {
+            const operadoresArr = Array.from(f.operadores)
+              .map((uid) => usuarios[uid]?.nombre ?? "—")
+              .slice(0, 3);
+            const restantes = f.operadores.size - 3;
+            const abierto = expandido === f.montacargas;
+
+            return (
+              <div key={f.montacargas}>
+                <div
+                  className={cn(
+                    "grid grid-cols-1 lg:grid-cols-[160px,80px,140px,140px,120px,60px] gap-3 px-4 py-3 items-center transition",
+                    abierto ? "bg-brand/5" : "hover:bg-slate-50"
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-brand/10 flex items-center justify-center shrink-0">
+                      <Truck className="w-4 h-4 text-brand" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-sm text-slate-900">
+                        {f.montacargas}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {operadoresArr.join(", ")}
+                        {restantes > 0 ? ` +${restantes}` : ""}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-center">
+                    <div className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                      {f.total}
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                      {formatDuracion(f.tiempoTotalMs)}
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="font-mono text-sm text-slate-600 tabular-nums">
+                      {formatDuracion(f.tiempoPromedioMs)}
+                    </div>
+                  </div>
+
+                  <div className="text-center">
+                    {f.largas.length > 0 ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-xs font-bold">
+                        <AlertTriangle className="w-3 h-3" />
+                        {f.largas.length}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">0</span>
+                    )}
+                  </div>
+
+                  <div className="text-center">
+                    <button
+                      onClick={() =>
+                        setExpandido(abierto ? null : f.montacargas)
+                      }
+                      className={cn(
+                        "p-1.5 rounded-lg transition",
+                        abierto
+                          ? "bg-brand/10 text-brand"
+                          : "text-slate-400 hover:text-brand hover:bg-brand/10"
+                      )}
+                      title={abierto ? "Cerrar" : "Ver tareas largas"}
+                    >
+                      {abierto ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Detalle de tareas largas */}
+                {abierto && (
+                  <div className="bg-slate-50 border-t border-slate-200 px-4 py-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-red-700 mb-2 flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" />
+                      Tareas que duraron mas de 1 hora ({f.largas.length})
+                    </div>
+                    {f.largas.length === 0 ? (
+                      <p className="text-sm text-slate-500 italic">
+                        Ninguna tarea excedio 1 hora en este montacargas.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {f.largas.map((t) => (
+                          <div
+                            key={t.numero}
+                            className="flex items-center justify-between gap-3 bg-white rounded-lg p-2 border border-red-100"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono text-xs font-bold text-red-700 shrink-0">
+                                {t.numero}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-sm text-slate-900 truncate">
+                                  {t.titulo}
+                                </div>
+                                <div className="text-[10px] text-slate-500">
+                                  {usuarios[t.asignadoA]?.nombre ?? "—"}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-red-700 shrink-0">
+                              <Clock className="w-3 h-3" />
+                              <span className="font-mono text-xs font-bold">
+                                {formatDuracion(t.tiempoAcumuladoMs)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Grafico de barras */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <TrendingUp className="w-5 h-5 text-slate-400" />
+          <h3 className="font-bold text-slate-900 text-sm">
+            Comparativa de actividades
+          </h3>
+        </div>
+        <div className="space-y-3">
+          {filas.map((f) => {
+            const pct = (f.total / maxTotal) * 100;
+            return (
+              <div key={f.montacargas}>
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-mono font-semibold text-slate-700">
+                    {f.montacargas}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500 font-mono text-[10px]">
+                      {formatDuracion(f.tiempoTotalMs)}
+                    </span>
+                    <span className="font-bold text-slate-700 tabular-nums w-6 text-right">
+                      {f.total}
+                    </span>
+                  </div>
+                </div>
+                <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-blue-500 to-brand transition-all"
+                    style={{ width: pct + "%" }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: TarjetaTarea.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\tareas\TarjetaTarea.tsx
+import { useState } from "react";
+import { useCronometro } from "@/hooks/useCronometro";
+import { formatDuracion, formatFechaInteligente } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+import { textoLegibleSobre } from "@/lib/colores";
+import { urlOptimizada } from "@/lib/cloudinary";
+import type { Tarea, Usuario } from "@/types";
+import { ChipEstatus } from "./ChipEstatus";
+import { IconoMontacargas } from "./IconoMontacargas";
+import { IconoMontacargasAnimado } from "./IconoMontacargasAnimado";
+import { AccionesTarea } from "./AccionesTarea";
+import { ModalVerFoto } from "@/components/ModalVerFoto";
+import {
+  Clock,
+  User as UserIcon,
+  Pencil,
+  ImageOff,
+  Paperclip,
+} from "lucide-react";
+
+interface Props {
+  tarea: Tarea;
+  operador?: Usuario;
+  asignador?: Usuario;
+  uidActual?: string;
+  rolActual?: string;
+  mostrarAcciones?: boolean;
+  onReasignar?: (numero: string) => void;
+  onEditar?: (tarea: Tarea) => void;
+  puedeReasignar?: boolean;
+  puedeEditar?: boolean;
+}
+
+export function TarjetaTarea({
+  tarea,
+  operador,
+  asignador,
+  uidActual,
+  rolActual = "operador",
+  mostrarAcciones = false,
+  onReasignar,
+  onEditar,
+  puedeReasignar,
+  puedeEditar,
+}: Props) {
+  const [verFoto, setVerFoto] = useState<
+    { tipo: "inicio" } | { tipo: "fin"; idx: number } | { tipo: "ref"; idx: number } | null
+  >(null);
+
+  const corriendo = tarea.estatus === "en_ejecucion";
+  const ms = useCronometro(
+    tarea.ultimoInicioMs,
+    tarea.tiempoAcumuladoMs,
+    corriendo
+  );
+
+  const color = tarea.colorTarjeta || "#64748b";
+  const colorTexto = textoLegibleSobre(color);
+  const esMia = uidActual && tarea.asignadoA === uidActual;
+
+  const tieneFotoInicio = !!tarea.fotoInicio || !!tarea.motivoSinFotoInicio;
+  const fotosFin: string[] = tarea.fotosFin || (tarea.fotoFin ? [tarea.fotoFin] : []);
+  const tieneFotosFin = fotosFin.length > 0 || !!tarea.motivoSinFotoFin;
+  const fotosRef: string[] = tarea.fotosReferencia ?? [];
+  const tieneFotosRef = fotosRef.length > 0;
+
+  return (
+    <>
+      <div
+        className={cn(
+          "group bg-white rounded-2xl border shadow-card hover:shadow-card-hover transition-all overflow-hidden flex flex-col",
+          esMia
+            ? "border-2 border-brand/40 ring-2 ring-brand/5"
+            : "border-slate-200"
+        )}
+      >
+        <div
+          className="px-4 py-3 flex items-center justify-between relative overflow-hidden"
+          style={{ backgroundColor: color, color: colorTexto }}
+        >
+          <div className="flex items-center gap-2 relative z-10">
+            {corriendo ? (
+              <IconoMontacargasAnimado size={22} animando duracion={4} />
+            ) : (
+              <IconoMontacargas girando={false} size={22} />
+            )}
+            <span className="font-mono font-bold text-sm tracking-tight">
+              {tarea.numero}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 relative z-10">
+            {esMia && (
+              <span
+                className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                style={{ backgroundColor: "rgba(255,255,255,0.35)" }}
+              >
+                Mia
+              </span>
+            )}
+            <span
+              className="text-[10px] font-bold uppercase tracking-wider opacity-90 px-2 py-0.5 rounded-full"
+              style={{ backgroundColor: "rgba(255,255,255,0.2)" }}
+            >
+              {tarea.montacargas}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3 flex-1 flex flex-col">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-semibold text-sm text-slate-900 leading-snug line-clamp-2">
+              {tarea.titulo}
+            </h3>
+            <ChipEstatus estatus={tarea.estatus} />
+          </div>
+
+          {tarea.descripcion && (
+            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+              {tarea.descripcion}
+            </p>
+          )}
+
+          {/* Fotos de referencia */}
+          {tieneFotosRef && (
+            <div>
+              <div className="flex items-center gap-1 mb-1.5">
+                <Paperclip className="w-3 h-3 text-brand" />
+                <span className="text-[10px] font-bold uppercase tracking-wide text-brand">
+                  Referencia ({fotosRef.length})
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {fotosRef.slice(0, 4).map((f, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setVerFoto({ tipo: "ref", idx })}
+                    className="relative rounded-md overflow-hidden border border-brand/30 hover:border-brand transition aspect-square"
+                  >
+                    <img
+                      src={urlOptimizada(f, 200, 200)}
+                      alt={"Ref " + (idx + 1)}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Fotos inicio/fin */}
+          {(tieneFotoInicio || tieneFotosFin) && (
+            <div className="grid grid-cols-2 gap-2">
+              {tieneFotoInicio && (
+                <button
+                  type="button"
+                  onClick={() => setVerFoto({ tipo: "inicio" })}
+                  className="relative rounded-lg overflow-hidden border border-slate-200 hover:border-brand transition"
+                >
+                  {tarea.fotoInicio ? (
+                    <img
+                      src={urlOptimizada(tarea.fotoInicio, 300, 200)}
+                      alt="Inicio"
+                      className="w-full h-20 object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-20 bg-amber-50 flex flex-col items-center justify-center">
+                      <ImageOff className="w-5 h-5 text-amber-500" />
+                      <span className="text-[9px] font-bold text-amber-700 mt-0.5">
+                        SIN FOTO
+                      </span>
+                    </div>
+                  )}
+                  <span className="absolute bottom-1 left-1 bg-blue-600 text-white text-[9px] font-bold uppercase px-1.5 py-0.5 rounded">
+                    Inicio
+                  </span>
+                </button>
+              )}
+              {tieneFotosFin && (
+                <button
+                  type="button"
+                  onClick={() => setVerFoto({ tipo: "fin", idx: 0 })}
+                  className="relative rounded-lg overflow-hidden border border-slate-200 hover:border-brand transition"
+                >
+                  {fotosFin[0] ? (
+                    <img
+                      src={urlOptimizada(fotosFin[0], 300, 200)}
+                      alt="Fin"
+                      className="w-full h-20 object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-20 bg-amber-50 flex flex-col items-center justify-center">
+                      <ImageOff className="w-5 h-5 text-amber-500" />
+                      <span className="text-[9px] font-bold text-amber-700 mt-0.5">
+                        SIN FOTO
+                      </span>
+                    </div>
+                  )}
+                  <span className="absolute bottom-1 left-1 bg-green-600 text-white text-[9px] font-bold uppercase px-1.5 py-0.5 rounded">
+                    Fin {fotosFin.length > 1 ? `(${fotosFin.length})` : ""}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div
+            className={cn(
+              "flex items-center justify-center gap-2 py-3 rounded-xl transition-colors",
+              corriendo ? "bg-blue-50" : "bg-slate-50"
+            )}
+          >
+            <Clock
+              className={cn(
+                "w-4 h-4",
+                corriendo
+                  ? "text-blue-600 animate-pulse-soft"
+                  : "text-slate-400"
+              )}
+            />
+            <span
+              className={cn(
+                "font-mono text-xl font-bold tabular-nums tracking-tight",
+                corriendo ? "text-blue-700" : "text-slate-700"
+              )}
+            >
+              {formatDuracion(ms)}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 pt-2 border-t border-slate-100">
+            <span className="flex items-center gap-1.5 font-medium">
+              <UserIcon className="w-3 h-3" />
+              {operador?.nombre ?? "—"}
+            </span>
+            {!tarea.autoasignada && asignador && (
+              <span className="text-slate-400">
+                Asignó: {asignador.nombre.split(" ")[0]}
+              </span>
+            )}
+            {tarea.autoasignada && (
+              <span className="text-[10px] font-bold uppercase tracking-wide text-brand bg-brand/10 px-1.5 py-0.5 rounded">
+                Auto
+              </span>
+            )}
+            <span className="ml-auto text-slate-400">
+              {formatFechaInteligente(tarea.creadaEn)}
+            </span>
+          </div>
+
+          {puedeEditar && onEditar && (
+            <button
+              onClick={() => onEditar(tarea)}
+              className="flex items-center justify-center gap-1.5 w-full py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-brand hover:bg-brand/5 transition border border-transparent hover:border-brand/20"
+            >
+              <Pencil className="w-3 h-3" />
+              Editar tarea
+            </button>
+          )}
+
+          {puedeReasignar && onReasignar && !puedeEditar && (
+            <button
+              onClick={() => onReasignar(tarea.numero)}
+              className="flex items-center justify-center gap-1.5 w-full py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-brand hover:bg-brand/5 transition border border-transparent hover:border-brand/20"
+            >
+              <Pencil className="w-3 h-3" />
+              Reasignar
+            </button>
+          )}
+
+          {mostrarAcciones && uidActual && (
+            <div className="pt-2 border-t border-slate-100 mt-auto">
+              <AccionesTarea
+                tarea={tarea}
+                uidActual={uidActual}
+                rolActual={rolActual}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modales de foto */}
+      <ModalVerFoto
+        abierto={verFoto?.tipo === "inicio"}
+        onCerrar={() => setVerFoto(null)}
+        url={tarea.fotoInicio}
+        motivo={tarea.motivoSinFotoInicio}
+        titulo={"Foto de inicio · " + tarea.numero}
+        subtitulo={tarea.titulo}
+      />
+
+      {verFoto?.tipo === "fin" && (
+        <ModalVerFoto
+          abierto={true}
+          onCerrar={() => setVerFoto(null)}
+          url={fotosFin[verFoto.idx]}
+          motivo={null}
+          titulo={"Foto de fin #" + (verFoto.idx + 1) + " · " + tarea.numero}
+          subtitulo={tarea.titulo}
+        />
+      )}
+
+      {verFoto?.tipo === "ref" && (
+        <ModalVerFoto
+          abierto={true}
+          onCerrar={() => setVerFoto(null)}
+          url={fotosRef[verFoto.idx]}
+          motivo={null}
+          titulo={"Foto de referencia #" + (verFoto.idx + 1) + " · " + tarea.numero}
+          subtitulo={tarea.titulo}
+        />
+      )}
+    </>
+  );
+}
+
+

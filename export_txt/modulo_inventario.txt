@@ -1,0 +1,1321 @@
+### ================================================================= 
+MODULO: inventario
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\inventario
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+inventario/
+  |-- ModalCrearProducto.tsx
+  |-- ModalVerHistorial.tsx
+  |-- PaginaInventarioGlobal.tsx
+  |-- PaginaInventarioPersonal.tsx
+  |-- TarjetaProducto.tsx
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalCrearProducto.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\inventario\ModalCrearProducto.tsx
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Loader2, PackagePlus } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import { SelectConNuevo } from "@/components/SelectConNuevo";
+import { crearProducto } from "@/lib/inventario";
+import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/authStore";
+import { useCatalogos } from "@/hooks/useCatalogos";
+import type { UnidadMedida } from "@/types";
+
+const schema = z.object({
+  linea: z.string().min(1, "Selecciona una linea"),
+  descripcion: z.string().min(2, "Minimo 2 caracteres"),
+  unidadMedida: z.enum(["kg", "unidad"]),
+  cantidadInicial: z.string().min(1, "Obligatorio"),
+});
+
+type FormData = z.infer<typeof schema>;
+
+interface Props {
+  abierto: boolean;
+  onCerrar: () => void;
+  onCreado?: () => void;
+}
+
+export function ModalCrearProducto({ abierto, onCerrar, onCreado }: Props) {
+  const { usuario } = useAuthStore();
+  const { catalogos } = useCatalogos();
+  const [enviando, setEnviando] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    reset,
+    formState: { errors },
+  } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      linea: "",
+      descripcion: "",
+      unidadMedida: "kg",
+      cantidadInicial: "",
+    },
+  });
+
+  const lineaSeleccionada = watch("linea");
+  const unidadSeleccionada = watch("unidadMedida");
+
+  async function onSubmit(data: FormData) {
+    if (!usuario) return;
+    if (!usuario.montacargasAsignado) {
+      toast.error("Asigna tu montacargas primero");
+      return;
+    }
+
+    const cant = parseFloat(data.cantidadInicial);
+    if (isNaN(cant) || cant <= 0) {
+      toast.error("Cantidad inicial invalida");
+      return;
+    }
+
+    setEnviando(true);
+    try {
+      await crearProducto({
+        operadorUid: usuario.uid,
+        operadorNombre: usuario.nombre,
+        montacargas: usuario.montacargasAsignado,
+        linea: data.linea,
+        descripcion: data.descripcion.trim(),
+        unidadMedida: data.unidadMedida as UnidadMedida,
+        cantidadInicial: cant,
+      });
+
+      toast.success("Producto agregado a tu inventario");
+      reset();
+      onCreado?.();
+      onCerrar();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al crear producto");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  function handleCerrar() {
+    if (enviando) return;
+    reset();
+    onCerrar();
+  }
+
+  return (
+    <Modal
+      abierto={abierto}
+      onCerrar={handleCerrar}
+      titulo="Nuevo producto"
+      subtitulo="Agrega un producto a tu inventario personal"
+      ancho="md"
+    >
+      <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
+        <SelectConNuevo
+          label="Línea"
+          valor={lineaSeleccionada}
+          onChange={(v) => setValue("linea", v, { shouldValidate: true })}
+          opciones={catalogos.lineas}
+          tipo="lineas"
+          placeholder="Selecciona linea"
+          error={errors.linea?.message}
+          puedeAgregar={usuario?.rol === "admin" || usuario?.rol === "supervisor"}
+        />
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Descripcion del producto
+          </label>
+          <input
+            type="text"
+            placeholder="Ej. Arena silica, Saco cemento"
+            {...register("descripcion")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50"
+          />
+          {errors.descripcion && (
+            <p className="text-red-500 text-xs mt-1">
+              {errors.descripcion.message}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Unidad de medida
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setValue("unidadMedida", "kg", { shouldValidate: true })
+              }
+              className={cn(
+                "px-3 py-2 rounded-lg border-2 text-sm font-semibold transition-all",
+                unidadSeleccionada === "kg"
+                  ? "border-brand bg-brand/5 text-brand"
+                  : "border-slate-200 text-slate-600 hover:border-slate-300"
+              )}
+            >
+              Kilos (kg)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setValue("unidadMedida", "unidad", { shouldValidate: true })
+              }
+              className={cn(
+                "px-3 py-2 rounded-lg border-2 text-sm font-semibold transition-all",
+                unidadSeleccionada === "unidad"
+                  ? "border-brand bg-brand/5 text-brand"
+                  : "border-slate-200 text-slate-600 hover:border-slate-300"
+              )}
+            >
+              Unidades (pz/sacos)
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+            Cantidad inicial ({unidadSeleccionada})
+          </label>
+          <input
+            type="number"
+            step="0.01"
+            placeholder="Ej. 5000"
+            {...register("cantidadInicial")}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50 font-mono"
+          />
+          {errors.cantidadInicial && (
+            <p className="text-red-500 text-xs mt-1">
+              {errors.cantidadInicial.message}
+            </p>
+          )}
+        </div>
+
+        <div className="flex gap-3 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={handleCerrar}
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={enviando}
+            className="flex-1 py-2.5 rounded-lg bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {enviando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <PackagePlus className="w-4 h-4" />
+            )}
+            Agregar
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModalVerHistorial.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\inventario\ModalVerHistorial.tsx
+import { useEffect, useState } from "react";
+import { Modal } from "@/components/ui/Modal";
+import { obtenerMovimientosProducto } from "@/lib/inventario";
+import { formatFecha, formatHora } from "@/lib/tiempo";
+import { Loader2, PackagePlus, PackageMinus, Clock } from "lucide-react";
+import type { MovimientoInventario, ProductoInventario } from "@/types";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  producto: ProductoInventario | null;
+  onCerrar: () => void;
+}
+
+export function ModalVerHistorial({ producto, onCerrar }: Props) {
+  const [movimientos, setMovimientos] = useState<MovimientoInventario[]>([]);
+  const [cargando, setCargando] = useState(true);
+
+  useEffect(() => {
+    if (!producto) return;
+    setCargando(true);
+    obtenerMovimientosProducto(producto.id, 5)
+      .then(setMovimientos)
+      .catch((e) => console.error(e))
+      .finally(() => setCargando(false));
+  }, [producto]);
+
+  if (!producto) return null;
+
+  const unidadTexto =
+    producto.unidadMedida === "kg" ? "kg" : "pz";
+
+  return (
+    <Modal
+      abierto={!!producto}
+      onCerrar={onCerrar}
+      titulo={"Historial · " + producto.descripcion}
+      subtitulo={
+        producto.linea + " · " + producto.operadorNombre + " · " + producto.montacargas
+      }
+      ancho="lg"
+    >
+      <div className="p-6 space-y-4">
+        {/* Resumen del producto */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="bg-slate-50 rounded-lg p-3">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              Inicial
+            </div>
+            <div className="text-lg font-bold text-slate-700 tabular-nums">
+              {producto.cantidadInicial.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-slate-500">{unidadTexto}</div>
+          </div>
+          <div className="bg-green-50 rounded-lg p-3">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-green-700">
+              Stock actual
+            </div>
+            <div className="text-lg font-bold text-green-700 tabular-nums">
+              {producto.stockActual.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-green-700">{unidadTexto}</div>
+          </div>
+          <div className="bg-brand/5 rounded-lg p-3">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-brand">
+              Total entregado
+            </div>
+            <div className="text-lg font-bold text-brand tabular-nums">
+              {producto.totalEntregado.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-brand">{unidadTexto}</div>
+          </div>
+        </div>
+
+        {/* Lista de movimientos */}
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <Clock className="w-4 h-4 text-slate-400" />
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Ultimos 5 dias
+            </span>
+          </div>
+
+          {cargando ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="w-6 h-6 animate-spin text-brand" />
+            </div>
+          ) : movimientos.length === 0 ? (
+            <div className="bg-slate-50 border border-dashed border-slate-200 rounded-xl p-6 text-center">
+              <p className="text-slate-500 text-sm">
+                Sin movimientos en los ultimos 5 dias
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {movimientos.map((m) => {
+                const esEntrada = m.tipo === "entrada";
+                return (
+                  <div
+                    key={m.id}
+                    className={cn(
+                      "flex items-center gap-3 p-3 rounded-lg border",
+                      esEntrada
+                        ? "bg-blue-50 border-blue-200"
+                        : "bg-amber-50 border-amber-200"
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "w-9 h-9 rounded-lg flex items-center justify-center shrink-0",
+                        esEntrada ? "bg-blue-500" : "bg-amber-500"
+                      )}
+                    >
+                      {esEntrada ? (
+                        <PackagePlus className="w-4 h-4 text-white" />
+                      ) : (
+                        <PackageMinus className="w-4 h-4 text-white" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "text-sm font-bold",
+                            esEntrada ? "text-blue-700" : "text-amber-700"
+                          )}
+                        >
+                          {esEntrada ? "+" : "-"}
+                          {m.cantidad.toLocaleString()} {unidadTexto}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {esEntrada ? "Entrada" : "Entrega"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 truncate">
+                        {m.motivo} · <b>{m.nombre}</b>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xs font-semibold text-slate-700">
+                        {formatHora(m.fecha)}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {formatFecha(m.fecha)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaInventarioGlobal.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\inventario\PaginaInventarioGlobal.tsx
+import { useEffect, useState, useMemo } from "react";
+import {
+  obtenerTodosProductos,
+  limpiarMovimientosViejos,
+  registrarMovimiento,
+  eliminarProducto,
+} from "@/lib/inventario";
+import { ModalVerHistorial } from "./ModalVerHistorial";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { useAuthStore } from "@/store/authStore";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { formatFechaInteligente } from "@/lib/tiempo";
+import {
+  Loader2,
+  Package,
+  Search,
+  Users,
+  Filter,
+  History,
+  Trash2,
+} from "lucide-react";
+import type { ProductoInventario } from "@/types";
+
+export function PaginaInventarioGlobal() {
+  const { usuario } = useAuthStore();
+  const { usuarios } = useUsuarios();
+  const [productos, setProductos] = useState<ProductoInventario[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroOperador, setFiltroOperador] = useState<string>("todos");
+  const [filtroLinea, setFiltroLinea] = useState<string>("todas");
+  const [productoHistorial, setProductoHistorial] =
+    useState<ProductoInventario | null>(null);
+  const [cantidades, setCantidades] = useState<Record<string, string>>({});
+  const [procesando, setProcesando] = useState<string | null>(null);
+
+  const esAdmin =
+    usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  async function cargar() {
+    setCargando(true);
+    try {
+      const items = await obtenerTodosProductos();
+      setProductos(items);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargar();
+    limpiarMovimientosViejos().catch(() => {});
+  }, []);
+
+  const filtrados = useMemo(() => {
+    return productos.filter((p) => {
+      if (filtroOperador !== "todos" && p.operadorUid !== filtroOperador)
+        return false;
+      if (filtroLinea !== "todas" && p.linea !== filtroLinea) return false;
+      if (busqueda.trim()) {
+        const q = busqueda.toLowerCase();
+        return (
+          p.descripcion.toLowerCase().includes(q) ||
+          p.linea.toLowerCase().includes(q) ||
+          p.operadorNombre.toLowerCase().includes(q) ||
+          p.montacargas.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [productos, filtroOperador, filtroLinea, busqueda]);
+
+  const lineas = useMemo(
+    () => Array.from(new Set(productos.map((p) => p.linea))).sort(),
+    [productos]
+  );
+
+  const operadoresConInv = useMemo(() => {
+    const set = new Set<string>();
+    productos.forEach((p) => set.add(p.operadorUid));
+    return Array.from(set)
+      .map((uid) => ({
+        uid,
+        nombre:
+          usuarios[uid]?.nombre ??
+          productos.find((p) => p.operadorUid === uid)?.operadorNombre ??
+          "—",
+      }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  }, [productos, usuarios]);
+
+  async function registrar(p: ProductoInventario, tipo: "entrada" | "salida") {
+    if (!usuario) return;
+    const cant = parseFloat(cantidades[p.id] ?? "");
+    if (isNaN(cant) || cant <= 0) {
+      toast.error("Ingresa una cantidad valida");
+      return;
+    }
+    if (tipo === "salida" && cant > p.stockActual) {
+      toast.error("No hay suficiente stock");
+      return;
+    }
+
+    setProcesando(p.id + "-" + tipo);
+    try {
+      await registrarMovimiento({
+        productoId: p.id,
+        tipo,
+        cantidad: cant,
+        motivo:
+          tipo === "entrada"
+            ? "Entrada desde inventario general"
+            : "Entrega desde inventario general",
+        uid: usuario.uid,
+        nombre: usuario.nombre,
+      });
+      toast.success(
+        (tipo === "entrada" ? "+" : "-") +
+          cant +
+          " " +
+          (p.unidadMedida === "kg" ? "kg" : "pz")
+      );
+      setCantidades((prev) => ({ ...prev, [p.id]: "" }));
+      await cargar();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al registrar");
+    } finally {
+      setProcesando(null);
+    }
+  }
+
+  async function handleEliminar(p: ProductoInventario) {
+    if (
+      !confirm(
+        "Eliminar \"" +
+          p.descripcion +
+          "\" de " +
+          p.operadorNombre +
+          "?\n\nEsta accion no se puede deshacer."
+      )
+    )
+      return;
+    try {
+      await eliminarProducto(p.id);
+      toast.success("Producto eliminado");
+      await cargar();
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al eliminar");
+    }
+  }
+
+  if (!usuario) return null;
+
+  return (
+    <>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Users className="w-8 h-8 text-slate-400" />
+            Inventario general
+          </h1>
+          <p className="text-slate-500 mt-1">
+            {filtrados.length} producto{filtrados.length !== 1 ? "s" : ""} ·{" "}
+            {new Set(filtrados.map((p) => p.operadorUid)).size} operador
+            {new Set(filtrados.map((p) => p.operadorUid)).size !== 1
+              ? "es"
+              : ""}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por descripcion, linea, operador, montacargas..."
+              className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand/40"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-4">
+            <div className="flex-1 min-w-[180px]">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <Users className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Operador
+                </span>
+              </div>
+              <select
+                value={filtroOperador}
+                onChange={(e) => setFiltroOperador(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/20"
+              >
+                <option value="todos">Todos</option>
+                {operadoresConInv.map((o) => (
+                  <option key={o.uid} value={o.uid}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex-1 min-w-[180px]">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <Filter className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Línea
+                </span>
+              </div>
+              <select
+                value={filtroLinea}
+                onChange={(e) => setFiltroLinea(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/20"
+              >
+                <option value="todas">Todas</option>
+                {lineas.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {cargando ? (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="w-8 h-8 animate-spin text-brand" />
+          </div>
+        ) : filtrados.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-16 text-center">
+            <Package className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+            <p className="text-slate-700 font-semibold">
+              No hay inventarios registrados
+            </p>
+            <p className="text-slate-400 text-sm mt-1">
+              Cuando los operadores creen productos aparecerán aquí.
+            </p>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="hidden lg:grid grid-cols-[140px,1fr,120px,120px,180px,80px] gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <div>Operador</div>
+              <div>Producto</div>
+              <div>Linea</div>
+              <div className="text-right">Stock</div>
+              <div className="text-center">Registrar</div>
+              <div className="text-center">Acciones</div>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {filtrados.map((p) => {
+                const op = usuarios[p.operadorUid];
+                const color = op?.colorTarjeta ?? "#64748b";
+                const iniciales = (op?.nombre ?? p.operadorNombre)
+                  .split(" ")
+                  .map((n) => n[0])
+                  .slice(0, 2)
+                  .join("")
+                  .toUpperCase();
+                const unidad = p.unidadMedida === "kg" ? "kg" : "pz";
+                const stockBajo = p.stockActual <= 100;
+                const cant = cantidades[p.id] ?? "";
+
+                return (
+                  <div
+                    key={p.id}
+                    className="grid grid-cols-1 lg:grid-cols-[140px,1fr,120px,120px,180px,80px] gap-3 px-4 py-3 items-center hover:bg-slate-50 transition"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
+                        style={{ backgroundColor: color }}
+                      >
+                        {iniciales}
+                      </div>
+                      <span className="text-xs font-semibold text-slate-700 truncate">
+                        {op?.nombre ?? p.operadorNombre}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 truncate">
+                        {p.descripcion}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Ultimo cambio: {p.ultimoEnModificarNombre}
+                        {p.ultimoEnModificarFecha ? " · " + formatFechaInteligente(p.ultimoEnModificarFecha) : ""}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-brand bg-brand/10 px-2 py-0.5 rounded-full">
+                        {p.linea}
+                      </span>
+                    </div>
+
+                    <div className="text-right">
+                      <div
+                        className={cn(
+                          "font-mono text-base font-bold tabular-nums",
+                          stockBajo ? "text-red-600" : "text-green-700"
+                        )}
+                      >
+                        {p.stockActual.toLocaleString()}{" "}
+                        <span className="text-[10px] font-normal">
+                          {unidad}
+                        </span>
+                      </div>
+                      {p.totalEntregado > 0 && (
+                        <div className="text-[10px] text-slate-400">
+                          -{p.totalEntregado.toLocaleString()} entregado
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={cant}
+                        onChange={(e) =>
+                          setCantidades((prev) => ({
+                            ...prev,
+                            [p.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Cant."
+                        className="w-16 px-2 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 font-mono"
+                      />
+                      <button
+                        onClick={() => registrar(p, "entrada")}
+                        disabled={procesando === p.id + "-entrada" || !cant}
+                        className="w-8 h-8 rounded-lg bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-40 flex items-center justify-center font-bold text-lg leading-none"
+                        title="Sumar"
+                      >
+                        {procesando === p.id + "-entrada" ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          "+"
+                        )}
+                      </button>
+                      <button
+                        onClick={() => registrar(p, "salida")}
+                        disabled={procesando === p.id + "-salida" || !cant}
+                        className="w-8 h-8 rounded-lg bg-brand text-white hover:bg-brand-dark transition disabled:opacity-40 flex items-center justify-center font-bold text-lg leading-none"
+                        title="Restar"
+                      >
+                        {procesando === p.id + "-salida" ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          "−"
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        onClick={() => setProductoHistorial(p)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-brand hover:bg-brand/10 transition"
+                        title="Ver historial"
+                      >
+                        <History className="w-4 h-4" />
+                      </button>
+                      {esAdmin && (
+                        <button
+                          onClick={() => handleEliminar(p)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                          title="Eliminar producto"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <ModalVerHistorial
+        producto={productoHistorial}
+        onCerrar={() => setProductoHistorial(null)}
+      />
+    </>
+  );
+}
+
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaInventarioPersonal.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\inventario\PaginaInventarioPersonal.tsx
+import { useEffect, useState } from "react";
+import { useAuthStore } from "@/store/authStore";
+import {
+  obtenerProductosOperador,
+  limpiarMovimientosViejos,
+  registrarMovimiento,
+  eliminarProducto,
+} from "@/lib/inventario";
+import { ModalCrearProducto } from "./ModalCrearProducto";
+import { ModalVerHistorial } from "./ModalVerHistorial";
+import { toast } from "sonner";
+import { formatFechaInteligente } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+import {
+  Loader2,
+  Plus,
+  Package,
+  AlertCircle,
+  History,
+  Trash2,
+} from "lucide-react";
+import type { ProductoInventario } from "@/types";
+
+export function PaginaInventarioPersonal() {
+  const { usuario } = useAuthStore();
+  const [productos, setProductos] = useState<ProductoInventario[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [productoHistorial, setProductoHistorial] =
+    useState<ProductoInventario | null>(null);
+  const [cantidades, setCantidades] = useState<Record<string, string>>({});
+  const [procesando, setProcesando] = useState<string | null>(null);
+
+  const esAdmin =
+    usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  async function cargar() {
+    if (!usuario) return;
+    setCargando(true);
+    try {
+      const items = await obtenerProductosOperador(usuario.uid);
+      setProductos(items);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargar();
+    limpiarMovimientosViejos().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usuario?.uid]);
+
+  async function registrar(p: ProductoInventario, tipo: "entrada" | "salida") {
+    if (!usuario) return;
+    const cant = parseFloat(cantidades[p.id] ?? "");
+    if (isNaN(cant) || cant <= 0) {
+      toast.error("Ingresa una cantidad valida");
+      return;
+    }
+    if (tipo === "salida" && cant > p.stockActual) {
+      toast.error("No hay suficiente stock");
+      return;
+    }
+
+    setProcesando(p.id + "-" + tipo);
+    try {
+      await registrarMovimiento({
+        productoId: p.id,
+        tipo,
+        cantidad: cant,
+        motivo:
+          tipo === "entrada"
+            ? "Entrada al inventario"
+            : "Entrega desde inventario",
+        uid: usuario.uid,
+        nombre: usuario.nombre,
+      });
+      toast.success(
+        (tipo === "entrada" ? "+" : "-") +
+          cant +
+          " " +
+          (p.unidadMedida === "kg" ? "kg" : "pz")
+      );
+      setCantidades((prev) => ({ ...prev, [p.id]: "" }));
+      await cargar();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al registrar");
+    } finally {
+      setProcesando(null);
+    }
+  }
+
+  async function handleEliminar(p: ProductoInventario) {
+    if (
+      !confirm(
+        "Eliminar \"" + p.descripcion + "\" del inventario?\n\nEsta accion no se puede deshacer."
+      )
+    )
+      return;
+    try {
+      await eliminarProducto(p.id);
+      toast.success("Producto eliminado");
+      await cargar();
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al eliminar");
+    }
+  }
+
+  if (!usuario) return null;
+
+  if (!usuario.montacargasAsignado) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
+          <AlertCircle className="w-12 h-12 text-amber-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-amber-800">
+            Sin montacargas asignado
+          </h2>
+          <p className="text-amber-700 mt-1 text-sm">
+            Asigna tu montacargas en el panel principal antes de usar el
+            inventario.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+              <Package className="w-8 h-8 text-slate-400" />
+              Mi inventario
+            </h1>
+            <p className="text-slate-500 mt-1">
+              {productos.length} producto{productos.length !== 1 ? "s" : ""} en{" "}
+              <span className="font-mono font-semibold">
+                {usuario.montacargasAsignado}
+              </span>
+            </p>
+          </div>
+          <button
+            onClick={() => setModalAbierto(true)}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo producto
+          </button>
+        </div>
+
+        {cargando ? (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="w-8 h-8 animate-spin text-brand" />
+          </div>
+        ) : productos.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-16 text-center">
+            <Package className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+            <p className="text-slate-700 font-semibold">
+              No tienes productos en tu inventario
+            </p>
+            <p className="text-slate-400 text-sm mt-1">
+              Crea el primero con el boton de arriba.
+            </p>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="hidden lg:grid grid-cols-[140px,1fr,120px,120px,180px,80px] gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <div>Linea</div>
+              <div>Producto</div>
+              <div>Unidad</div>
+              <div className="text-right">Stock</div>
+              <div className="text-center">Registrar</div>
+              <div className="text-center">Acciones</div>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {productos.map((p) => {
+                const unidad = p.unidadMedida === "kg" ? "kg" : "pz";
+                const stockBajo = p.stockActual <= 100;
+                const cant = cantidades[p.id] ?? "";
+
+                return (
+                  <div
+                    key={p.id}
+                    className="grid grid-cols-1 lg:grid-cols-[140px,1fr,120px,120px,180px,80px] gap-3 px-4 py-3 items-center hover:bg-slate-50 transition"
+                  >
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-brand bg-brand/10 px-2 py-0.5 rounded-full">
+                        {p.linea}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 truncate">
+                        {p.descripcion}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Ultimo cambio: {p.ultimoEnModificarNombre}
+                        {p.ultimoEnModificarFecha ? " · " + formatFechaInteligente(p.ultimoEnModificarFecha) : ""}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="text-xs text-slate-500">
+                        {p.unidadMedida === "kg" ? "Kilos" : "Unidades"}
+                      </span>
+                    </div>
+
+                    <div className="text-right">
+                      <div
+                        className={cn(
+                          "font-mono text-base font-bold tabular-nums",
+                          stockBajo ? "text-red-600" : "text-green-700"
+                        )}
+                      >
+                        {p.stockActual.toLocaleString()}{" "}
+                        <span className="text-[10px] font-normal">
+                          {unidad}
+                        </span>
+                      </div>
+                      {p.totalEntregado > 0 && (
+                        <div className="text-[10px] text-slate-400">
+                          -{p.totalEntregado.toLocaleString()} entregado
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={cant}
+                        onChange={(e) =>
+                          setCantidades((prev) => ({
+                            ...prev,
+                            [p.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Cant."
+                        className="w-16 px-2 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 font-mono"
+                      />
+                      <button
+                        onClick={() => registrar(p, "entrada")}
+                        disabled={procesando === p.id + "-entrada" || !cant}
+                        className="w-8 h-8 rounded-lg bg-blue-500 text-white hover:bg-blue-600 transition disabled:opacity-40 flex items-center justify-center font-bold text-lg leading-none"
+                        title="Sumar al stock"
+                      >
+                        {procesando === p.id + "-entrada" ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          "+"
+                        )}
+                      </button>
+                      <button
+                        onClick={() => registrar(p, "salida")}
+                        disabled={procesando === p.id + "-salida" || !cant}
+                        className="w-8 h-8 rounded-lg bg-brand text-white hover:bg-brand-dark transition disabled:opacity-40 flex items-center justify-center font-bold text-lg leading-none"
+                        title="Restar del stock"
+                      >
+                        {procesando === p.id + "-salida" ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          "−"
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        onClick={() => setProductoHistorial(p)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-brand hover:bg-brand/10 transition"
+                        title="Ver historial"
+                      >
+                        <History className="w-4 h-4" />
+                      </button>
+                      {esAdmin && (
+                        <button
+                          onClick={() => handleEliminar(p)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                          title="Eliminar producto"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <ModalCrearProducto
+        abierto={modalAbierto}
+        onCerrar={() => setModalAbierto(false)}
+        onCreado={cargar}
+      />
+      <ModalVerHistorial
+        producto={productoHistorial}
+        onCerrar={() => setProductoHistorial(null)}
+      />
+    </>
+  );
+}
+
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: TarjetaProducto.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\inventario\TarjetaProducto.tsx
+import { useState } from "react";
+import { toast } from "sonner";
+import { Loader2, History, Package, PackageMinus, PackagePlus } from "lucide-react";
+import { registrarMovimiento } from "@/lib/inventario";
+import { cn } from "@/lib/utils";
+import type { ProductoInventario } from "@/types";
+import { useAuthStore } from "@/store/authStore";
+
+interface Props {
+  producto: ProductoInventario;
+  onActualizado?: () => void;
+  onVerHistorial?: (p: ProductoInventario) => void;
+  mostrarOperador?: boolean;
+}
+
+export function TarjetaProducto({
+  producto,
+  onActualizado,
+  onVerHistorial,
+  mostrarOperador,
+}: Props) {
+  const { usuario } = useAuthStore();
+  const [cantidadEntregar, setCantidadEntregar] = useState("");
+  const [procesando, setProcesando] = useState(false);
+
+  const unidadTexto =
+    producto.unidadMedida === "kg" ? "kg" : producto.unidadMedida === "unidad" ? "pz" : "";
+
+  async function handleSalida() {
+    if (!usuario) return;
+    const cant = parseFloat(cantidadEntregar);
+    if (isNaN(cant) || cant <= 0) {
+      toast.error("Ingresa una cantidad valida");
+      return;
+    }
+    if (cant > producto.stockActual) {
+      toast.error("No hay suficiente stock");
+      return;
+    }
+
+    setProcesando(true);
+    try {
+      await registrarMovimiento({
+        productoId: producto.id,
+        tipo: "salida",
+        cantidad: cant,
+        motivo: "Entrega desde inventario",
+        uid: usuario.uid,
+        nombre: usuario.nombre,
+      });
+      toast.success("Entrega registrada: " + cant + " " + unidadTexto);
+      setCantidadEntregar("");
+      onActualizado?.();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al registrar");
+    } finally {
+      setProcesando(false);
+    }
+  }
+
+  async function handleEntrada() {
+    if (!usuario) return;
+    const cant = parseFloat(cantidadEntregar);
+    if (isNaN(cant) || cant <= 0) {
+      toast.error("Ingresa una cantidad valida");
+      return;
+    }
+
+    setProcesando(true);
+    try {
+      await registrarMovimiento({
+        productoId: producto.id,
+        tipo: "entrada",
+        cantidad: cant,
+        motivo: "Entrada al inventario",
+        uid: usuario.uid,
+        nombre: usuario.nombre,
+      });
+      toast.success("Entrada registrada: " + cant + " " + unidadTexto);
+      setCantidadEntregar("");
+      onActualizado?.();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al registrar");
+    } finally {
+      setProcesando(false);
+    }
+  }
+
+  const stockBajo =
+    producto.stockActual <= producto.cantidadInicial * 0.2;
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 hover:border-slate-300 transition overflow-hidden">
+      {/* Header */}
+      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-brand bg-brand/10 px-2 py-0.5 rounded-full">
+            {producto.linea}
+          </span>
+          {mostrarOperador && (
+            <span className="text-xs text-slate-500">
+              · {producto.operadorNombre}
+            </span>
+          )}
+        </div>
+        {onVerHistorial && (
+          <button
+            onClick={() => onVerHistorial(producto)}
+            className="text-xs text-slate-500 hover:text-brand flex items-center gap-1 font-semibold"
+          >
+            <History className="w-3 h-3" />
+            Historial
+          </button>
+        )}
+      </div>
+
+      {/* Body */}
+      <div className="p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="font-bold text-slate-900 leading-tight">
+              {producto.descripcion}
+            </h3>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Inicial: {producto.cantidadInicial.toLocaleString()} {unidadTexto}
+            </div>
+          </div>
+          <div className={cn(
+            "text-right shrink-0 px-2.5 py-1.5 rounded-lg",
+            stockBajo ? "bg-red-50" : "bg-green-50"
+          )}>
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              Stock
+            </div>
+            <div className={cn(
+              "text-lg font-extrabold tabular-nums leading-none",
+              stockBajo ? "text-red-600" : "text-green-700"
+            )}>
+              {producto.stockActual.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-slate-500 font-semibold">
+              {unidadTexto}
+            </div>
+          </div>
+        </div>
+
+        {producto.totalEntregado > 0 && (
+          <div className="text-xs text-slate-500 bg-slate-50 rounded-lg px-2 py-1.5 flex items-center justify-between">
+            <span>Total entregado (historico)</span>
+            <span className="font-mono font-bold text-slate-700">
+              {producto.totalEntregado.toLocaleString()} {unidadTexto}
+            </span>
+          </div>
+        )}
+
+        {/* Input de entrega + botones */}
+        <div className="grid grid-cols-[1fr,auto,auto] gap-2 items-stretch">
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={cantidadEntregar}
+            onChange={(e) => setCantidadEntregar(e.target.value)}
+            placeholder={"Cantidad " + unidadTexto}
+            className="px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand/50 font-mono text-sm"
+          />
+          <button
+            onClick={handleEntrada}
+            disabled={procesando || !cantidadEntregar}
+            className="px-3 rounded-lg bg-blue-500 text-white font-semibold hover:bg-blue-600 transition disabled:opacity-50 flex items-center justify-center"
+            title="Registrar entrada"
+          >
+            {procesando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <PackagePlus className="w-4 h-4" />
+            )}
+          </button>
+          <button
+            onClick={handleSalida}
+            disabled={procesando || !cantidadEntregar}
+            className="px-3 rounded-lg bg-brand text-white font-semibold hover:bg-brand-dark transition disabled:opacity-50 flex items-center justify-center"
+            title="Registrar entrega (salida)"
+          >
+            {procesando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <PackageMinus className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+
+        {producto.ultimoEnModificarUid && (
+          <div className="text-[10px] text-slate-400 text-right">
+            Ultimo cambio: {producto.ultimoEnModificarNombre}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+

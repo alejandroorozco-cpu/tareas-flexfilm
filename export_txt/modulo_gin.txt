@@ -1,0 +1,2524 @@
+### ================================================================= 
+MODULO: gin
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+gin/
+  |-- components\DashboardGin.tsx
+  |-- components\MisPendientesGin.tsx
+  |-- components\PendientesGin.tsx
+  |-- PaginaGin.tsx
+  |-- services\ginService.ts
+  |-- utils\ginApi.ts
+  |-- utils\ginCache.ts
+  |-- utils\ginDashApi.ts
+  |-- utils\ginPdf.ts
+  |-- utils\typesGin.ts
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\DashboardGin.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\components\DashboardGin.tsx
+import { useEffect, useMemo, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Download, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import * as XLSX from "xlsx";
+import {
+  listarPendientesGinAgrupados,
+  normalizarTextoGin,
+  type GinPendienteAgrupado,
+} from "../services/ginService";
+
+const PALETA_MOTIVOS = [
+  "#f87171", "#fbbf24", "#60a5fa", "#34d399", "#a78bfa",
+  "#f472b6", "#fb923c", "#22d3ee", "#4ade80", "#e879f9",
+  "#94a3b8", "#facc15", "#38bdf8", "#fb7185", "#84cc16",
+];
+
+function obtenerClaveSemanaISO(fechaStr: string | null): string | null {
+  if (!fechaStr) return null;
+  const d = new Date(fechaStr);
+  if (Number.isNaN(d.getTime())) return null;
+
+  const temp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = temp.getUTCDay() || 7;
+  temp.setUTCDate(temp.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(temp.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((temp.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${temp.getUTCFullYear()}-S${String(weekNo).padStart(2, "0")}`;
+}
+
+function canonizarComprador(nombre: string): string {
+  const norm = normalizarTextoGin(nombre);
+  if (!norm) return "Sin asignar";
+  // Unifica "Ximena Escamilla" con "Ximena Escamilla Moran" para métricas limpias
+  if (norm.startsWith("ximena escamilla")) return "Ximena Escamilla Moran";
+  return nombre.trim();
+}
+
+export function DashboardGin() {
+  const [registros, setRegistros] = useState<GinPendienteAgrupado[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [compradorFiltro, setCompradorFiltro] = useState("Todos");
+
+  const cargarDatos = async () => {
+    setCargando(true);
+    try {
+      const data = await listarPendientesGinAgrupados();
+      setRegistros(data);
+    } catch (e) {
+      toast.error("Error cargando métricas GIN: " + (e as Error).message);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    cargarDatos();
+  }, []);
+
+  const compradoresUnicos = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const r of registros) {
+      const label = canonizarComprador(r.comprador_nombre);
+      const key = normalizarTextoGin(label);
+      if (!mapa.has(key)) mapa.set(key, label);
+    }
+    return Array.from(mapa.values()).sort((a, b) => a.localeCompare(b));
+  }, [registros]);
+
+  const filtrados = useMemo(() => {
+    if (compradorFiltro === "Todos") return registros;
+    const target = normalizarTextoGin(compradorFiltro);
+    return registros.filter((r) => normalizarTextoGin(canonizarComprador(r.comprador_nombre)) === target);
+  }, [registros, compradorFiltro]);
+
+  const metricas = useMemo(() => {
+    const total = filtrados.length;
+    const cerrados = filtrados.filter((r) => r.estatus === "Cerrado").length;
+    const abiertos = total - cerrados;
+    const pctCerrados = total > 0 ? ((cerrados / total) * 100).toFixed(1) : "0.0";
+    const pctAbiertos = total > 0 ? ((abiertos / total) * 100).toFixed(1) : "0.0";
+
+    // Dona Cerrados vs Abiertos
+    const pieEstado = [
+      { name: "Cerrados (con GIN)", value: cerrados, color: "#10b981" },
+      { name: "Abiertos (sin GIN)", value: abiertos, color: "#ef4444" },
+    ];
+
+    // Barras apiladas por comprador (siempre muestra todos para comparar, o el seleccionado)
+    const mapaBuyers = new Map<string, { comprador: string; Cerrados: number; Abiertos: number; Total: number }>();
+    for (const r of filtrados) {
+      const nombre = canonizarComprador(r.comprador_nombre);
+      const key = normalizarTextoGin(nombre);
+      const entry = mapaBuyers.get(key) || { comprador: nombre, Cerrados: 0, Abiertos: 0, Total: 0 };
+      if (r.estatus === "Cerrado") entry.Cerrados += 1;
+      else entry.Abiertos += 1;
+      entry.Total += 1;
+      mapaBuyers.set(key, entry);
+    }
+    const porComprador = Array.from(mapaBuyers.values()).sort((a, b) => b.Total - a.Total);
+
+    // Tendencia semanal y Nuevos vs Cerrados por semana
+    const semanasMap = new Map<string, { week: string; nuevos: number; cerrados: number }>();
+    for (const r of filtrados) {
+      const wIni = obtenerClaveSemanaISO(r.fecha_inicio);
+      if (wIni) {
+        const s = semanasMap.get(wIni) || { week: wIni, nuevos: 0, cerrados: 0 };
+        s.nuevos += 1;
+        semanasMap.set(wIni, s);
+      }
+      if (r.estatus === "Cerrado") {
+        const wCierre = obtenerClaveSemanaISO(r.fecha_cierre || r.fecha_inicio);
+        if (wCierre) {
+          const s = semanasMap.get(wCierre) || { week: wCierre, nuevos: 0, cerrados: 0 };
+          s.cerrados += 1;
+          semanasMap.set(wCierre, s);
+        }
+      }
+    }
+
+    const semanasOrdenadas = Array.from(semanasMap.values()).sort((a, b) => a.week.localeCompare(b.week));
+    let acumAperturas = 0;
+    let acumCierres = 0;
+    const tendenciaSemanal = semanasOrdenadas.map((s) => {
+      acumAperturas += s.nuevos;
+      acumCierres += s.cerrados;
+      return {
+        week: s.week,
+        Nuevos: s.nuevos,
+        CerradosSem: s.cerrados,
+        AcumAperturas: acumAperturas,
+        AcumCierres: acumCierres,
+        Abiertos: Math.max(0, acumAperturas - acumCierres),
+      };
+    });
+
+    // Motivos de pendientes abiertos
+    const motivosMap = new Map<string, number>();
+    for (const r of filtrados) {
+      if (r.estatus === "Pendiente") {
+        const m = r.motivo || "Sin motivo";
+        motivosMap.set(m, (motivosMap.get(m) || 0) + 1);
+      }
+    }
+    const porMotivoAbierto = Array.from(motivosMap.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+
+    return {
+      total,
+      cerrados,
+      abiertos,
+      pctCerrados,
+      pctAbiertos,
+      pieEstado,
+      porComprador,
+      tendenciaSemanal,
+      porMotivoAbierto,
+    };
+  }, [filtrados]);
+
+  const exportarExcel = () => {
+    try {
+      const filasExcel = filtrados.flatMap((p) =>
+        p.partidas.length > 0
+          ? p.partidas.map((it) => ({
+              PEN: p.pen,
+              Estatus: p.estatus,
+              "Fecha Inicio": new Date(p.fecha_inicio).toLocaleDateString("es-MX"),
+              PO: p.po,
+              Proveedor: p.proveedor,
+              Factura: p.factura,
+              "Fecha Factura": p.fecha_factura || "",
+              Codigo: it.codigo,
+              Descripcion: it.descripcion_material,
+              Cantidad: it.cantidad,
+              Unidad: p.unidad,
+              Ubicacion: it.ubicacion,
+              Motivo: p.motivo,
+              Comprador: p.comprador_nombre,
+              "Elaborado Por": p.elaborado_por_nombre,
+              "Comentarios Almacen": p.comentarios_almacen,
+              GINS: p.gins || "",
+              "Comentarios Comprador": p.comentarios_comprador || "",
+              "Fecha Cierre": p.fecha_cierre ? new Date(p.fecha_cierre).toLocaleDateString("es-MX") : "",
+            }))
+          : [
+              {
+                PEN: p.pen,
+                Estatus: p.estatus,
+                "Fecha Inicio": new Date(p.fecha_inicio).toLocaleDateString("es-MX"),
+                PO: p.po,
+                Proveedor: p.proveedor,
+                Factura: p.factura,
+                "Fecha Factura": p.fecha_factura || "",
+                Codigo: "",
+                Descripcion: "",
+                Cantidad: 0,
+                Unidad: p.unidad,
+                Ubicacion: "",
+                Motivo: p.motivo,
+                Comprador: p.comprador_nombre,
+                "Elaborado Por": p.elaborado_por_nombre,
+                "Comentarios Almacen": p.comentarios_almacen,
+                GINS: p.gins || "",
+                "Comentarios Comprador": p.comentarios_comprador || "",
+                "Fecha Cierre": p.fecha_cierre ? new Date(p.fecha_cierre).toLocaleDateString("es-MX") : "",
+              },
+            ]
+      );
+
+      const ws = XLSX.utils.json_to_sheet(filasExcel);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Pendientes_GIN");
+      XLSX.writeFile(wb, `Reporte_GIN_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      toast.success("Excel descargado correctamente");
+    } catch (e) {
+      toast.error("Error al exportar Excel: " + (e as Error).message);
+    }
+  };
+
+  if (cargando) {
+    return (
+      <div className="max-w-6xl mx-auto p-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+          Calculando indicadores y gráficas GIN…
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto p-4 space-y-5">
+      {/* Barra superior de filtros y exportación */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">Analítica y Seguimiento GIN</h2>
+          <p className="text-xs text-slate-500">
+            Métricas calculadas por folio único (PEN) en tiempo real desde Supabase
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={compradorFiltro}
+            onChange={(e) => setCompradorFiltro(e.target.value)}
+            className="border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-violet-500"
+          >
+            <option value="Todos">👥 Todos los compradores</option>
+            {compradoresUnicos.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          <button
+            onClick={cargarDatos}
+            className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700 transition"
+            title="Actualizar datos"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={exportarExcel}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition shadow-sm"
+          >
+            <Download className="w-3.5 h-3.5" /> Descargar Excel
+          </button>
+        </div>
+      </div>
+
+      {/* KPIs principales */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Total Pendientes Únicos
+          </span>
+          <div className="text-3xl font-extrabold text-blue-600 mt-1">{metricas.total}</div>
+          <span className="text-xs text-slate-400">Folios PEN registrados</span>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Cerrados (con GIN)
+          </span>
+          <div className="text-3xl font-extrabold text-emerald-600 mt-1">{metricas.cerrados}</div>
+          <div className="w-full h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden">
+            <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${metricas.pctCerrados}%` }} />
+          </div>
+          <span className="text-xs text-emerald-700 font-semibold mt-1 inline-block">{metricas.pctCerrados}% resuelto</span>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Abiertos (sin GIN)
+          </span>
+          <div className="text-3xl font-extrabold text-rose-600 mt-1">{metricas.abiertos}</div>
+          <div className="w-full h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden">
+            <div className="h-full bg-rose-500 rounded-full" style={{ width: `${metricas.pctAbiertos}%` }} />
+          </div>
+          <span className="text-xs text-rose-700 font-semibold mt-1 inline-block">{metricas.pctAbiertos}% pendiente</span>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Compradores Activos
+          </span>
+          <div className="text-3xl font-extrabold text-violet-600 mt-1">{metricas.porComprador.length}</div>
+          <span className="text-xs text-slate-400">Con folios asignados</span>
+        </div>
+      </div>
+
+      {/* Fila 1: Dona Cerrados vs Abiertos + Barras Apiladas por Comprador */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-800 mb-3">🟢 Cerrados vs 🔴 Abiertos</h3>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={metricas.pieEstado}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={95}
+                  paddingAngle={4}
+                  label={({ name = "", percent = 0 }) => `${String(name).split(" ")[0]} ${((percent || 0) * 100).toFixed(0)}%`}
+                >
+                  {metricas.pieEstado.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip />
+                <Legend verticalAlign="bottom" height={36} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-800 mb-3">👥 Pendientes por Comprador</h3>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={metricas.porComprador} layout="vertical" margin={{ left: 20, right: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis type="number" tick={{ fontSize: 11 }} />
+                <YAxis
+                  dataKey="comprador"
+                  type="category"
+                  width={130}
+                  tick={{ fontSize: 11 }}
+                  tickFormatter={(v) => (v.length > 18 ? v.slice(0, 17) + "…" : v)}
+                />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="Cerrados" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="Abiertos" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Fila 2: Tendencia Semanal Acumulada */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <h3 className="text-sm font-bold text-slate-800 mb-3">📈 Tendencia Semanal Acumulada</h3>
+        <div className="h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={metricas.tendenciaSemanal} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
+              <defs>
+                <linearGradient id="gradAperturas" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="gradCierres" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="week" tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip />
+              <Legend />
+              <Area
+                type="monotone"
+                dataKey="AcumAperturas"
+                name="Acumulado Aperturas"
+                stroke="#3b82f6"
+                strokeWidth={2.5}
+                fill="url(#gradAperturas)"
+              />
+              <Area
+                type="monotone"
+                dataKey="AcumCierres"
+                name="Acumulado Cierres"
+                stroke="#10b981"
+                strokeWidth={2.5}
+                fill="url(#gradCierres)"
+              />
+              <Area
+                type="monotone"
+                dataKey="Abiertos"
+                name="Backlog Abierto"
+                stroke="#ef4444"
+                strokeWidth={2}
+                fill="none"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Fila 3: Nuevos vs Cerrados por Semana + Motivos Abiertos */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-800 mb-3">📊 Nuevos vs Cerrados por Semana</h3>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={metricas.tendenciaSemanal}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="week" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="Nuevos" name="Nuevos PEN" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="CerradosSem" name="Cerrados" fill="#10b981" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <h3 className="text-sm font-bold text-slate-800 mb-3">🧭 Motivos — Pendientes Abiertos</h3>
+          {metricas.porMotivoAbierto.length === 0 ? (
+            <div className="h-72 flex items-center justify-center text-sm text-emerald-600 font-semibold">
+              ✅ Sin pendientes abiertos actualmente
+            </div>
+          ) : (
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={metricas.porMotivoAbierto} layout="vertical" margin={{ left: 10, right: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <YAxis
+                    dataKey="name"
+                    type="category"
+                    width={175}
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(v) => (v.length > 26 ? v.slice(0, 25) + "…" : v)}
+                  />
+                  <Tooltip />
+                  <Bar dataKey="value" name="Pendientes abiertos" radius={[0, 4, 4, 0]}>
+                    {metricas.porMotivoAbierto.map((_, idx) => (
+                      <Cell key={idx} fill={PALETA_MOTIVOS[idx % PALETA_MOTIVOS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\MisPendientesGin.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\components\MisPendientesGin.tsx
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  CheckCircle2,
+  Clock,
+  Edit3,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  Printer,
+  RefreshCw,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
+import { useAuthStore } from "@/store/authStore";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { apiGin } from "../utils/ginApi";
+import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
+import {
+  cerrarPendienteGinPorPen,
+  editarPendienteGinPorPen,
+  eliminarPendienteGinPorPen,
+  listarPendientesGinAgrupados,
+  obtenerMotivosGinSupabase,
+  reasignarPendienteGinPorPen,
+  type GinMotivoConfig,
+  type GinPendienteAgrupado,
+} from "../services/ginService";
+
+export function MisPendientesGin() {
+  const { usuario } = useAuthStore();
+  const { usuarios } = useUsuarios();
+  const esComprador = usuario?.rol === "comprador";
+  const esAdminOSup = usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  const [pendientes, setPendientes] = useState<GinPendienteAgrupado[]>([]);
+  const [motivosList, setMotivosList] = useState<GinMotivoConfig[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [filtroEstatus, setFiltroEstatus] = useState<"Pendiente" | "Cerrado" | "todos">("Pendiente");
+  const [busqueda, setBusqueda] = useState("");
+  const [compradorSimuladoUid, setCompradorSimuladoUid] = useState("");
+
+  // Modal Cierre
+  const [seleccionadoCierre, setSeleccionadoCierre] = useState<GinPendienteAgrupado | null>(null);
+  const [ginsInput, setGinsInput] = useState("");
+  const [comentariosCierre, setComentariosCierre] = useState("");
+  const [guardandoCierre, setGuardandoCierre] = useState(false);
+
+  // Modal Reasignación
+  const [seleccionadoReasignar, setSeleccionadoReasignar] = useState<GinPendienteAgrupado | null>(null);
+  const [nuevoCompradorUid, setNuevoCompradorUid] = useState("");
+  const [notaReasignacion, setNotaReasignacion] = useState("");
+  const [guardandoReasignar, setGuardandoReasignar] = useState(false);
+
+  // Modal Edición (CRUD Update)
+  const [seleccionadoEditar, setSeleccionadoEditar] = useState<GinPendienteAgrupado | null>(null);
+  const [editForm, setEditForm] = useState({
+    po: "",
+    proveedor: "",
+    factura: "",
+    fecha_factura: "",
+    motivo: "",
+    comentarios_almacen: "",
+  });
+  const [guardandoEditar, setGuardandoEditar] = useState(false);
+
+  const listaCompradores = useMemo(
+    () =>
+      Object.values(usuarios)
+        .filter((u) => u.rol === "comprador" || u.rol === "admin")
+        .sort((a, b) => a.nombre.localeCompare(b.nombre)),
+    [usuarios]
+  );
+
+  const compradorSimulado = useMemo(
+    () => listaCompradores.find((c) => c.uid === compradorSimuladoUid) || null,
+    [listaCompradores, compradorSimuladoUid]
+  );
+
+  const cargar = async () => {
+    if (!usuario) return;
+    setCargando(true);
+    try {
+      const filtro = esComprador
+        ? { compradorUid: usuario.uid, compradorNombre: usuario.nombre }
+        : compradorSimulado
+        ? { compradorUid: compradorSimulado.uid, compradorNombre: compradorSimulado.nombre }
+        : undefined;
+      const lista = await listarPendientesGinAgrupados(filtro);
+      setPendientes(lista);
+    } catch (e) {
+      toast.error("Error cargando pendientes: " + (e as Error).message);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    cargar();
+  }, [usuario?.uid, usuario?.rol, compradorSimulado?.uid]);
+
+  useEffect(() => {
+    if (esAdminOSup) {
+      obtenerMotivosGinSupabase()
+        .then(setMotivosList)
+        .catch(() => {});
+    }
+  }, [esAdminOSup]);
+
+  const filtrados = pendientes.filter((p) => {
+    if (filtroEstatus !== "todos" && p.estatus !== filtroEstatus) return false;
+    if (!busqueda.trim()) return true;
+    const q = busqueda.toLowerCase();
+    return (
+      p.pen.toLowerCase().includes(q) ||
+      p.factura.toLowerCase().includes(q) ||
+      p.proveedor.toLowerCase().includes(q) ||
+      p.po.toLowerCase().includes(q) ||
+      p.comprador_nombre.toLowerCase().includes(q)
+    );
+  });
+
+  const handleCerrar = async () => {
+    if (!seleccionadoCierre) return;
+    if (!ginsInput.trim()) {
+      toast.error("Ingresa el número de GINS para cerrar el pendiente");
+      return;
+    }
+    setGuardandoCierre(true);
+    try {
+      await cerrarPendienteGinPorPen(seleccionadoCierre.pen, {
+        gins: ginsInput.trim().toUpperCase(),
+        comentarios_comprador: comentariosCierre.trim(),
+      });
+      toast.success(`Pendiente ${seleccionadoCierre.pen} cerrado correctamente`);
+      setSeleccionadoCierre(null);
+      setGinsInput("");
+      setComentariosCierre("");
+      await cargar();
+    } catch (e) {
+      toast.error("Error al cerrar: " + (e as Error).message);
+    } finally {
+      setGuardandoCierre(false);
+    }
+  };
+
+  const handleReasignar = async () => {
+    if (!seleccionadoReasignar) return;
+    const destino = listaCompradores.find((c) => c.uid === nuevoCompradorUid);
+    if (!destino) {
+      toast.error("Selecciona el comprador destino");
+      return;
+    }
+    setGuardandoReasignar(true);
+    try {
+      await reasignarPendienteGinPorPen(seleccionadoReasignar.pen, {
+        nuevoCompradorUid: destino.uid,
+        nuevoCompradorNombre: destino.nombre,
+        nuevoCompradorEmail: destino.email || "",
+        notaReasignacion: notaReasignacion.trim(),
+        reabrir: true,
+      });
+
+      // Notificar por correo al nuevo comprador
+      try {
+        await apiGin("sendGINNotificationEmail", {
+          folio: seleccionadoReasignar.pen,
+          poNumber: seleccionadoReasignar.po,
+          vendorName: seleccionadoReasignar.proveedor,
+          invoice: seleccionadoReasignar.factura,
+          invoiceReceivedDate: seleccionadoReasignar.fecha_factura || "",
+          reason: seleccionadoReasignar.motivo,
+          buyerName: destino.nombre,
+          buyerEmail: destino.email || "",
+          reportedBy: usuario?.nombre || "Sistema",
+          comentarios: `Reasignado por ${usuario?.nombre || "usuario"}. ${notaReasignacion.trim()}`,
+          items: seleccionadoReasignar.partidas.map((pt) => ({
+            ITEM_CODE: pt.codigo,
+            DESCRIPTION: pt.descripcion_material,
+            QUANTITY: String(pt.cantidad),
+            UBICACION: pt.ubicacion,
+            COMENTARIOS: pt.comentarios_especificos,
+          })),
+          facturaUrls: seleccionadoReasignar.foto_factura_urls,
+          materialUrls: seleccionadoReasignar.imagen_material_urls,
+        });
+      } catch {
+        // No bloquear si el correo falla
+      }
+
+      toast.success(`${seleccionadoReasignar.pen} reasignado a ${destino.nombre}`);
+      setSeleccionadoReasignar(null);
+      setNuevoCompradorUid("");
+      setNotaReasignacion("");
+      await cargar();
+    } catch (e) {
+      toast.error("Error al reasignar: " + (e as Error).message);
+    } finally {
+      setGuardandoReasignar(false);
+    }
+  };
+
+  const abrirEditar = (p: GinPendienteAgrupado) => {
+    setSeleccionadoEditar(p);
+    setEditForm({
+      po: p.po,
+      proveedor: p.proveedor,
+      factura: p.factura,
+      fecha_factura: p.fecha_factura || "",
+      motivo: p.motivo,
+      comentarios_almacen: p.comentarios_almacen,
+    });
+  };
+
+  const handleGuardarEdicion = async () => {
+    if (!seleccionadoEditar) return;
+    if (!editForm.factura.trim()) {
+      toast.error("La factura es obligatoria");
+      return;
+    }
+    setGuardandoEditar(true);
+    try {
+      await editarPendienteGinPorPen(seleccionadoEditar.pen, {
+        po: editForm.po.trim(),
+        proveedor: editForm.proveedor.trim(),
+        factura: editForm.factura.trim(),
+        fecha_factura: editForm.fecha_factura,
+        motivo: editForm.motivo,
+        comentarios_almacen: editForm.comentarios_almacen.trim(),
+      });
+      toast.success(`${seleccionadoEditar.pen} actualizado`);
+      setSeleccionadoEditar(null);
+      await cargar();
+    } catch (e) {
+      toast.error("Error al actualizar: " + (e as Error).message);
+    } finally {
+      setGuardandoEditar(false);
+    }
+  };
+
+  const handleReimprimirEtiqueta = (p: GinPendienteAgrupado) => {
+    try {
+      const fechaEtiqueta = p.fecha_factura || (p.fecha_inicio ? p.fecha_inicio.slice(0, 10) : "");
+      imprimirEtiquetaProvisionalGIN({
+        id: p.pen,
+        po: p.po,
+        proveedor: p.proveedor,
+        factura: p.factura,
+        fecha: fechaEtiqueta,
+        motivo: p.motivo,
+        comprador: p.comprador_nombre,
+        items: p.partidas.map((pt) => ({
+          ITEM_CODE: pt.codigo,
+          DESCRIPTION: pt.descripcion_material,
+          QUANTITY: pt.cantidad,
+        })),
+      });
+    } catch (e) {
+      toast.error("Error generando etiqueta: " + (e as Error).message);
+    }
+  };
+
+  const handleEliminar = async (pen: string) => {
+    if (!window.confirm(`¿Eliminar definitivamente el registro ${pen} y todas sus partidas?`)) return;
+    try {
+      await eliminarPendienteGinPorPen(pen);
+      toast.success(`Registro ${pen} eliminado`);
+      await cargar();
+    } catch (e) {
+      toast.error("Error al eliminar: " + (e as Error).message);
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">
+            {esComprador ? "Mis Pendientes GIN" : "Bandeja General de Pendientes GIN"}
+          </h2>
+          {esComprador && (
+            <p className="text-xs text-slate-500">
+              Pendientes asignados a {usuario?.nombre}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!esComprador && (
+            <select
+              value={compradorSimuladoUid}
+              onChange={(e) => setCompradorSimuladoUid(e.target.value)}
+              className="border border-violet-300 bg-violet-50 text-violet-900 font-semibold rounded-lg px-2.5 py-1.5 text-xs outline-none"
+              title="Simular exactamente lo que ve este comprador"
+            >
+              <option value="">👁️ Vista: Todos los compradores</option>
+              {listaCompradores.map((comp) => (
+                <option key={comp.uid} value={comp.uid}>
+                  👤 Vista de: {comp.nombre}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar PEN, PO, Factura, Proveedor…"
+            className="border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-xs outline-none focus:border-violet-500 w-56"
+          />
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            {(["Pendiente", "Cerrado", "todos"] as const).map((est) => (
+              <button
+                key={est}
+                onClick={() => setFiltroEstatus(est)}
+                className={
+                  "px-3 py-1.5 rounded-md font-semibold transition " +
+                  (filtroEstatus === est
+                    ? "bg-violet-600 text-white"
+                    : "text-slate-600 hover:bg-slate-100")
+                }
+              >
+                {est === "Pendiente" ? "Pendientes" : est === "Cerrado" ? "Cerrados" : "Todos"}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={cargar}
+            disabled={cargando}
+            className="p-2 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50"
+            title="Actualizar"
+          >
+            <RefreshCw className={"w-4 h-4 " + (cargando ? "animate-spin" : "")} />
+          </button>
+        </div>
+      </div>
+
+      {cargando ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          Cargando pendientes GIN…
+        </div>
+      ) : filtrados.length === 0 ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          No hay registros que coincidan con el filtro actual.
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          {filtrados.map((p) => (
+            <div
+              key={p.pen}
+              className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-bold text-sm px-2.5 py-0.5 rounded bg-violet-100 text-violet-800">
+                    {p.pen}
+                  </span>
+                  {p.estatus === "Pendiente" ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      <Clock className="w-3.5 h-3.5" /> Pendiente
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-800">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Cerrado {p.gins ? `· GINS: ${p.gins}` : ""}
+                    </span>
+                  )}
+                  <span className="text-xs text-slate-400">
+                    Inicio: {new Date(p.fecha_inicio).toLocaleDateString("es-MX")}
+                  </span>
+                </div>
+
+                {/* Botones de acción CRUD */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => handleReimprimirEtiqueta(p)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold"
+                    title="Reimprimir etiqueta provisional GIN"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Etiqueta
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setSeleccionadoReasignar(p);
+                      setNuevoCompradorUid("");
+                      setNotaReasignacion("");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold"
+                    title="Reasignar este pendiente a otro comprador"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" /> Reasignar
+                  </button>
+
+                  {esAdminOSup && (
+                    <>
+                      <button
+                        onClick={() => abrirEditar(p)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                        title="Editar datos del pendiente"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Editar
+                      </button>
+
+                      <button
+                        onClick={() => handleEliminar(p.pen)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold"
+                        title="Eliminar registro"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+
+                  {p.estatus === "Pendiente" && (
+                    <button
+                      onClick={() => {
+                        setSeleccionadoCierre(p);
+                        setGinsInput("");
+                        setComentariosCierre("");
+                      }}
+                      className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold"
+                    >
+                      Cerrar Pendiente
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                <div>
+                  <span className="text-slate-400 block">PO</span>
+                  <strong className="text-slate-800">{p.po || "Sin PO"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Proveedor</span>
+                  <strong className="text-slate-800">{p.proveedor || "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Factura (Fecha: {p.fecha_factura || "—"})</span>
+                  <strong className="text-slate-800">{p.factura}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Motivo</span>
+                  <strong className="text-rose-700">{p.motivo}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Comprador</span>
+                  <span className="text-slate-700 font-medium">{p.comprador_nombre}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Elaborado por</span>
+                  <span className="text-slate-700">{p.elaborado_por_nombre}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-slate-400 block">Comentarios de almacén</span>
+                  <span className="text-slate-700">{p.comentarios_almacen || "Ninguno"}</span>
+                </div>
+              </div>
+
+              {p.comentarios_comprador && (
+                <div className="bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-xs text-green-900">
+                  <strong>Notas / Comentarios del comprador:</strong> {p.comentarios_comprador}
+                </div>
+              )}
+
+              {p.partidas.length > 0 && (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-100 text-slate-600">
+                      <tr>
+                        <th className="p-2 text-left">Código</th>
+                        <th className="p-2 text-left">Descripción del material</th>
+                        <th className="p-2 text-center">Cant.</th>
+                        <th className="p-2 text-left">Ubicación</th>
+                        <th className="p-2 text-left">Comentarios específicos</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {p.partidas.map((it) => (
+                        <tr key={it.id} className="border-t border-slate-100">
+                          <td className="p-2 font-bold text-violet-700">{it.codigo}</td>
+                          <td className="p-2">{it.descripcion_material}</td>
+                          <td className="p-2 text-center font-semibold">
+                            {it.cantidad} {p.unidad}
+                          </td>
+                          <td className="p-2">{it.ubicacion || "—"}</td>
+                          <td className="p-2 text-slate-500">{it.comentarios_especificos || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {(p.foto_factura_urls.length > 0 || p.imagen_material_urls.length > 0) && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {p.foto_factura_urls.map((f, i) => (
+                    <a
+                      key={`fac-${i}`}
+                      href={f.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-green-300 bg-green-50 text-green-800 text-xs font-medium hover:bg-green-100"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      {f.name || "Factura"}
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
+                  {p.imagen_material_urls.map((m, i) => (
+                    <a
+                      key={`mat-${i}`}
+                      href={m.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 text-amber-800 text-xs font-medium hover:bg-amber-100"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      {m.name || "Foto material"}
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Modal 1: Cerrar Pendiente */}
+      {seleccionadoCierre && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-bold text-slate-800">Cerrar {seleccionadoCierre.pen}</h3>
+              <button onClick={() => setSeleccionadoCierre(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+            </div>
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Número de GINS *</label>
+                <input
+                  type="text"
+                  value={ginsInput}
+                  onChange={(e) => setGinsInput(e.target.value)}
+                  placeholder="Ej. 414372755"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase outline-none focus:border-violet-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Comentarios del comprador</label>
+                <textarea
+                  rows={3}
+                  value={comentariosCierre}
+                  onChange={(e) => setComentariosCierre(e.target.value)}
+                  placeholder="Notas de resolución…"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-violet-500 resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setSeleccionadoCierre(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600">Cancelar</button>
+              <button onClick={handleCerrar} disabled={guardandoCierre} className="px-4 py-2 bg-green-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                {guardandoCierre ? "Guardando…" : "Confirmar Cierre"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Reasignar Pendiente a otro Comprador */}
+      {seleccionadoReasignar && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-bold text-slate-800">Reasignar {seleccionadoReasignar.pen}</h3>
+              <button onClick={() => setSeleccionadoReasignar(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Comprador actual: <strong>{seleccionadoReasignar.comprador_nombre}</strong>. Al reasignar, el pendiente pasará a estatus <strong>Pendiente</strong> en la bandeja del nuevo comprador.
+            </p>
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nuevo Comprador *</label>
+                <select
+                  value={nuevoCompradorUid}
+                  onChange={(e) => setNuevoCompradorUid(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-violet-500"
+                >
+                  <option value="">Seleccione comprador…</option>
+                  {listaCompradores.map((c) => (
+                    <option key={c.uid} value={c.uid}>{c.nombre}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Motivo de reasignación (opcional)</label>
+                <input
+                  type="text"
+                  value={notaReasignacion}
+                  onChange={(e) => setNotaReasignacion(e.target.value)}
+                  placeholder="Ej. Esta PO corresponde a Ximena"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-violet-500"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setSeleccionadoReasignar(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600">Cancelar</button>
+              <button onClick={handleReasignar} disabled={guardandoReasignar} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                {guardandoReasignar ? "Reasignando…" : "Confirmar Reasignación"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Editar Datos del Pendiente (CRUD Update) */}
+      {seleccionadoEditar && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
+              <h3 className="font-bold text-slate-800">Editar {seleccionadoEditar.pen}</h3>
+              <button onClick={() => setSeleccionadoEditar(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">PO</label>
+                <input
+                  type="text"
+                  value={editForm.po}
+                  onChange={(e) => setEditForm({ ...editForm, po: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Factura *</label>
+                <input
+                  type="text"
+                  value={editForm.factura}
+                  onChange={(e) => setEditForm({ ...editForm, factura: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Proveedor</label>
+                <input
+                  type="text"
+                  value={editForm.proveedor}
+                  onChange={(e) => setEditForm({ ...editForm, proveedor: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha Factura</label>
+                <input
+                  type="date"
+                  value={editForm.fecha_factura}
+                  onChange={(e) => setEditForm({ ...editForm, fecha_factura: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Motivo</label>
+                <select
+                  value={editForm.motivo}
+                  onChange={(e) => setEditForm({ ...editForm, motivo: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"
+                >
+                  <option value={editForm.motivo}>{editForm.motivo}</option>
+                  {motivosList.map((m) => (
+                    <option key={m.id} value={m.motivo}>{m.motivo}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Comentarios de almacén</label>
+                <textarea
+                  rows={2}
+                  value={editForm.comentarios_almacen}
+                  onChange={(e) => setEditForm({ ...editForm, comentarios_almacen: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setSeleccionadoEditar(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600">Cancelar</button>
+              <button onClick={handleGuardarEdicion} disabled={guardandoEditar} className="px-4 py-2 bg-violet-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                {guardandoEditar ? "Guardando…" : "Guardar Cambios"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: components\PendientesGin.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\components\PendientesGin.tsx
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/store/authStore";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { apiGin } from "../utils/ginApi";
+import { type GinPOItem } from "../utils/ginCache";
+import { imprimirEtiquetaProvisionalGIN } from "../utils/ginPdf";
+import {
+  buscarPOSupabaseNormalizada,
+  crearPendienteGinSupabase,
+  empataCompradorPorNombre,
+  obtenerMotivosGinSupabase,
+  type GinMotivoConfig,
+} from "../services/ginService";
+
+const INP = "w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm outline-none focus:border-violet-500";
+const LBL = "block text-xs font-semibold text-slate-500 mb-0.5";
+
+interface GinPOData { success: boolean; items: GinPOItem[]; vendorName: string; orgCode: string; buyerName: string; }
+interface ItemEdit { checked: boolean; qty: string; ubicacion: string; comentarios: string; }
+interface ArchivoGin { id: string; file: File; }
+
+export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
+  const { usuario } = useAuthStore();
+  const { usuarios, cargando: cargandoUsuarios } = useUsuarios();
+
+  const compradoresFirebase = useMemo(() => {
+    return Object.values(usuarios)
+      .filter((u) => u.rol === "comprador" || u.rol === "admin")
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  }, [usuarios]);
+
+  const reporterActual = useMemo(() => {
+    if (!usuario) return "";
+    return usuario.nombre?.trim() || usuario.email || usuario.uid;
+  }, [usuario]);
+
+  const [paso, setPaso] = useState(1);
+  const [motivosList, setMotivosList] = useState<GinMotivoConfig[]>([]);
+  const [poInput, setPoInput] = useState("");
+  const [buscandoPO, setBuscandoPO] = useState(false);
+  const [poContinue, setPoContinue] = useState(false);
+  const [ginPOData, setGinPOData] = useState<GinPOData | null>(null);
+  const [itemsEdit, setItemsEdit] = useState<ItemEdit[]>([]);
+  const [vendor, setVendor] = useState("");
+  const [org, setOrg] = useState("");
+  const [invoice, setInvoice] = useState("");
+  const [fecha, setFecha] = useState(() => new Date().toISOString().split("T")[0]);
+  const [reason, setReason] = useState("");
+  const [unit, setUnit] = useState("");
+  const [buyerUid, setBuyerUid] = useState("");
+  const [comments, setComments] = useState("");
+  const [facturaFiles, setFacturaFiles] = useState<ArchivoGin[]>([]);
+  const [materialFiles, setMaterialFiles] = useState<ArchivoGin[]>([]);
+  const [enviando, setEnviando] = useState(false);
+  const [successId, setSuccessId] = useState<string | null>(null);
+  const facturaInputRef = useRef<HTMLInputElement>(null);
+  const materialInputRef = useRef<HTMLInputElement>(null);
+
+  const compradorSeleccionado = useMemo(
+    () => compradoresFirebase.find((c) => c.uid === buyerUid) || null,
+    [compradoresFirebase, buyerUid]
+  );
+
+  const motivoConfigSeleccionado = useMemo(
+    () => motivosList.find((m) => m.motivo === reason) || null,
+    [motivosList, reason]
+  );
+
+  useEffect(() => {
+    obtenerMotivosGinSupabase()
+      .then((lista) => setMotivosList(lista))
+      .catch((e) => toast.error("Error cargando motivos: " + (e as Error).message));
+  }, []);
+
+  const getSelectedItems = () => {
+    if (!ginPOData || !ginPOData.success) return [] as { ITEM_CODE: string; DESCRIPTION: string; QUANTITY: string; UBICACION: string; COMENTARIOS: string }[];
+    const out: { ITEM_CODE: string; DESCRIPTION: string; QUANTITY: string; UBICACION: string; COMENTARIOS: string }[] = [];
+    ginPOData.items.forEach((it, i) => {
+      const ed = itemsEdit[i];
+      if (ed && ed.checked) out.push({ ITEM_CODE: it.ITEM_CODE, DESCRIPTION: it.DESCRIPTION, QUANTITY: ed.qty, UBICACION: ed.ubicacion, COMENTARIOS: ed.comentarios });
+    });
+    return out;
+  };
+
+  const applyPO = (data: GinPOData, fromCache: boolean) => {
+    setGinPOData(data);
+    setPoContinue(false);
+    setItemsEdit(data.items.map((it) => ({ checked: false, qty: it.QUANTITY || "0", ubicacion: "", comentarios: "" })));
+    setVendor(data.vendorName || "");
+    setOrg(data.orgCode || "");
+
+    if (data.buyerName && compradoresFirebase.length > 0) {
+      const match = empataCompradorPorNombre(data.buyerName, compradoresFirebase);
+      if (match) {
+        setBuyerUid(match.uid);
+      } else {
+        setBuyerUid("");
+        toast.warning(`Comprador en PO ("${data.buyerName}") no coincide exacto; selecciónalo manualmente.`);
+      }
+    }
+
+    const msg = data.items.length + " items" + (fromCache ? " — caché local" : "");
+    if (fromCache) toast.info(msg);
+    else toast.success(msg);
+  };
+
+  const continueSinPO = () => {
+    setGinPOData({ success: false, items: [], vendorName: "", orgCode: "", buyerName: "" });
+    setPoContinue(false);
+    setItemsEdit([]);
+    setPaso(2);
+  };
+
+  const searchGinPO = async () => {
+    const po = poInput.trim();
+    if (!po) { toast.error("Ingresa una PO"); return; }
+    if (po === "0") { continueSinPO(); return; }
+    setBuscandoPO(true);
+    try {
+      const res = await buscarPOSupabaseNormalizada(po);
+      if (res.success && res.items.length > 0) {
+        applyPO(
+          {
+            success: true,
+            items: res.items,
+            vendorName: res.vendorName,
+            orgCode: res.orgCode,
+            buyerName: res.buyerName,
+          },
+          false
+        );
+      } else if (res.allowContinue) {
+        setPoContinue(true);
+        setGinPOData(null);
+        setItemsEdit([]);
+      }
+    } catch (e) {
+      toast.error("Error buscando PO: " + (e as Error).message);
+    } finally {
+      setBuscandoPO(false);
+    }
+  };
+
+  const updItem = (i: number, patch: Partial<ItemEdit>) => {
+    setItemsEdit((prev) => prev.map((ed, j) => (j === i ? { ...ed, ...patch } : ed)));
+  };
+
+  const nextTo = (step: number) => {
+    if (step === 2) {
+      if (!ginPOData) { toast.error("Busca una PO primero"); return; }
+      if (ginPOData.success && getSelectedItems().length === 0) { toast.error("Selecciona al menos un item"); return; }
+    }
+    if (step === 3) {
+      if (!invoice.trim()) { toast.error("Factura es obligatoria"); return; }
+      if (!fecha) { toast.error("Fecha de la factura es obligatoria"); return; }
+      if (!reason) { toast.error("Selecciona un motivo"); return; }
+      if (!compradorSeleccionado) { toast.error("Selecciona un comprador"); return; }
+      if (!usuario || !reporterActual) { toast.error("No se detectó usuario autenticado"); return; }
+    }
+    if (step === 4) {
+      if (materialFiles.length === 0) { toast.error("Sube al menos una foto del material"); return; }
+    }
+    setPaso(step);
+  };
+
+  const addFiles = (tipo: "factura" | "material", list: FileList | null) => {
+    if (!list) return;
+    const nuevos = Array.from(list).map((f) => ({ id: Date.now() + Math.random() + "", file: f }));
+    if (tipo === "factura") setFacturaFiles((prev) => prev.concat(nuevos));
+    else setMaterialFiles((prev) => prev.concat(nuevos));
+  };
+
+  const fileToBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Error leyendo archivo: " + file.name));
+      reader.readAsDataURL(file);
+    });
+
+  const subirListaDrive = async (tipo: "factura" | "material", lista: ArchivoGin[]) => {
+    if (lista.length === 0) return [];
+    const filesPayload = await Promise.all(
+      lista.map(async (item) => ({
+        name: item.file.name,
+        mimeType: item.file.type || "application/octet-stream",
+        data: await fileToBase64(item.file),
+      }))
+    );
+    const res = await apiGin<{ success: boolean; files?: { name: string; url: string }[]; message?: string }>(
+      "uploadGINFiles",
+      { tipo, files: filesPayload }
+    );
+    if (!res.success) {
+      throw new Error(res.message || `Error subiendo ${tipo} a Google Drive`);
+    }
+    return res.files || [];
+  };
+
+  const submitGIN = async () => {
+    if (!usuario || !compradorSeleccionado) {
+      toast.error("Faltan datos de usuario o comprador");
+      return;
+    }
+
+    const itemsSel = getSelectedItems();
+    setEnviando(true);
+    try {
+      // 1. Subir evidencias a Google Drive (carpetas originales FACTURA y MATERIAL)
+      const facturaUrls = await subirListaDrive("factura", facturaFiles);
+      const materialUrls = await subirListaDrive("material", materialFiles);
+
+      // 2. Guardar en Supabase con consecutivo PEN-XXXX
+      const penGenerado = await crearPendienteGinSupabase({
+        po: poInput.trim(),
+        proveedor: vendor.trim(),
+        org_code: org.trim(),
+        factura: invoice.trim(),
+        fecha_factura: fecha,
+        motivo: reason,
+        unidad: unit.trim(),
+        comprador_uid: compradorSeleccionado.uid,
+        comprador_nombre: compradorSeleccionado.nombre,
+        comprador_email: compradorSeleccionado.email || "",
+        elaborado_por_uid: usuario.uid,
+        elaborado_por_nombre: reporterActual,
+        comentarios_almacen: comments.trim(),
+        items: itemsSel,
+        foto_factura_urls: facturaUrls,
+        imagen_material_urls: materialUrls,
+      });
+
+      // 3. Armar lista CC desde la configuración del motivo en Supabase
+      const ccParts = [
+        motivoConfigSeleccionado?.expeditor_email,
+        motivoConfigSeleccionado?.almacen_emails,
+        motivoConfigSeleccionado?.gerente_almacen_emails,
+      ]
+        .filter(Boolean)
+        .join(",");
+
+      // 4. Enviar correo vía Apps Script
+      try {
+        await apiGin("sendGINNotificationEmail", {
+          folio: penGenerado,
+          poNumber: poInput.trim(),
+          vendorName: vendor.trim(),
+          invoice: invoice.trim(),
+          invoiceReceivedDate: fecha,
+          reason,
+          buyerName: compradorSeleccionado.nombre,
+          buyerEmail: compradorSeleccionado.email || "",
+          ccEmails: ccParts,
+          reportedBy: reporterActual,
+          comentarios: comments.trim(),
+          items: itemsSel,
+          facturaUrls,
+          materialUrls,
+        });
+      } catch (mailErr) {
+        console.warn("Pendiente guardado en Supabase, pero falló notificación GAS:", mailErr);
+      }
+
+      setSuccessId(penGenerado);
+      onRegistrado?.();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const printProvisional = () => {
+    if (!successId) return;
+    try {
+      imprimirEtiquetaProvisionalGIN({
+        id: successId,
+        po: poInput,
+        proveedor: vendor,
+        factura: invoice,
+        fecha,
+        motivo: reason,
+        comprador: compradorSeleccionado?.nombre || "",
+        items: getSelectedItems(),
+      });
+    } catch (e) { toast.error("Error generando etiqueta: " + (e as Error).message); }
+  };
+
+  const resetForm = () => {
+    setPaso(1); setPoInput(""); setGinPOData(null); setItemsEdit([]); setPoContinue(false);
+    setVendor(""); setOrg(""); setInvoice(""); setFecha(new Date().toISOString().split("T")[0]);
+    setReason(""); setUnit(""); setBuyerUid(""); setComments("");
+    setFacturaFiles([]); setMaterialFiles([]);
+  };
+
+  const selCount = getSelectedItems().length;
+
+  return (
+    <div className="max-w-5xl mx-auto p-4 space-y-4">
+      <h2 className="text-lg font-bold text-slate-800">Registrar Nuevo Pendiente GIN</h2>
+
+      {/* Progreso de pasos */}
+      <div className="relative flex justify-between mb-2">
+        <div className="absolute top-[18px] left-0 right-0 h-[3px] bg-slate-200 z-0" />
+        {["PO", "Detalles", "Documentos", "Confirmar"].map((lb, i) => {
+          const s = i + 1;
+          return (
+            <div key={lb} className="relative z-10 text-center flex-1">
+              <div className={"w-9 h-9 rounded-full flex items-center justify-center mx-auto mb-1.5 font-bold text-sm " + (paso > s ? "bg-green-600 text-white" : paso === s ? "bg-violet-600 text-white" : "bg-slate-200 text-slate-500")}>{s}</div>
+              <div className={"text-xs " + (paso === s ? "text-violet-600 font-bold" : "text-slate-500")}>{lb}</div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* PASO 1: PO */}
+      {paso === 1 && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <label className={LBL}>Número de PO</label>
+              <input value={poInput} onChange={(e) => setPoInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") searchGinPO(); }}
+                placeholder="En caso de no tener PO, colocar 0" className={INP} />
+            </div>
+            <div className="flex items-end">
+              <button onClick={searchGinPO} disabled={buscandoPO}
+                className="px-5 py-1.5 bg-violet-600 text-white rounded-lg font-bold text-sm disabled:opacity-50">
+                {buscandoPO ? "…" : "🔍 Buscar"}
+              </button>
+            </div>
+          </div>
+
+          {poContinue && (
+            <div className="bg-blue-50 border border-blue-300 rounded-lg p-3 text-sm flex items-center justify-between">
+              <span>PO no encontrada. Puedes continuar manualmente.</span>
+              <button onClick={continueSinPO} className="px-3 py-1 bg-blue-600 text-white rounded font-bold text-xs">Continuar</button>
+            </div>
+          )}
+
+          {ginPOData && ginPOData.success && (
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-xs min-w-[760px]">
+                <thead className="bg-slate-800 text-white">
+                  <tr>
+                    <th className="p-2">Sel.</th><th className="p-2 text-left">Código</th><th className="p-2 text-left">Descripción</th>
+                    <th className="p-2 text-left">Cantidad</th><th className="p-2 text-left">PR</th>
+                    <th className="p-2 text-left">Ubicación</th><th className="p-2 text-left">Comentarios</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ginPOData.items.map((it, i) => (
+                    <tr key={i} className="border-b border-slate-100 hover:bg-violet-50">
+                      <td className="p-2 text-center">
+                        <input type="checkbox" checked={!!itemsEdit[i]?.checked}
+                          onChange={(e) => updItem(i, { checked: e.target.checked })} className="accent-violet-600 w-4 h-4" />
+                      </td>
+                      <td className="p-2 font-bold text-violet-600">{it.ITEM_CODE}</td>
+                      <td className="p-2">{it.DESCRIPTION}</td>
+                      <td className="p-2"><input type="number" value={itemsEdit[i]?.qty || ""} onChange={(e) => updItem(i, { qty: e.target.value })} className="w-20 border border-slate-300 rounded px-1 py-0.5" /></td>
+                      <td className="p-2 text-slate-500">{it.REQ_CANCELL}</td>
+                      <td className="p-2"><input type="text" value={itemsEdit[i]?.ubicacion || ""} onChange={(e) => updItem(i, { ubicacion: e.target.value.toUpperCase() })} placeholder="Ubicación" className="w-28 border border-slate-300 rounded px-1 py-0.5 uppercase" /></td>
+                      <td className="p-2"><input type="text" value={itemsEdit[i]?.comentarios || ""} onChange={(e) => updItem(i, { comentarios: e.target.value })} placeholder="Comentarios" className="w-32 border border-slate-300 rounded px-1 py-0.5" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {ginPOData && (
+            <div className="flex justify-end">
+              <button onClick={() => nextTo(2)} className="px-5 py-2 bg-violet-600 text-white rounded-lg font-bold text-sm">Siguiente →</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PASO 2: Detalles */}
+      {paso === 2 && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div><label className={LBL}>Proveedor</label><input value={vendor} onChange={(e) => setVendor(e.target.value)} className={INP} /></div>
+            <div><label className={LBL}>Org</label><input value={org} onChange={(e) => setOrg(e.target.value)} className={INP} /></div>
+            <div><label className={LBL}>Factura/Invoice *</label><input value={invoice} onChange={(e) => setInvoice(e.target.value)} className={INP} /></div>
+            <div><label className={LBL}>Fecha de la factura *</label><input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={INP} /></div>
+            <div><label className={LBL}>Motivo del correo *</label>
+              <select value={reason} onChange={(e) => setReason(e.target.value)} className={INP + " bg-white"}>
+                <option value="">Seleccione…</option>
+                {motivosList.map((m) => <option key={m.id} value={m.motivo}>{m.motivo}</option>)}
+              </select></div>
+            <div><label className={LBL}>Unidad</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="PZA, KG…" className={INP} /></div>
+            <div><label className={LBL}>
+                Comprador/Expeditor * {ginPOData?.buyerName ? <span className="text-[10px] text-violet-600 font-normal">(PO: {ginPOData.buyerName})</span> : null}
+              </label>
+              <select value={buyerUid} onChange={(e) => setBuyerUid(e.target.value)} disabled={cargandoUsuarios} className={INP + " bg-white disabled:bg-slate-100"}>
+                <option value="">{cargandoUsuarios ? "Cargando compradores…" : "Seleccione…"}</option>
+                {compradoresFirebase.map((c) => (
+                  <option key={c.uid} value={c.uid}>{c.nombre} {c.email ? `(${c.email})` : "⚠️ SIN CORREO"}</option>
+                ))}
+              </select></div>
+            <div><label className={LBL}>Elaborado por *</label>
+              <input
+                type="text"
+                value={reporterActual}
+                readOnly
+                className={INP + " bg-slate-100 text-slate-600 cursor-not-allowed font-medium"}
+              /></div>
+            <div className="col-span-2 md:col-span-4"><label className={LBL}>Comentarios de almacén</label>
+              <textarea rows={2} value={comments} onChange={(e) => setComments(e.target.value)} className={INP + " resize-none"} /></div>
+          </div>
+          <div className="flex justify-between">
+            <button onClick={() => setPaso(1)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold">← Anterior</button>
+            <button onClick={() => nextTo(3)} className="px-5 py-2 bg-violet-600 text-white rounded-lg font-bold text-sm">Siguiente →</button>
+          </div>
+        </div>
+      )}
+
+      {/* PASO 3: Documentos */}
+      {paso === 3 && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <input ref={facturaInputRef} type="file" accept="image/*,.pdf" multiple style={{ display: "none" }}
+            onChange={(e) => { addFiles("factura", e.target.files); e.target.value = ""; }} />
+          <input ref={materialInputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
+            onChange={(e) => { addFiles("material", e.target.files); e.target.value = ""; }} />
+          <div className="grid md:grid-cols-2 gap-3">
+            <div className="border-l-4 border-green-600 bg-slate-50 rounded-lg p-3">
+              <div className="text-xs font-bold text-green-700 uppercase mb-2">Foto Factura / Proforma / Inv Comercial</div>
+              <button onClick={() => facturaInputRef.current?.click()} className="px-3 py-1.5 border border-green-600 text-green-700 rounded text-xs font-bold mb-2">📎 Subir archivos</button>
+              {facturaFiles.map((f) => (
+                <div key={f.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1 mb-1 text-xs">
+                  <span>📄</span><span className="flex-1 truncate">{f.file.name}</span>
+                  <button onClick={() => setFacturaFiles((prev) => prev.filter((x) => x.id !== f.id))} className="text-red-500 font-bold">✕</button>
+                </div>
+              ))}
+            </div>
+            <div className="border-l-4 border-amber-500 bg-slate-50 rounded-lg p-3">
+              <div className="text-xs font-bold text-amber-600 uppercase mb-2">Imagen del Material *</div>
+              <button onClick={() => materialInputRef.current?.click()} className="px-3 py-1.5 border border-amber-500 text-amber-600 rounded text-xs font-bold mb-2">📷 Subir fotos</button>
+              {materialFiles.map((f) => (
+                <div key={f.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1 mb-1 text-xs">
+                  <span>📷</span><span className="flex-1 truncate">{f.file.name}</span>
+                  <button onClick={() => setMaterialFiles((prev) => prev.filter((x) => x.id !== f.id))} className="text-red-500 font-bold">✕</button>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-blue-50 border border-blue-200 rounded p-2 text-xs text-blue-700">ℹ️ Al menos una foto del material es obligatoria.</div>
+          <div className="flex justify-between">
+            <button onClick={() => setPaso(2)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold">← Anterior</button>
+            <button onClick={() => nextTo(4)} className="px-5 py-2 bg-violet-600 text-white rounded-lg font-bold text-sm">Siguiente →</button>
+          </div>
+        </div>
+      )}
+
+      {/* PASO 4: Confirmar */}
+      {paso === 4 && (
+        <div className="bg-white rounded-xl border-2 border-violet-500 shadow-sm p-4 space-y-3">
+          <div className="text-xs font-bold text-violet-600 uppercase">Resumen del registro</div>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <div><strong>PO:</strong> {poInput || "—"}</div>
+            <div><strong>Proveedor:</strong> {vendor || "—"}</div>
+            <div><strong>Factura:</strong> {invoice || "—"}</div>
+            <div><strong>Fecha factura:</strong> {fecha}</div>
+            <div><strong>Motivo:</strong> {reason || "—"}</div>
+            <div><strong>Comprador:</strong> {compradorSeleccionado?.nombre || "—"}</div>
+            <div className="col-span-2"><strong>Elaborado por:</strong> {reporterActual || "—"}</div>
+            <div className="col-span-2"><strong>Comentarios:</strong> {comments || "Ninguno"}</div>
+            <div className="col-span-2"><strong>Partidas ({selCount}):</strong>
+              <ul className="list-disc ml-5 mt-1 text-xs">
+                {getSelectedItems().map((it, i) => <li key={i}>{it.ITEM_CODE}: {it.DESCRIPTION} (Cant: {it.QUANTITY})</li>)}
+              </ul>
+            </div>
+            <div className="col-span-2"><strong>Archivos:</strong>
+              <ul className="list-disc ml-5 mt-1 text-xs">
+                {facturaFiles.concat(materialFiles).map((f) => <li key={f.id}>{f.file.name}</li>)}
+              </ul>
+            </div>
+          </div>
+          <div className="flex justify-between">
+            <button onClick={() => setPaso(3)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold">← Anterior</button>
+            <button onClick={submitGIN} disabled={enviando}
+              className="px-6 py-2.5 bg-violet-600 text-white rounded-lg font-bold text-sm disabled:opacity-50">
+              {enviando ? "Subiendo y guardando…" : "📨 Enviar Registro"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal éxito */}
+      {successId && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden">
+            <div className="px-5 py-4 text-white font-bold flex justify-between items-center" style={{ background: "linear-gradient(135deg,#0f9d58,#34a853)" }}>
+              <span>✅ ¡Registro Exitoso!</span>
+              <button onClick={() => setSuccessId(null)} className="text-white/90">✕</button>
+            </div>
+            <div className="p-5 text-center space-y-3">
+              <div className="text-4xl">✅</div>
+              <h3 className="font-bold">Pendiente registrado</h3>
+              <div className="bg-slate-100 rounded p-2 text-sm"><strong>PEN:</strong> <span className="font-mono font-bold">{successId}</span></div>
+              <p className="text-xs text-slate-500">Asignado a {compradorSeleccionado?.nombre} y notificado por correo.</p>
+              <button onClick={printProvisional} className="w-full px-4 py-2.5 bg-amber-500 text-white rounded-lg font-bold text-sm">🖨️ Imprimir Etiqueta Provisional</button>
+              <button onClick={() => { resetForm(); setSuccessId(null); }} className="w-full px-4 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm">➕ Nuevo Registro</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaGin.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\PaginaGin.tsx
+import { useEffect, useState } from "react";
+import { useAuthStore } from "@/store/authStore";
+import { PendientesGin } from "./components/PendientesGin";
+import { MisPendientesGin } from "./components/MisPendientesGin";
+import { DashboardGin } from "./components/DashboardGin";
+
+export function PaginaGin() {
+  const { usuario } = useAuthStore();
+  const esComprador = usuario?.rol === "comprador";
+  const [tab, setTab] = useState<"bandeja" | "nuevo" | "dashboard">(esComprador ? "bandeja" : "nuevo");
+
+  useEffect(() => {
+    if (usuario?.rol === "comprador") {
+      setTab("bandeja");
+    }
+  }, [usuario?.rol]);
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <div className="bg-white border-b border-slate-200 px-4 py-3">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-bold text-slate-800">Gestión de Pendientes GIN</h1>
+
+          <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              onClick={() => setTab("bandeja")}
+              className={
+                "px-3.5 py-1.5 rounded-md transition " +
+                (tab === "bandeja"
+                  ? "bg-white text-violet-700 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900")
+              }
+            >
+              {esComprador ? "Mis Pendientes" : "Bandeja de Pendientes"}
+            </button>
+            <button
+              onClick={() => setTab("dashboard")}
+              className={
+                "px-3.5 py-1.5 rounded-md transition " +
+                (tab === "dashboard"
+                  ? "bg-white text-violet-700 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900")
+              }
+            >
+              📊 Dashboard
+            </button>
+            <button
+              onClick={() => setTab("nuevo")}
+              className={
+                "px-3.5 py-1.5 rounded-md transition " +
+                (tab === "nuevo"
+                  ? "bg-white text-violet-700 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900")
+              }
+            >
+              + Nuevo Pendiente
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {tab === "bandeja" ? (
+        <MisPendientesGin />
+      ) : tab === "dashboard" ? (
+        <DashboardGin />
+      ) : (
+        <PendientesGin onRegistrado={() => setTab("bandeja")} />
+      )}
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: services\ginService.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\services\ginService.ts
+import { supabase } from "@/lib/supabase";
+
+export interface GinItemSeleccionado {
+  ITEM_CODE: string;
+  DESCRIPTION: string;
+  QUANTITY: string;
+  UBICACION: string;
+  COMENTARIOS: string;
+}
+
+export interface GinArchivoLink {
+  name: string;
+  url: string;
+}
+
+export interface GinPendienteRow {
+  id: number;
+  pen: string;
+  fecha_inicio: string;
+  factura: string;
+  proveedor: string | null;
+  po: string | null;
+  codigo: string | null;
+  descripcion_material: string | null;
+  cantidad: number;
+  unidad: string | null;
+  ubicacion: string | null;
+  comentarios_especificos: string | null;
+  motivo: string;
+  fecha_factura: string | null;
+  estatus: "Pendiente" | "Cerrado";
+  comprador_uid: string | null;
+  comprador_nombre: string;
+  comprador_email: string | null;
+  comentarios_almacen: string | null;
+  foto_factura_urls: GinArchivoLink[];
+  imagen_material_urls: GinArchivoLink[];
+  elaborado_por_uid: string | null;
+  elaborado_por_nombre: string;
+  gins: string | null;
+  comentarios_comprador: string | null;
+  fecha_cierre: string | null;
+  org_code: string | null;
+  creado_en: string;
+}
+
+export interface GinPendienteAgrupado {
+  pen: string;
+  fecha_inicio: string;
+  factura: string;
+  proveedor: string;
+  po: string;
+  unidad: string;
+  motivo: string;
+  fecha_factura: string | null;
+  estatus: "Pendiente" | "Cerrado";
+  comprador_uid: string | null;
+  comprador_nombre: string;
+  comprador_email: string | null;
+  comentarios_almacen: string;
+  foto_factura_urls: GinArchivoLink[];
+  imagen_material_urls: GinArchivoLink[];
+  elaborado_por_nombre: string;
+  gins: string | null;
+  comentarios_comprador: string | null;
+  fecha_cierre: string | null;
+  partidas: {
+    id: number;
+    codigo: string;
+    descripcion_material: string;
+    cantidad: number;
+    ubicacion: string;
+    comentarios_especificos: string;
+  }[];
+}
+
+export interface GinMotivoConfig {
+  id: number;
+  motivo: string;
+  expeditor_nombre: string | null;
+  expeditor_email: string | null;
+  almacen_emails: string | null;
+  gerente_almacen_emails: string | null;
+}
+
+export function normalizarTextoGin(txt: string): string {
+  return (txt || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Empata el nombre de comprador que viene en la PO (ej. "ESCAMILLA, XIMENA" o "Ximena Escamilla")
+ * contra la lista de usuarios con rol 'comprador' de Firebase.
+ */
+export function empataCompradorPorNombre<T extends { uid: string; nombre: string }>(
+  buyerNamePO: string,
+  compradores: T[]
+): T | null {
+  const normPO = normalizarTextoGin(buyerNamePO);
+  if (!normPO) return null;
+
+  // 1. Coincidencia exacta normalizada
+  const exacto = compradores.find((c) => normalizarTextoGin(c.nombre) === normPO);
+  if (exacto) return exacto;
+
+  // 2. Coincidencia por conjunto de palabras (maneja "APELLIDO, NOMBRE" vs "NOMBRE APELLIDO")
+  const tokensPO = normPO.split(" ").filter((t) => t.length >= 2);
+  if (tokensPO.length === 0) return null;
+
+  let mejorMatch: T | null = null;
+  let mejorScore = 0;
+
+  for (const comp of compradores) {
+    const tokensComp = normalizarTextoGin(comp.nombre).split(" ").filter((t) => t.length >= 2);
+    const coincidencias = tokensPO.filter((t) => tokensComp.includes(t)).length;
+    if (coincidencias >= 2 && coincidencias > mejorScore) {
+      mejorScore = coincidencias;
+      mejorMatch = comp;
+    } else if (tokensPO.length === 1 && tokensComp.includes(tokensPO[0]) && mejorScore === 0) {
+      mejorScore = 1;
+      mejorMatch = comp;
+    }
+  }
+
+  return mejorMatch;
+}
+
+export async function obtenerMotivosGinSupabase(): Promise<GinMotivoConfig[]> {
+  const { data, error } = await supabase
+    .from("gin_motivos")
+    .select("*")
+    .eq("activo", true)
+    .order("motivo", { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (data || []) as GinMotivoConfig[];
+}
+
+export interface CrearGinInput {
+  po: string;
+  proveedor: string;
+  org_code: string;
+  factura: string;
+  fecha_factura: string;
+  motivo: string;
+  unidad: string;
+  comprador_uid: string;
+  comprador_nombre: string;
+  comprador_email: string;
+  elaborado_por_uid: string;
+  elaborado_por_nombre: string;
+  comentarios_almacen: string;
+  items: GinItemSeleccionado[];
+  foto_factura_urls: GinArchivoLink[];
+  imagen_material_urls: GinArchivoLink[];
+}
+
+// CREATE ATÓMICO vía RPC
+export async function crearPendienteGinSupabase(datos: CrearGinInput): Promise<string> {
+  const { data, error } = await supabase.rpc("gin_crear_pendiente_atomico", {
+    p_po: datos.po,
+    p_proveedor: datos.proveedor,
+    p_org_code: datos.org_code,
+    p_factura: datos.factura,
+    p_fecha_factura: datos.fecha_factura || null,
+    p_motivo: datos.motivo,
+    p_unidad: datos.unidad,
+    p_comprador_uid: datos.comprador_uid,
+    p_comprador_nombre: datos.comprador_nombre,
+    p_comprador_email: datos.comprador_email,
+    p_elaborado_por_uid: datos.elaborado_por_uid,
+    p_elaborado_por_nombre: datos.elaborado_por_nombre,
+    p_comentarios_almacen: datos.comentarios_almacen,
+    p_items: datos.items,
+    p_foto_factura_urls: datos.foto_factura_urls,
+    p_imagen_material_urls: datos.imagen_material_urls,
+  });
+
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+// READ agrupado por PEN
+export async function listarPendientesGinAgrupados(filtros?: {
+  compradorUid?: string;
+  compradorNombre?: string;
+}): Promise<GinPendienteAgrupado[]> {
+  const { data, error } = await supabase
+    .from("gin_pendientes")
+    .select("*")
+    .order("id", { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  let filas = (data || []) as GinPendienteRow[];
+
+  if (filtros?.compradorUid || filtros?.compradorNombre) {
+    const nombreBuscado = normalizarTextoGin(filtros.compradorNombre || "");
+    const tokensBuscados = nombreBuscado.split(" ").filter((t) => t.length >= 2);
+
+    filas = filas.filter((r) => {
+      // 1. Coincidencia directa por UID de Firebase (registros nuevos o reasignados)
+      if (filtros.compradorUid && r.comprador_uid === filtros.compradorUid) return true;
+
+      // 2. Coincidencia normalizada por nombre (soporta "Ximena Escamilla" vs "Ximena Escamilla Moran" y tildes)
+      const normFila = normalizarTextoGin(r.comprador_nombre);
+      if (!normFila || tokensBuscados.length === 0) return false;
+      if (normFila === nombreBuscado) return true;
+
+      const tokensFila = normFila.split(" ").filter((t) => t.length >= 2);
+      if (tokensFila.length >= 2 && tokensBuscados.length >= 2) {
+        const minTokens = tokensFila.length <= tokensBuscados.length ? tokensFila : tokensBuscados;
+        const maxTokens = tokensFila.length <= tokensBuscados.length ? tokensBuscados : tokensFila;
+        return minTokens.every((t) => maxTokens.includes(t));
+      }
+      return false;
+    });
+  }
+
+  const mapa = new Map<string, GinPendienteAgrupado>();
+
+  for (const r of filas) {
+    let grupo = mapa.get(r.pen);
+    if (!grupo) {
+      grupo = {
+        pen: r.pen,
+        fecha_inicio: r.fecha_inicio,
+        factura: r.factura,
+        proveedor: r.proveedor || "",
+        po: r.po || "",
+        unidad: r.unidad || "",
+        motivo: r.motivo,
+        fecha_factura: r.fecha_factura,
+        estatus: r.estatus,
+        comprador_uid: r.comprador_uid,
+        comprador_nombre: r.comprador_nombre,
+        comprador_email: r.comprador_email,
+        comentarios_almacen: r.comentarios_almacen || "",
+        foto_factura_urls: r.foto_factura_urls || [],
+        imagen_material_urls: r.imagen_material_urls || [],
+        elaborado_por_nombre: r.elaborado_por_nombre,
+        gins: r.gins,
+        comentarios_comprador: r.comentarios_comprador,
+        fecha_cierre: r.fecha_cierre,
+        partidas: [],
+      };
+      mapa.set(r.pen, grupo);
+    }
+
+    if (r.codigo || r.descripcion_material) {
+      grupo.partidas.push({
+        id: r.id,
+        codigo: r.codigo || "",
+        descripcion_material: r.descripcion_material || "",
+        cantidad: r.cantidad || 0,
+        ubicacion: r.ubicacion || "",
+        comentarios_especificos: r.comentarios_especificos || "",
+      });
+    }
+  }
+
+  return Array.from(mapa.values());
+}
+
+// UPDATE ATÓMICO: Reasignar comprador (y reabrir si estaba cerrado)
+export async function reasignarPendienteGinPorPen(
+  pen: string,
+  datos: {
+    nuevoCompradorUid: string;
+    nuevoCompradorNombre: string;
+    nuevoCompradorEmail: string;
+    notaReasignacion: string;
+    reabrir?: boolean;
+  }
+): Promise<void> {
+  const { error } = await supabase.rpc("gin_reasignar_pendiente_atomico", {
+    p_pen: pen,
+    p_nuevo_comprador_uid: datos.nuevoCompradorUid,
+    p_nuevo_comprador_nombre: datos.nuevoCompradorNombre,
+    p_nuevo_comprador_email: datos.nuevoCompradorEmail,
+    p_nota_reasignacion: datos.notaReasignacion,
+    p_reabrir: datos.reabrir ?? true,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+// UPDATE ATÓMICO: Editar datos de un pendiente
+export async function editarPendienteGinPorPen(
+  pen: string,
+  datos: {
+    po: string;
+    proveedor: string;
+    factura: string;
+    fecha_factura: string;
+    motivo: string;
+    comentarios_almacen: string;
+  }
+): Promise<void> {
+  const { error } = await supabase.rpc("gin_editar_pendiente_atomico", {
+    p_pen: pen,
+    p_po: datos.po,
+    p_proveedor: datos.proveedor,
+    p_factura: datos.factura,
+    p_fecha_factura: datos.fecha_factura || null,
+    p_motivo: datos.motivo,
+    p_comentarios_almacen: datos.comentarios_almacen,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+// UPDATE ATÓMICO: Cerrar pendiente
+export async function cerrarPendienteGinPorPen(
+  pen: string,
+  datos: {
+    gins: string;
+    comentarios_comprador: string;
+  }
+): Promise<void> {
+  const { error } = await supabase.rpc("gin_cerrar_pendiente_atomico", {
+    p_pen: pen,
+    p_gins: datos.gins,
+    p_comentarios_comprador: datos.comentarios_comprador,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+export interface GinPONormalizadaResultado {
+  success: boolean;
+  items: {
+    ITEM_CODE: string;
+    DESCRIPTION: string;
+    QUANTITY: string;
+    REQ_CANCELL: string;
+    REQUESTOR: string;
+    VENDOR_NAME: string;
+    ORG_CODE: string;
+    BUYER_NAME: string;
+  }[];
+  vendorName: string;
+  orgCode: string;
+  buyerName: string;
+  buyerEmail: string;
+  allowContinue: boolean;
+}
+
+export async function buscarPOSupabaseNormalizada(poNumber: string): Promise<GinPONormalizadaResultado> {
+  const { data, error } = await supabase.rpc("gin_buscar_po_normalizada", {
+    p_po_number: poNumber.trim().toUpperCase(),
+  });
+
+  if (error) throw new Error(error.message);
+
+  const filas = (data || []) as {
+    item_code: string | null;
+    description: string | null;
+    quantity: string | null;
+    req_cancell: string | null;
+    requestor_sistema: string | null;
+    requestor_normalizado: string | null;
+    vendor_name: string | null;
+    org_code: string | null;
+    buyer_sistema: string | null;
+    buyer_normalizado: string | null;
+    buyer_correo: string | null;
+  }[];
+
+  if (filas.length === 0) {
+    return {
+      success: false,
+      items: [],
+      vendorName: "",
+      orgCode: "",
+      buyerName: "",
+      buyerEmail: "",
+      allowContinue: true,
+    };
+  }
+
+  const primera = filas[0];
+  return {
+    success: true,
+    items: filas.map((f) => ({
+      ITEM_CODE: f.item_code || "",
+      DESCRIPTION: f.description || "",
+      QUANTITY: f.quantity || "0",
+      REQ_CANCELL: f.req_cancell || "",
+      REQUESTOR: f.requestor_normalizado || f.requestor_sistema || "",
+      VENDOR_NAME: f.vendor_name || "",
+      ORG_CODE: f.org_code || "",
+      BUYER_NAME: f.buyer_normalizado || f.buyer_sistema || "",
+    })),
+    vendorName: primera.vendor_name || "",
+    orgCode: primera.org_code || "",
+    buyerName: primera.buyer_normalizado || primera.buyer_sistema || "",
+    buyerEmail: primera.buyer_correo || "",
+    allowContinue: false,
+  };
+}
+
+// DELETE ATÓMICO: Eliminar pendiente completo
+export async function eliminarPendienteGinPorPen(pen: string): Promise<void> {
+  const { error } = await supabase.rpc("gin_eliminar_pendiente_atomico", {
+    p_pen: pen,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: utils\ginApi.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\utils\ginApi.ts
+import { supabase } from "../../../lib/supabase";
+
+export async function apiGin<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("send-gin-email", {
+    body: { ...payload, action },
+  });
+
+  if (error) {
+    throw new Error(error.message || "Error invocando send-gin-email");
+  }
+  if (data && typeof data === "object" && "success" in data && data.success === false) {
+    throw new Error((data as { message?: string }).message || "Error en servidor GIN");
+  }
+  return data as T;
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: utils\ginCache.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\utils\ginCache.ts
+import { apiGin } from "./ginApi";
+
+interface POIndexData { headers: string[]; rows: (string | number)[][]; ts: number; }
+interface POIdx { PR: number; USER: number; CODE: number; DESC: number; PO: number; BUYER: number; VENDOR: number; QTY: number; UOM: number; CURR: number; PRICE: number; ORG: number; }
+
+let poIndexData: POIndexData | null = null;
+let poCacheIdx: POIdx | null = null;
+let poCacheKey: number | null = null;
+
+export interface GinPOItem {
+  ITEM_CODE: string; DESCRIPTION: string; QUANTITY: string;
+  REQ_CANCELL: string; VENDOR_NAME: string; ORG_CODE: string; BUYER_NAME: string;
+}
+export interface GinPOResult {
+  success: boolean; items: GinPOItem[];
+  vendorName: string; orgCode: string; buyerName: string; fromCache?: boolean;
+}
+
+export async function preloadPOIndexGin(force = false): Promise<void> {
+  if (!force) {
+    if (poIndexData && poIndexData.rows.length > 0) return;
+    try {
+      const raw = sessionStorage.getItem("ffErp_poIndexSession");
+      if (raw) {
+        const parsed = JSON.parse(raw) as POIndexData;
+        if (parsed && parsed.rows && parsed.rows.length > 0) {
+          poIndexData = parsed; poCacheIdx = null; poCacheKey = null; return;
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  try {
+    const res = await apiGin<{ success: boolean; headers?: string[]; rows?: (string | number)[][] }>("getCachePOIndex", {});
+    if (res.success && res.rows && res.rows.length > 0 && res.headers) {
+      poIndexData = { headers: res.headers, rows: res.rows, ts: Date.now() };
+      poCacheIdx = null; poCacheKey = null;
+      try { sessionStorage.setItem("ffErp_poIndexSession", JSON.stringify(poIndexData)); } catch { /* ignore */ }
+    }
+  } catch { /* ignore */ }
+}
+
+function buildPOCacheIndex(headers: string[]): POIdx | null {
+  if (!headers || !headers.length) return null;
+  const h = headers.map((x) => (x || "").toString().trim().toUpperCase());
+  return {
+    PR: h.indexOf("REQ_CANCELL"), USER: h.indexOf("REQUESTOR"), CODE: h.indexOf("ITEM_CODE"),
+    DESC: h.indexOf("DESCRIPTION"), PO: h.indexOf("PO_NUMBER"), BUYER: h.indexOf("BUYER_NAME"),
+    VENDOR: h.indexOf("VENDOR_NAME"), QTY: h.indexOf("QUANTITY"), UOM: h.indexOf("PO_UNITS"),
+    CURR: h.indexOf("POCURR_CODE"), PRICE: h.indexOf("UNIT_PRICE"), ORG: h.indexOf("ORG_CODE"),
+  };
+}
+
+export function buscarGINPOEnCache(poNumber: string): GinPOResult | null {
+  if (!poIndexData || !poIndexData.rows.length) return null;
+  if (poCacheKey !== poIndexData.ts || !poCacheIdx) {
+    poCacheIdx = buildPOCacheIndex(poIndexData.headers);
+    poCacheKey = poIndexData.ts;
+  }
+  if (!poCacheIdx) return null;
+  const iC = poCacheIdx;
+  const poClean = poNumber.trim().toUpperCase();
+  const matches = poIndexData.rows.filter((r) => r[iC.PO]?.toString().toUpperCase().trim() === poClean);
+  if (!matches.length) return null;
+  const seen = new Set<string>();
+  const items: GinPOItem[] = [];
+  let vendor = "";
+  let buyer = "";
+  matches.forEach((r) => {
+    if (!vendor) vendor = r[iC.VENDOR]?.toString() || "";
+    if (!buyer) buyer = r[iC.BUYER]?.toString() || "";
+    const k = r[iC.CODE] + "||" + r[iC.DESC] + "||" + r[iC.QTY];
+    if (!seen.has(k)) {
+      seen.add(k);
+      items.push({
+        ITEM_CODE: r[iC.CODE]?.toString() || "",
+        DESCRIPTION: r[iC.DESC]?.toString() || "",
+        QUANTITY: r[iC.QTY]?.toString() || "",
+        REQ_CANCELL: r[iC.PR]?.toString() || "",
+        VENDOR_NAME: vendor, ORG_CODE: "", BUYER_NAME: buyer,
+      });
+    }
+  });
+  if (!items.length) return null;
+  return { success: true, items, vendorName: vendor, orgCode: "", buyerName: buyer, fromCache: true };
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: utils\ginDashApi.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\utils\ginDashApi.ts
+const GAS_DASHBOARD_URL = "https://script.google.com/macros/s/AKfycbzJI7Hw8cC7dTfWQlq0eW3R_pC9iL70Knj_ud2PgkFYUSS4jcwipByUxIK6CUTUIpQ/exec";
+const CORS_PROXY = "https://corsproxy.io/?";
+
+export async function apiGinDash<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const body = { ...payload, action };
+  const response = await fetch(CORS_PROXY + encodeURIComponent(GAS_DASHBOARD_URL), {
+    method: "POST",
+    redirect: "follow",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const text = await response.text();
+  try { return JSON.parse(text) as T; }
+  catch { throw new Error("Respuesta inválida del servidor dashboard"); }
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: utils\ginPdf.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\utils\ginPdf.ts
+export interface DatosEtiquetaGIN {
+  id: string;
+  po: string;
+  proveedor: string;
+  factura: string;
+  fecha: string;
+  motivo: string;
+  comprador: string;
+  items: { ITEM_CODE: string; DESCRIPTION: string; QUANTITY: string | number }[];
+}
+
+function escaparHtml(texto: string): string {
+  return (texto || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function imprimirEtiquetaProvisionalGIN(d: DatosEtiquetaGIN): void {
+  const filasItems = d.items
+    .map(
+      (it) =>
+        `<li><strong>[${escaparHtml(it.ITEM_CODE)}]</strong> ${escaparHtml(it.DESCRIPTION)} <span>(Cant: ${escaparHtml(String(it.QUANTITY))})</span></li>`
+    )
+    .join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Etiqueta Provisional GIN - ${escaparHtml(d.id)}</title>
+  <style>
+    @page { size: letter landscape; margin: 10mm; }
+    * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    body { margin: 0; padding: 0; }
+    .card {
+      border: 2px solid #1e293b;
+      background: #f8fafc;
+      padding: 20px 28px;
+      min-height: 185mm;
+    }
+    h1 { text-align: center; font-size: 24pt; margin: 0 0 8px; }
+    h2 { text-align: center; font-size: 20pt; margin: 0 0 20px; color: #4c1d95; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 30px;
+      font-size: 14pt;
+      margin-bottom: 20px;
+    }
+    .grid div strong { color: #0f172a; }
+    h3 { font-size: 14pt; margin: 0 0 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
+    ul { margin: 0; padding-left: 20px; font-size: 11.5pt; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>ETIQUETA PROVISIONAL - PENDIENTE GIN</h1>
+    <h2>ID PENDIENTE: ${escaparHtml(d.id)}</h2>
+    <div class="grid">
+      <div><strong>PO:</strong> ${escaparHtml(d.po || "—")}</div>
+      <div><strong>Fecha:</strong> ${escaparHtml(d.fecha)}</div>
+      <div><strong>Proveedor:</strong> ${escaparHtml(d.proveedor || "—")}</div>
+      <div><strong>Motivo:</strong> ${escaparHtml(d.motivo || "—")}</div>
+      <div><strong>Factura:</strong> ${escaparHtml(d.factura || "—")}</div>
+      <div><strong>Comprador:</strong> ${escaparHtml(d.comprador || "—")}</div>
+    </div>
+    <h3>Artículos Pendientes:</h3>
+    <ul>${filasItems || "<li>Sin artículos especificados</li>"}</ul>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc || !iframe.contentWindow) {
+    document.body.removeChild(iframe);
+    throw new Error("No se pudo inicializar la vista de impresión");
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => {
+      if (document.body.contains(iframe)) {
+        document.body.removeChild(iframe);
+      }
+    }, 2000);
+  }, 250);
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: utils\typesGin.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\gin\utils\typesGin.ts
+export interface DashboardData {
+  generado: string;
+  total: number;
+  closed: number;
+  open: number;
+  allWeeks: string[];
+  weeklyCumulative: { week: string; opened: number; closed: number; open: number }[];
+  weeklyNewClosed: { week: string; new: number; closed: number }[];
+  compradores: Record<string, {
+    total: number; closed: number; open: number;
+    items: PenItem[];
+    motivos: Record<string, number>;
+    weekly?: { week: string; opened: number; closed: number; open: number }[];
+  }>;
+  motivos: Record<string, { total: number; closed: number; open: number }>;
+  openItems: PenItem[];
+}
+
+export interface PenItem {
+  pen: string;
+  rowIndex: number;
+  comprador: string;
+  inicio: string | null;
+  cierre: string | null;
+  closed: boolean;
+  factura: string;
+  proveedor: string;
+  motivo: string;
+  comentarios: string;
+}
+
+export interface DetailRow {
+  rowIndex: number;
+  pen: string;
+  inicio: string;
+  factura: string;
+  proveedor: string;
+  po: string;
+  codigo: string;
+  desc: string;
+  cantidad: string;
+  unidad: string;
+  ubicacion: string;
+  motivo: string;
+  comprador: string;
+  elaboradoPor: string;
+  gins: string;
+  comentariosComprador: string;
+  cierre: string;
+  closed: boolean;
+}
+
+export interface DetailData { rows: DetailRow[]; }
+
+export interface DocItem {
+  id: string;
+  name: string;
+  type: string;
+  url: string;
+  date: string;
+}
+
+export type DocsMap = Record<string, DocItem[]>;
+
+export interface Expeditor {
+  name: string;
+  buyers: string[] | null;
+}

@@ -419,53 +419,9 @@ try {
       <AsistentePaseTurno
     responsableSaliente={responsableSaliente}
     responsableEntrante={responsableEntrante}
-    onAplicarGinsPendientes={(texto) => setGinsPend((prev) => (prev ? `${prev}, ${texto}` : texto))}
-    onAplicarIncidencias={(texto) => setIncidencias((prev) => (prev ? `${prev} | ${texto}` : texto))}
+        onAplicarIncidencias={(texto) => setIncidencias((prev) => (prev ? `${prev} | ${texto}` : texto))}
   />
 
-  {/* Control de GINs */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-        <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
-          📋 Control de GINs
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className={LBL}>GINs Realizados</label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => counter(-1)}
-                className="px-3 py-1.5 border border-slate-300 rounded-lg font-bold hover:bg-slate-50"
-              >
-                −
-              </button>
-              <input
-                type="number"
-                min={0}
-                value={ginsOk}
-                onChange={(e) => setGinsOk(Math.max(0, Number(e.target.value) || 0))}
-                className="w-20 text-center border border-slate-300 rounded-lg px-2 py-1.5 font-bold text-sm"
-              />
-              <button
-                type="button"
-                onClick={() => counter(1)}
-                className="px-3 py-1.5 border border-slate-300 rounded-lg font-bold hover:bg-slate-50"
-              >
-                +
-              </button>
-            </div>
-          </div>
-          <div className="md:col-span-2">
-            <label className={LBL}>GINs Pendientes</label>
-            <input
-              value={ginsPend}
-              onChange={(e) => setGinsPend(e.target.value)}
-              placeholder="Ej: GIN-789, GIN-456"
-              className={INP + " uppercase"}
-            />
-          </div>
-        </div>
-      </div>
 
       {/* Reporte de actividades */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">

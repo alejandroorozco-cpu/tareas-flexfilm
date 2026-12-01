@@ -1,0 +1,2198 @@
+### ================================================================= 
+MODULO: basculas
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+basculas/
+  |-- FichaBascula.tsx
+  |-- FormularioCalibracion.tsx
+  |-- PaginaBasculas.tsx
+  |-- PaginaEscanearQr.tsx
+  |-- PaginaGenerarQr.tsx
+  |-- PaginaScanBascula.tsx
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: FichaBascula.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas\FichaBascula.tsx
+import { useState } from "react";
+import {
+  MapPin,
+  Calendar,
+  FileText,
+  User,
+  ExternalLink,
+  Pencil,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  History,
+  Package,
+  Hash,
+  Layers,
+} from "lucide-react";
+import { urlOptimizada } from "@/lib/cloudinary";
+import type { Bascula } from "@/types";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  bascula: Bascula;
+  onEditar: () => void;
+  puedeEditar: boolean;
+}
+
+export function FichaBascula({ bascula, onEditar, puedeEditar }: Props) {
+  const [fotoAmpliada, setFotoAmpliada] = useState<string | null>(null);
+
+  const resultado = bascula.resultado || "aprobado";
+
+  return (
+    <>
+      {/* Resultado */}
+      <div
+        className={cn(
+          "rounded-2xl border-2 p-4 flex items-center gap-3",
+          resultado === "aprobado" && "bg-green-50 border-green-200",
+          resultado === "condicional" && "bg-yellow-50 border-yellow-200",
+          resultado === "rechazado" && "bg-red-50 border-red-200"
+        )}
+      >
+        {resultado === "aprobado" && (
+          <CheckCircle2 className="w-8 h-8 text-green-600" />
+        )}
+        {resultado === "condicional" && (
+          <AlertTriangle className="w-8 h-8 text-yellow-600" />
+        )}
+        {resultado === "rechazado" && (
+          <XCircle className="w-8 h-8 text-red-600" />
+        )}
+        <div className="flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wide opacity-70">
+            Estado
+          </p>
+          <p
+            className={cn(
+              "text-xl font-bold capitalize",
+              resultado === "aprobado" && "text-green-900",
+              resultado === "condicional" && "text-yellow-900",
+              resultado === "rechazado" && "text-red-900"
+            )}
+          >
+            {resultado}
+          </p>
+        </div>
+        {puedeEditar && (
+          <button
+            onClick={onEditar}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-sm font-semibold hover:border-brand hover:text-brand transition"
+          >
+            <Pencil className="w-4 h-4" />
+            Editar
+          </button>
+        )}
+      </div>
+
+      {/* Foto principal */}
+      {bascula.fotoBascula && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-3">
+            Foto de la báscula
+          </h2>
+          <img
+            src={urlOptimizada(bascula.fotoBascula, 1200, 900)}
+            alt="Báscula"
+            className="w-full max-h-96 object-contain rounded-xl cursor-pointer bg-slate-50"
+            onClick={() => setFotoAmpliada(bascula.fotoBascula!)}
+          />
+        </div>
+      )}
+
+      {/* Datos */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          Datos de la báscula
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Info label="Nombre" value={bascula.nombre} icon={Package} />
+          <Info label="ID" value={bascula.id} icon={Hash} />
+          <Info label="Línea" value={(bascula as any).linea} icon={Layers} />
+          <Info label="Área" value={(bascula as any).area} icon={MapPin} />
+          <Info label="Marca" value={bascula.marca} />
+          <Info label="Modelo" value={bascula.modelo} />
+          <Info label="No. Serie" value={bascula.numeroSerie} />
+          <Info label="Técnico" value={bascula.tecnico} icon={User} />
+        </div>
+      </div>
+
+      {/* Calibración */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          Calibración
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Info
+            label="Fecha de calibración"
+            value={bascula.fechaCalibracion}
+            icon={Calendar}
+          />
+          <Info
+            label="Próxima calibración"
+            value={bascula.proximaCalibracion}
+            icon={Calendar}
+          />
+        </div>
+
+        {bascula.notas && (
+          <div>
+            <p className="text-xs font-semibold text-slate-500 mb-1">Notas</p>
+            <p className="text-sm text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-lg p-3">
+              {bascula.notas}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* GPS */}
+      {bascula.gps && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+            Ubicación GPS
+          </h2>
+          <div className="flex items-start gap-3 bg-slate-50 rounded-lg p-4">
+            <MapPin className="w-5 h-5 text-brand flex-shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-sm font-mono font-semibold text-slate-900">
+                {bascula.gps.lat.toFixed(6)}, {bascula.gps.lng.toFixed(6)}
+              </p>
+              {bascula.gps.precision && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Precisión: ±{Math.round(bascula.gps.precision)} m
+                </p>
+              )}
+              <a
+                href={`https://www.google.com/maps?q=${bascula.gps.lat},${bascula.gps.lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-brand underline mt-2 inline-flex items-center gap-1"
+              >
+                Ver en Google Maps <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Certificados */}
+      {bascula.certificados && bascula.certificados.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-2">
+            <FileText className="w-4 h-4" />
+            Certificados ({bascula.certificados.length})
+          </h2>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {bascula.certificados.map((url, idx) => (
+              <img
+                key={idx}
+                src={urlOptimizada(url, 400, 400)}
+                alt={`Certificado ${idx + 1}`}
+                className="w-full h-32 object-cover rounded-lg border border-slate-200 cursor-pointer hover:border-brand transition"
+                onClick={() => setFotoAmpliada(url)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Historial */}
+      {bascula.historialCalibraciones &&
+        bascula.historialCalibraciones.length > 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-2">
+              <History className="w-4 h-4" />
+              Historial de calibraciones ({bascula.historialCalibraciones.length})
+            </h2>
+            <div className="space-y-2">
+              {bascula.historialCalibraciones
+                .slice()
+                .reverse()
+                .map((reg, idx) => (
+                  <div
+                    key={idx}
+                    className="border border-slate-200 rounded-lg p-3 text-sm"
+                  >
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className="font-semibold text-slate-900">
+                        {reg.fecha}
+                      </span>
+                      <span
+                        className={cn(
+                          "px-2 py-0.5 rounded-full text-xs font-semibold",
+                          reg.resultado === "aprobado" &&
+                            "bg-green-100 text-green-700",
+                          reg.resultado === "condicional" &&
+                            "bg-yellow-100 text-yellow-700",
+                          reg.resultado === "rechazado" &&
+                            "bg-red-100 text-red-700"
+                        )}
+                      >
+                        {reg.resultado}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Técnico: {reg.tecnico || "—"}
+                    </p>
+                    {reg.notas && (
+                      <p className="text-xs text-slate-600 mt-1">{reg.notas}</p>
+                    )}
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+
+      {/* Modal foto ampliada */}
+      {fotoAmpliada && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setFotoAmpliada(null)}
+        >
+          <img
+            src={fotoAmpliada}
+            alt="Foto ampliada"
+            className="max-w-full max-h-full object-contain"
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------
+interface InfoProps {
+  label: string;
+  value?: string | null;
+  icon?: React.ComponentType<{ className?: string }>;
+}
+
+function Info({ label, value, icon: Icon }: InfoProps) {
+  if (!value) return null;
+  return (
+    <div>
+      <p className="text-xs font-semibold text-slate-500 mb-0.5 flex items-center gap-1.5">
+        {Icon && <Icon className="w-3.5 h-3.5" />}
+        {label}
+      </p>
+      <p className="text-sm text-slate-900">{value}</p>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: FormularioCalibracion.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas\FormularioCalibracion.tsx
+import { useState } from "react";
+import { toast } from "sonner";
+import {
+  Save,
+  Loader2,
+  Plus,
+  Trash2,
+  MapPin,
+  RefreshCw,
+  AlertCircle,
+  X,
+} from "lucide-react";
+import { SubirFoto } from "@/components/SubirFoto";
+import { SelectConNuevo } from "@/components/SelectConNuevo";
+import { useCatalogos } from "@/hooks/useCatalogos";
+import { activarBascula, actualizarBascula, obtenerBascula } from "@/lib/basculas";
+import type { Bascula, GpsBascula, ResultadoCalibracion } from "@/types";
+import { useAuthStore } from "@/store/authStore";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  id: string;
+  modo: "crear" | "editar";
+  basculaExistente?: Bascula | null;
+  onGuardado: () => void;
+  onCancelar?: () => void;
+}
+
+interface FormState {
+  nombre: string;
+  linea: string;
+  area: string;
+  marca: string;
+  modelo: string;
+  numeroSerie: string;
+  fechaCalibracion: string;
+  proximaCalibracion: string;
+  tecnico: string;
+  resultado: ResultadoCalibracion;
+  notas: string;
+  fotoBascula: string | null;
+  certificados: string[];
+}
+
+const HOY = new Date().toISOString().split("T")[0];
+
+export function FormularioCalibracion({
+  id,
+  modo,
+  basculaExistente,
+  onGuardado,
+  onCancelar,
+}: Props) {
+  const { usuario } = useAuthStore();
+  const { catalogos } = useCatalogos();
+
+  const [form, setForm] = useState<FormState>({
+    nombre: basculaExistente?.nombre ?? "",
+    linea: (basculaExistente as any)?.linea ?? "",
+    area: (basculaExistente as any)?.area ?? "",
+    marca: basculaExistente?.marca ?? "",
+    modelo: basculaExistente?.modelo ?? "",
+    numeroSerie: basculaExistente?.numeroSerie ?? "",
+    fechaCalibracion: basculaExistente?.fechaCalibracion ?? HOY,
+    proximaCalibracion: basculaExistente?.proximaCalibracion ?? "",
+    tecnico: basculaExistente?.tecnico ?? usuario?.nombre ?? "",
+    resultado: basculaExistente?.resultado ?? "aprobado",
+    notas: basculaExistente?.notas ?? "",
+    fotoBascula: basculaExistente?.fotoBascula ?? null,
+    certificados: basculaExistente?.certificados ?? [],
+  });
+
+  const [guardando, setGuardando] = useState(false);
+  const [capturandoGps, setCapturandoGps] = useState(false);
+  const [gps, setGps] = useState<GpsBascula | null>(
+    basculaExistente?.gps ?? null
+  );
+  const [nuevoCertificado, setNuevoCertificado] = useState<string | null>(null);
+  const [errorGps, setErrorGps] = useState("");
+
+  const lineas = (catalogos as any)?.lineas ?? [];
+  const departamentos = (catalogos as any)?.departamentos ?? [];
+
+  function set<K extends keyof FormState>(campo: K, valor: FormState[K]) {
+    setForm((f) => ({ ...f, [campo]: valor }));
+  }
+
+  // ─── Capturar GPS ───
+  async function capturarGps() {
+    if (!navigator.geolocation) {
+      setErrorGps("Tu dispositivo no soporta GPS");
+      return;
+    }
+    setCapturandoGps(true);
+    setErrorGps("");
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGps({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          precision: pos.coords.accuracy,
+          capturadoEn: Date.now(),
+        });
+        setCapturandoGps(false);
+        toast.success("Ubicación capturada");
+      },
+      (err) => {
+        setCapturandoGps(false);
+        setErrorGps(
+          err.code === err.PERMISSION_DENIED
+            ? "Permiso de ubicación denegado"
+            : "No se pudo obtener la ubicación"
+        );
+        toast.error("Error de GPS: " + err.message);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }
+
+  // ─── Agregar certificado ───
+  function agregarCertificado() {
+    if (!nuevoCertificado) {
+      toast.error("Sube primero una imagen");
+      return;
+    }
+    set("certificados", [...form.certificados, nuevoCertificado]);
+    setNuevoCertificado(null);
+  }
+
+  function quitarCertificado(idx: number) {
+    set("certificados", form.certificados.filter((_, i) => i !== idx));
+  }
+
+  // ─── Guardar ───
+  async function guardar() {
+    if (!usuario) return;
+
+    // Validaciones
+    if (!form.linea.trim()) {
+      toast.error("Falta la línea");
+      return;
+    }
+    if (!form.area.trim()) {
+      toast.error("Falta el área");
+      return;
+    }
+    if (!form.fotoBascula) {
+      toast.error("La foto de la báscula es obligatoria");
+      return;
+    }
+    if (!gps) {
+      toast.error("Captura la ubicación GPS antes de guardar");
+      return;
+    }
+
+    setGuardando(true);
+    try {
+      // Construir objeto SIN campos undefined (Firestore no los acepta)
+      const datos: any = {
+        nombre: form.nombre.trim() || id,
+        fechaCalibracion: form.fechaCalibracion || "",
+        resultado: form.resultado,
+        fotoBascula: form.fotoBascula,
+        certificados: form.certificados, // siempre array (aunque vacío)
+        gps,
+        linea: form.linea,
+        area: form.area,
+      };
+
+      // Solo agregar campos opcionales si tienen valor
+      if (form.marca.trim()) datos.marca = form.marca.trim();
+      if (form.modelo.trim()) datos.modelo = form.modelo.trim();
+      if (form.numeroSerie.trim()) datos.numeroSerie = form.numeroSerie.trim();
+      if (form.proximaCalibracion) datos.proximaCalibracion = form.proximaCalibracion;
+      if (form.tecnico.trim()) datos.tecnico = form.tecnico.trim();
+      if (form.notas.trim()) datos.notas = form.notas.trim();
+
+      if (modo === "crear") {
+        await activarBascula(id, datos as any, {
+          uid: usuario.uid,
+          nombre: usuario.nombre,
+        });
+        toast.success(`${id} calibrada correctamente`);
+      } else {
+        // Editar: guardar en historial si cambia la fecha
+        const fechaCambio =
+          basculaExistente?.fechaCalibracion !== form.fechaCalibracion;
+        await actualizarBascula(
+          id,
+          datos as any,
+          { uid: usuario.uid, nombre: usuario.nombre },
+          fechaCambio
+        );
+        toast.success(`${id} actualizada`);
+      }
+
+      onGuardado();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e.message || "Error al guardar");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Datos principales */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+          Datos de la báscula
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <Campo
+            label="Nombre"
+            value={form.nombre}
+            onChange={(v) => set("nombre", v)}
+            placeholder={`Ej: Báscula Andén 1 (por defecto: ${id})`}
+            span2
+          />
+
+          <SelectConNuevo
+            label="Línea *"
+            valor={form.linea}
+            onChange={(v) => set("linea", v)}
+            opciones={lineas}
+            tipo="lineas"
+            placeholder="Selecciona o crea"
+          />
+
+          <SelectConNuevo
+            label="Área *"
+            valor={form.area}
+            onChange={(v) => set("area", v)}
+            opciones={departamentos}
+            tipo="departamentos"
+            placeholder="Selecciona o crea"
+          />
+
+          <Campo label="Marca" value={form.marca} onChange={(v) => set("marca", v)} />
+          <Campo label="Modelo" value={form.modelo} onChange={(v) => set("modelo", v)} />
+          <Campo label="No. Serie" value={form.numeroSerie} onChange={(v) => set("numeroSerie", v)} span2 />
+        </div>
+      </div>
+
+      {/* Calibración */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+          Calibración
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <Campo
+            label="Fecha de calibración"
+            type="date"
+            value={form.fechaCalibracion}
+            onChange={(v) => set("fechaCalibracion", v)}
+          />
+          <Campo
+            label="Próxima calibración"
+            type="date"
+            value={form.proximaCalibracion}
+            onChange={(v) => set("proximaCalibracion", v)}
+          />
+          <Campo label="Técnico" value={form.tecnico} onChange={(v) => set("tecnico", v)} />
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+              Resultado
+            </label>
+            <select
+              value={form.resultado}
+              onChange={(e) => set("resultado", e.target.value as ResultadoCalibracion)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+            >
+              <option value="aprobado">Aprobado</option>
+              <option value="condicional">Condicional</option>
+              <option value="rechazado">Rechazado</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+            Notas / Observaciones
+          </label>
+          <textarea
+            rows={3}
+            value={form.notas}
+            onChange={(e) => set("notas", e.target.value)}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 resize-none"
+            placeholder="Observaciones adicionales..."
+          />
+        </div>
+      </div>
+
+      {/* Foto báscula */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+          Foto de la báscula *
+        </h2>
+        <SubirFoto
+          valor={form.fotoBascula}
+          onChange={(url) => {
+            set("fotoBascula", url);
+            // Auto-capturar GPS al subir foto (si aún no hay)
+            if (url && !gps) capturarGps();
+          }}
+          carpeta="basculas"
+          label="Foto"
+        />
+      </div>
+
+      {/* GPS */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+          Ubicación GPS *
+        </h2>
+
+        {gps ? (
+          <div className="bg-green-50 border border-green-200 rounded-xl p-4 space-y-2">
+            <div className="flex items-start gap-3">
+              <MapPin className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-green-900">
+                  Ubicación capturada
+                </p>
+                <p className="text-xs text-green-700 font-mono mt-1">
+                  {gps.lat.toFixed(6)}, {gps.lng.toFixed(6)}
+                </p>
+                {gps.precision && (
+                  <p className="text-xs text-green-600 mt-0.5">
+                    Precisión: ±{Math.round(gps.precision)} m
+                  </p>
+                )}
+                <a
+                  href={`https://www.google.com/maps?q=${gps.lat},${gps.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-green-700 underline mt-1 inline-block"
+                >
+                  Ver en Google Maps
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={capturarGps}
+                className="p-2 rounded-lg text-green-600 hover:bg-green-100 transition"
+                title="Volver a capturar"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={capturarGps}
+            disabled={capturandoGps}
+            className="w-full flex items-center justify-center gap-2 py-4 rounded-xl border-2 border-dashed border-slate-300 text-slate-600 font-semibold hover:border-brand hover:text-brand hover:bg-brand/5 transition disabled:opacity-50"
+          >
+            {capturandoGps ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Capturando ubicación...
+              </>
+            ) : (
+              <>
+                <MapPin className="w-5 h-5" />
+                Capturar ubicación GPS
+              </>
+            )}
+          </button>
+        )}
+
+        {errorGps && (
+          <div className="flex items-start gap-2 text-red-600 text-sm">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            <span>{errorGps}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Certificados */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+          Certificados ({form.certificados.length})
+        </h2>
+
+        {form.certificados.length > 0 && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            {form.certificados.map((url, idx) => (
+              <div key={idx} className="relative group">
+                <img
+                  src={url}
+                  alt={`Certificado ${idx + 1}`}
+                  className="w-full h-24 object-cover rounded-lg border border-slate-200 cursor-pointer"
+                  onClick={() => window.open(url, "_blank")}
+                />
+                <button
+                  type="button"
+                  onClick={() => quitarCertificado(idx)}
+                  className="absolute top-1 right-1 p-1 rounded-lg bg-red-500 text-white opacity-0 group-hover:opacity-100 transition"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {nuevoCertificado ? (
+          <div className="flex items-center gap-2">
+            <div className="flex-1">
+              <img
+                src={nuevoCertificado}
+                alt="Nuevo certificado"
+                className="w-24 h-24 object-cover rounded-lg border border-slate-200"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={agregarCertificado}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition"
+            >
+              <Plus className="w-4 h-4" />
+              Agregar
+            </button>
+            <button
+              type="button"
+              onClick={() => setNuevoCertificado(null)}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <SubirFoto
+            valor={null}
+            onChange={(url) => url && setNuevoCertificado(url)}
+            carpeta="basculas/certificados"
+            label="Subir certificado"
+          />
+        )}
+      </div>
+
+      {/* Botones */}
+      <div className="flex flex-wrap gap-2 sticky bottom-4">
+        {onCancelar && (
+          <button
+            type="button"
+            onClick={onCancelar}
+            className="px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold hover:border-slate-300 transition"
+          >
+            Cancelar
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={guardar}
+          disabled={guardando}
+          className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
+        >
+          {guardando ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <Save className="w-5 h-5" />
+          )}
+          {modo === "crear" ? "Guardar calibración" : "Guardar cambios"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+interface CampoProps {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  placeholder?: string;
+  span2?: boolean;
+}
+
+function Campo({ label, value, onChange, type = "text", placeholder, span2 }: CampoProps) {
+  return (
+    <div className={span2 ? "md:col-span-2" : ""}>
+      <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+        {label}
+      </label>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+      />
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaBasculas.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas\PaginaBasculas.tsx
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  Printer,
+  ScanLine,
+  Package,
+  Search,
+  X,
+  Loader2,
+  Calendar,
+  MapPin,
+  Hash,
+  Wrench,
+  ImageOff,
+  Trash2,
+  RotateCcw,
+  Eye,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
+import { toast } from "sonner";
+import { listarBasculas } from "@/lib/basculas";
+import { urlOptimizada } from "@/lib/cloudinary";
+import type { Bascula } from "@/types";
+import type { Equipo, TablaEquipo } from "@/lib/equipos";
+import { obtenerEquiposPorTabla } from "@/lib/equipos";
+import {
+  cargarTodosOverrides,
+  fusionarEquipo,
+  eliminarEquipo,
+  restaurarEquipo,
+  type OverrideEquipo,
+} from "@/lib/equiposOverrides";
+import { TarjetaEquipo } from "@/features/equipos/TarjetaEquipo";
+import { useAuthStore } from "@/store/authStore";
+import { useCatalogos } from "@/hooks/useCatalogos";
+import { cn } from "@/lib/utils";
+
+// ============================================================
+// Tabs
+// ============================================================
+type Tab = "basculas" | "patrones" | "procesos" | "herramientas";
+
+const TABS: {
+  id: Tab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "basculas", label: "Básculas", icon: Package },
+  { id: "patrones", label: "Patrones", icon: Wrench },
+  { id: "procesos", label: "Procesos", icon: Wrench },
+  { id: "herramientas", label: "Herramientas", icon: Wrench },
+];
+
+// ============================================================
+// Componente principal
+// ============================================================
+export function PaginaBasculas() {
+  const navigate = useNavigate();
+  const { tabla: tablaUrl } = useParams<{ tabla?: string }>();
+  const { usuario } = useAuthStore();
+
+  const tabInicial = (tablaUrl as Tab) || "basculas";
+  const [tab, setTab] = useState<Tab>(tabInicial);
+
+  const esAdminOSup = usuario?.rol === "admin" || usuario?.rol === "supervisor";
+  const baseUrl = usuario?.rol === "operador" ? "/operador" : "/supervisor";
+
+  function cambiarTab(nuevaTab: Tab) {
+    setTab(nuevaTab);
+    if (nuevaTab === "basculas") {
+      navigate(`${baseUrl}/equipos`);
+    } else {
+      navigate(`${baseUrl}/equipos/${nuevaTab}`);
+    }
+  }
+
+  useEffect(() => {
+    if (tablaUrl && tab !== tablaUrl) {
+      setTab(tablaUrl as Tab);
+    } else if (!tablaUrl && tab !== "basculas") {
+      setTab("basculas");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tablaUrl]);
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+      {/* Tabs */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-1.5 flex gap-1 overflow-x-auto">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const activo = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => cambiarTab(t.id)}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition whitespace-nowrap",
+                activo
+                  ? "bg-brand text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100"
+              )}
+            >
+              <Icon className="w-4 h-4" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Contenido */}
+      {tab === "basculas" && (
+        <TabBasculas baseUrl={baseUrl} esAdminOSup={esAdminOSup} navigate={navigate} />
+      )}
+      {(tab === "patrones" ||
+        tab === "procesos" ||
+        tab === "herramientas") && <TabEquipos tabla={tab} />}
+    </div>
+  );
+}
+
+// ============================================================
+// TAB: BÁSCULAS
+// ============================================================
+function TabBasculas({
+  baseUrl,
+  esAdminOSup,
+  navigate,
+}: {
+  baseUrl: string;
+  esAdminOSup: boolean;
+  navigate: any;
+}) {
+  const { catalogos } = useCatalogos();
+  const [basculas, setBasculas] = useState<Bascula[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroLinea, setFiltroLinea] = useState("todas");
+  const [filtroArea, setFiltroArea] = useState("todas");
+  const [filtroEstado, setFiltroEstado] = useState("todas");
+  const [orden, setOrden] = useState("reciente");
+
+  async function cargar() {
+    setCargando(true);
+    try {
+      setBasculas(await listarBasculas());
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al cargar básculas");
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargar();
+  }, []);
+
+  const filtradas = useMemo(() => {
+    let lista = basculas.slice();
+    if (busqueda.trim()) {
+      const q = busqueda.toLowerCase();
+      lista = lista.filter(
+        (b) =>
+          b.nombre.toLowerCase().includes(q) || b.id.toLowerCase().includes(q)
+      );
+    }
+    if (filtroLinea !== "todas")
+      lista = lista.filter((b) => (b as any).linea === filtroLinea);
+    if (filtroArea !== "todas")
+      lista = lista.filter((b) => (b as any).area === filtroArea);
+    if (filtroEstado !== "todas") {
+      if (filtroEstado === "vencida") {
+        const hoy = new Date().toISOString().split("T")[0];
+        lista = lista.filter(
+          (b) => b.proximaCalibracion && b.proximaCalibracion < hoy
+        );
+      } else {
+        lista = lista.filter((b) => b.resultado === filtroEstado);
+      }
+    }
+    if (orden === "reciente")
+      lista.sort((a, b) => (b.creadoEn || 0) - (a.creadoEn || 0));
+    else if (orden === "nombre")
+      lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
+    else if (orden === "proxima")
+      lista.sort((a, b) =>
+        (a.proximaCalibracion || "9999").localeCompare(
+          b.proximaCalibracion || "9999"
+        )
+      );
+    return lista;
+  }, [basculas, busqueda, filtroLinea, filtroArea, filtroEstado, orden]);
+
+  const lineas = (catalogos as any)?.lineas ?? [];
+  const departamentos = (catalogos as any)?.departamentos ?? [];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <Package className="w-6 h-6 text-slate-400" />
+            Básculas
+          </h2>
+          <p className="text-slate-500 mt-1 text-sm">
+            {filtradas.length} báscula{filtradas.length === 1 ? "" : "s"}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => navigate(`${baseUrl}/equipos/escanear`)}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-brand hover:text-brand transition"
+          >
+            <ScanLine className="w-4 h-4" />
+            Escanear QR
+          </button>
+          {esAdminOSup && (
+            <button
+              onClick={() => navigate(`${baseUrl}/equipos/generar-qr`)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition"
+            >
+              <Printer className="w-4 h-4" />
+              Generar QRs
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar por nombre o ID..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="w-full pl-10 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+          />
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Línea</label>
+            <select value={filtroLinea} onChange={(e) => setFiltroLinea(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30">
+              <option value="todas">Todas</option>
+              {lineas.map((l: string) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Área</label>
+            <select value={filtroArea} onChange={(e) => setFiltroArea(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30">
+              <option value="todas">Todas</option>
+              {departamentos.map((d: string) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Estado</label>
+            <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30">
+              <option value="todas">Todas</option>
+              <option value="aprobado">Aprobado</option>
+              <option value="condicional">Condicional</option>
+              <option value="rechazado">Rechazado</option>
+              <option value="vencida">Vencida</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Ordenar</label>
+            <select value={orden} onChange={(e) => setOrden(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30">
+              <option value="reciente">Más reciente</option>
+              <option value="nombre">Nombre (A-Z)</option>
+              <option value="proxima">Próxima calibración</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {cargando ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 flex items-center justify-center gap-2">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          Cargando básculas...
+        </div>
+      ) : filtradas.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+          <Package className="w-16 h-16 text-slate-300 mx-auto mb-4" />
+          <h3 className="text-lg font-bold text-slate-900 mb-2">
+            {basculas.length === 0 ? "No hay básculas registradas" : "Sin resultados"}
+          </h3>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
+          {filtradas.map((b) => (
+            <TarjetaBascula key={b.id} bascula={b} onClick={() => navigate(`/basculas/scan/${b.id}`)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// TAB: EQUIPOS (Patrones / Procesos / Herramientas)
+// ============================================================
+function TabEquipos({ tabla }: { tabla: TablaEquipo }) {
+  const navigate = useNavigate();
+  const { usuario } = useAuthStore();
+  const esAdminOSup = usuario?.rol === "admin" || usuario?.rol === "supervisor";
+  const esAdmin = usuario?.rol === "admin";
+
+  const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const [overrides, setOverrides] = useState<Record<string, OverrideEquipo>>({});
+  const [cargando, setCargando] = useState(true);
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroTipo, setFiltroTipo] = useState("todos");
+  const [orden, setOrden] = useState("nombre");
+  const [mostrarEliminados, setMostrarEliminados] = useState(false);
+
+  async function cargar() {
+    setCargando(true);
+    try {
+      const [data, ovs] = await Promise.all([
+        obtenerEquiposPorTabla(tabla),
+        cargarTodosOverrides(),
+      ]);
+      setEquipos(data);
+      setOverrides(ovs);
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al cargar equipos");
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargar();
+  }, [tabla]);
+
+  // Fusionar y separar activos/eliminados
+  const { activos, eliminados } = useMemo(() => {
+    const activos: (Equipo & { _override?: OverrideEquipo })[] = [];
+    const eliminados: (Equipo & { _override?: OverrideEquipo })[] = [];
+
+    equipos.forEach((e) => {
+      const override = overrides[`${tabla}__${e.tag.replace(/\//g, "_").replace(/[.#$[\]]/g, "_")}`] || null;
+      const fusionado = fusionarEquipo(e, override);
+
+      if (override?.eliminado) {
+        eliminados.push(fusionado);
+      } else {
+        activos.push(fusionado);
+      }
+    });
+
+    return { activos, eliminados };
+  }, [equipos, overrides, tabla]);
+
+  // Filtros sobre activos
+  const filtrados = useMemo(() => {
+    let lista = activos.slice();
+    if (busqueda.trim()) {
+      const q = busqueda.toLowerCase();
+      lista = lista.filter(
+        (e) =>
+          e.nombre.toLowerCase().includes(q) ||
+          e.tag.toLowerCase().includes(q) ||
+          e.numeroSerie.toLowerCase().includes(q)
+      );
+    }
+    if (filtroTipo !== "todos") {
+      lista = lista.filter((e) =>
+        e.tipo.toUpperCase().includes(filtroTipo.toUpperCase())
+      );
+    }
+    if (orden === "nombre") lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
+    else if (orden === "tag") lista.sort((a, b) => a.tag.localeCompare(b.tag));
+    else if (orden === "proxima")
+      lista.sort((a, b) =>
+        (a.fechaProximaVerificacion || "9999").localeCompare(
+          b.fechaProximaVerificacion || "9999"
+        )
+      );
+    return lista;
+  }, [activos, busqueda, filtroTipo, orden]);
+
+  const label = tabla.charAt(0).toUpperCase() + tabla.slice(1);
+
+  async function eliminarRapido(equipo: Equipo) {
+    if (!usuario || !confirm(`¿Eliminar "${equipo.nombre}"?`)) return;
+    try {
+      await eliminarEquipo(tabla, equipo.tag, {
+        uid: usuario.uid,
+        nombre: usuario.nombre,
+      });
+      toast.success("Equipo eliminado");
+      cargar();
+    } catch (e: any) {
+      toast.error("Error: " + (e.message || "desconocido"));
+    }
+  }
+
+  async function restaurarRapido(equipo: Equipo) {
+    try {
+      await restaurarEquipo(tabla, equipo.tag);
+      toast.success("Equipo restaurado");
+      cargar();
+    } catch (e: any) {
+      toast.error("Error: " + (e.message || "desconocido"));
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+          <Wrench className="w-6 h-6 text-slate-400" />
+          {label}
+        </h2>
+        <p className="text-slate-500 mt-1 text-sm">
+          {filtrados.length} equipo{filtrados.length === 1 ? "" : "s"}
+          {eliminados.length > 0 && ` · ${eliminados.length} eliminado${eliminados.length === 1 ? "" : "s"}`}
+        </p>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar por nombre, TAG o número de serie..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="w-full pl-10 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Tipo</label>
+            <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30">
+              <option value="todos">Todos</option>
+              <option value="VERIFICACIÓN">Verificación</option>
+              <option value="CALIBRACIÓN">Calibración</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">Ordenar</label>
+            <select value={orden} onChange={(e) => setOrden(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30">
+              <option value="nombre">Nombre (A-Z)</option>
+              <option value="tag">TAG (A-Z)</option>
+              <option value="proxima">Próxima verificación</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {cargando ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 flex items-center justify-center gap-2">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          Cargando equipos...
+        </div>
+      ) : filtrados.length === 0 && eliminados.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+          <Wrench className="w-16 h-16 text-slate-300 mx-auto mb-4" />
+          <h3 className="text-lg font-bold text-slate-900 mb-2">Sin resultados</h3>
+          <p className="text-slate-500 text-sm">Prueba con otros filtros.</p>
+        </div>
+      ) : (
+        <>
+          {/* Activos */}
+          {filtrados.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
+              {filtrados.map((e, idx) => (
+                <div key={`${e.tag}-${idx}`} className="relative group">
+                  <TarjetaEquipo equipo={e as any} />
+                  {esAdminOSup && (
+                    <div className="absolute top-3 right-3 flex gap-1 opacity-0 group-hover:opacity-100 transition">
+                      <button
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          navigate(`/equipos/${tabla}/${encodeURIComponent(e.tag)}`);
+                        }}
+                        className="p-1.5 rounded-lg bg-white shadow text-slate-600 hover:text-brand"
+                        title="Ver"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      {esAdmin && (
+                        <button
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            eliminarRapido(e);
+                          }}
+                          className="p-1.5 rounded-lg bg-white shadow text-slate-600 hover:text-red-600"
+                          title="Eliminar"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Eliminados */}
+          {eliminados.length > 0 && (
+            <div className="pt-8 mt-8 border-t-2 border-dashed border-slate-300">
+              <button
+                onClick={() => setMostrarEliminados(!mostrarEliminados)}
+                className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-700 transition mb-4"
+              >
+                {mostrarEliminados ? (
+                  <ChevronDown className="w-4 h-4" />
+                ) : (
+                  <ChevronRight className="w-4 h-4" />
+                )}
+                — De aquí para abajo se eliminaron ({eliminados.length}) —
+              </button>
+
+              {mostrarEliminados && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 opacity-70">
+                  {eliminados.map((e, idx) => (
+                    <div key={`${e.tag}-${idx}`} className="relative group">
+                      <TarjetaEquipo equipo={e as any} />
+                      {esAdmin && (
+                        <button
+                          onClick={() => restaurarRapido(e)}
+                          className="absolute top-3 right-3 p-1.5 rounded-lg bg-white shadow text-slate-600 hover:text-green-600"
+                          title="Restaurar"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Tarjeta de báscula
+// ============================================================
+function TarjetaBascula({ bascula, onClick }: { bascula: Bascula; onClick: () => void }) {
+  const hoy = new Date().toISOString().split("T")[0];
+  const vencida = bascula.proximaCalibracion && bascula.proximaCalibracion < hoy;
+
+  return (
+    <button onClick={onClick}
+      className="bg-white rounded-2xl border border-slate-200 overflow-hidden text-left hover:border-brand hover:shadow-lg hover:shadow-brand/5 transition group">
+      <div className="relative h-40 bg-slate-100 overflow-hidden">
+        {bascula.fotoBascula ? (
+          <img src={urlOptimizada(bascula.fotoBascula, 400, 300)} alt={bascula.nombre}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center text-slate-300 gap-2">
+            <ImageOff className="w-10 h-10" />
+            <span className="text-xs">Sin foto</span>
+          </div>
+        )}
+        <div className="absolute top-2 right-2">
+          {vencida ? (
+            <span className="px-2 py-1 rounded-full text-xs font-semibold bg-red-600 text-white shadow-lg">Vencida</span>
+          ) : bascula.resultado ? (
+            <span className={cn("px-2 py-1 rounded-full text-xs font-semibold shadow-lg capitalize",
+              bascula.resultado === "aprobado" && "bg-green-600 text-white",
+              bascula.resultado === "condicional" && "bg-yellow-600 text-white",
+              bascula.resultado === "rechazado" && "bg-red-600 text-white")}>
+              {bascula.resultado}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="p-4 space-y-2">
+        <div>
+          <h3 className="font-bold text-slate-900 truncate">{bascula.nombre}</h3>
+          <p className="text-xs text-slate-400 font-mono">{bascula.id}</p>
+        </div>
+        <div className="space-y-1 text-xs text-slate-600">
+          {(bascula as any).linea && (
+            <div className="flex items-center gap-1.5">
+              <Hash className="w-3.5 h-3.5 text-slate-400" />
+              <span>{(bascula as any).linea}</span>
+            </div>
+          )}
+          {(bascula as any).area && (
+            <div className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-slate-400" />
+              <span>{(bascula as any).area}</span>
+            </div>
+          )}
+          {bascula.fechaCalibracion && (
+            <div className="flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <span>Última: {formatearFecha(bascula.fechaCalibracion)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function formatearFecha(iso: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaEscanearQr.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas\PaginaEscanearQr.tsx
+import { useEffect, useRef, useState } from "react";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import {
+  ArrowLeft,
+  ScanLine,
+  Camera,
+  CameraOff,
+  Keyboard,
+  Loader2,
+} from "lucide-react";
+import { obtenerBascula, obtenerBasculaVirgen } from "@/lib/basculas";
+import { useAuthStore } from "@/store/authStore";
+import { cn } from "@/lib/utils";
+
+export function PaginaEscanearQr() {
+  const navigate = useNavigate();
+  const { usuario } = useAuthStore();
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const readerRef = useRef<BrowserMultiFormatReader | null>(null);
+  const controlsRef = useRef<{ stop: () => void } | null>(null);
+
+  const [camaraActiva, setCamaraActiva] = useState(false);
+  const [idManual, setIdManual] = useState("");
+  const [procesando, setProcesando] = useState(false);
+
+  const volverUrl =
+    usuario?.rol === "operador"
+      ? "/operador/basculas"
+      : "/supervisor/basculas";
+
+  // ─── Activar cámara ───
+  async function iniciarCamara() {
+    try {
+      if (!videoRef.current) return;
+
+      const reader = new BrowserMultiFormatReader();
+      readerRef.current = reader;
+
+      const controls = await reader.decodeFromVideoDevice(
+        undefined,
+        videoRef.current,
+        (result, error) => {
+          if (result) {
+            const texto = result.getText();
+            manejarEscaneo(texto);
+          }
+          // error se ignora (es normal cuando no hay QR en la imagen)
+        }
+      );
+
+      controlsRef.current = controls;
+      setCamaraActiva(true);
+    } catch (e: any) {
+      console.error(e);
+      toast.error("No se pudo activar la cámara. Verifica los permisos.");
+    }
+  }
+
+  // ─── Detener cámara ───
+  function detenerCamara() {
+    try {
+      controlsRef.current?.stop();
+    } catch {}
+    controlsRef.current = null;
+    readerRef.current = null;
+    setCamaraActiva(false);
+  }
+
+  // ─── Al desmontar: detener cámara ───
+  useEffect(() => {
+    return () => detenerCamara();
+  }, []);
+
+  // ─── Procesar ID escaneado ───
+  async function manejarEscaneo(texto: string) {
+    if (procesando) return;
+
+    // Extraer el ID del QR (puede ser URL o ID directo)
+    const id = extraerIdDeQr(texto);
+    if (!id) {
+      toast.error("QR no válido");
+      return;
+    }
+
+    setProcesando(true);
+    detenerCamara();
+
+    try {
+      // ¿Existe como virgen?
+      const virgen = await obtenerBasculaVirgen(id);
+      if (virgen) {
+        toast.success(`${id} sin calibrar. Abriendo formulario...`);
+        navigate(`/basculas/scan/${id}`);
+        return;
+      }
+
+      // ¿Existe como activa?
+      const activa = await obtenerBascula(id);
+      if (activa) {
+        toast.success(`Báscula ${id} encontrada`);
+        navigate(`/basculas/scan/${id}`);
+        return;
+      }
+
+      // No existe
+      toast.error(`El QR ${id} no está registrado en el sistema`);
+    } catch (e: any) {
+      console.error(e);
+      toast.error("Error al validar el QR: " + (e.message || "desconocido"));
+    } finally {
+      setProcesando(false);
+    }
+  }
+
+  // ─── Fallback: enviar ID manual ───
+  function enviarIdManual() {
+    const limpio = idManual.trim().toUpperCase();
+    if (!limpio) {
+      toast.error("Escribe un ID");
+      return;
+    }
+
+    // Aceptar "BAS-01", "BAS-05", o solo "05" (agrega prefijo)
+    let id = limpio;
+    if (/^\d+$/.test(limpio)) {
+      id = parseInt(limpio, 10) < 10 ? `BAS-0${limpio}` : `BAS-${limpio}`;
+    } else if (!limpio.startsWith("BAS-")) {
+      toast.error("El ID debe empezar con BAS-");
+      return;
+    }
+
+    manejarEscaneo(id);
+  }
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-3xl mx-auto">
+      {/* Header */}
+      <div>
+        <button
+          onClick={() => navigate(volverUrl)}
+          className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Regresar
+        </button>
+        <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+          <ScanLine className="w-8 h-8 text-slate-400" />
+          Escanear QR
+        </h1>
+        <p className="text-slate-500 mt-1">
+          Apunta la cámara al QR de la báscula
+        </p>
+      </div>
+
+      {/* Área de cámara */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="relative bg-slate-900 rounded-xl overflow-hidden aspect-square max-w-md mx-auto">
+          <video
+            ref={videoRef}
+            className={cn(
+              "w-full h-full object-cover",
+              !camaraActiva && "hidden"
+            )}
+            playsInline
+            muted
+          />
+
+          {!camaraActiva && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-3">
+              <CameraOff className="w-16 h-16" />
+              <p className="text-sm">Cámara desactivada</p>
+            </div>
+          )}
+
+          {camaraActiva && (
+            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+              <div className="w-64 h-64 border-4 border-brand/70 rounded-2xl relative">
+                <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-brand" />
+                <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-brand" />
+                <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-brand" />
+                <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-brand" />
+              </div>
+            </div>
+          )}
+
+          {procesando && (
+            <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white gap-3">
+              <Loader2 className="w-8 h-8 animate-spin" />
+              <p className="text-sm">Validando QR...</p>
+            </div>
+          )}
+        </div>
+
+        {!camaraActiva ? (
+          <button
+            onClick={iniciarCamara}
+            disabled={procesando}
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-brand text-white font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
+          >
+            <Camera className="w-5 h-5" />
+            Activar cámara
+          </button>
+        ) : (
+          <button
+            onClick={detenerCamara}
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 font-semibold hover:border-red-300 hover:bg-red-50 hover:text-red-700 transition"
+          >
+            <CameraOff className="w-5 h-5" />
+            Detener cámara
+          </button>
+        )}
+      </div>
+
+      {/* Fallback: input manual */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Keyboard className="w-5 h-5 text-slate-400" />
+          <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+            Ingresar ID manualmente
+          </h2>
+        </div>
+        <p className="text-xs text-slate-500">
+          Si la cámara no funciona, escribe el ID del QR (ej: <code className="font-mono">BAS-05</code> o <code className="font-mono">5</code>)
+        </p>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={idManual}
+            onChange={(e) => setIdManual(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && enviarIdManual()}
+            placeholder="BAS-05"
+            className="flex-1 px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 font-mono uppercase"
+          />
+          <button
+            onClick={enviarIdManual}
+            disabled={procesando || !idManual.trim()}
+            className="px-4 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
+          >
+            Buscar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+// Extraer ID del texto del QR
+// Acepta:
+//   "https://monta-mejorado-flex.web.app/basculas/scan/BAS-05"
+//   "BAS-05"
+// ------------------------------------------------------------
+function extraerIdDeQr(texto: string): string | null {
+  // Buscar patrón BAS-XX en cualquier parte del texto
+  const match = texto.match(/BAS-\d+/i);
+  if (match) return match[0].toUpperCase();
+  return null;
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaGenerarQr.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas\PaginaGenerarQr.tsx
+import { useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import jsPDF from "jspdf";
+import QRCode from "qrcode";
+import { Printer, Plus, Loader2, ArrowLeft, Download } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { generarYReservarIds } from "@/lib/basculas";
+import { useAuthStore } from "@/store/authStore";
+import { cn } from "@/lib/utils";
+
+const OPCIONES_CANTIDAD = [5, 10, 20, 30, 50];
+
+export function PaginaGenerarQr() {
+  const navigate = useNavigate();
+  const { usuario } = useAuthStore();
+
+  const [cantidad, setCantidad] = useState(10);
+  const [ids, setIds] = useState<string[]>([]);
+  const [generando, setGenerando] = useState(false);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+
+  const urlBase = window.location.origin;
+  const volverUrl =
+    usuario?.rol === "operador"
+      ? "/operador/basculas"
+      : "/supervisor/basculas";
+
+  async function generar() {
+    if (!usuario) return;
+    setGenerando(true);
+    setIds([]);
+    try {
+      const nuevos = await generarYReservarIds(cantidad, {
+        uid: usuario.uid,
+        nombre: usuario.nombre,
+      });
+      setIds(nuevos);
+      toast.success(`${nuevos.length} QRs reservados (${nuevos[0]} a ${nuevos[nuevos.length - 1]})`);
+    } catch (e: any) {
+      console.error(e);
+      toast.error("Error: " + (e.message || "desconocido"));
+    } finally {
+      setGenerando(false);
+    }
+  }
+
+  async function descargarPdf() {
+    if (ids.length === 0) {
+      toast.error("Genera primero los QR");
+      return;
+    }
+
+    setGenerandoPdf(true);
+    try {
+      // PDF horizontal 6×4 pulgadas
+      const pdf = new jsPDF({
+        orientation: "landscape",
+        unit: "in",
+        format: [6, 4],
+      });
+
+      // Logo base64
+      const logoBase64 = await cargarLogoBase64();
+
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        const url = `${urlBase}/basculas/scan/${id}`;
+
+        // QR como PNG base64
+        const qrBase64 = await QRCode.toDataURL(url, {
+          width: 800,
+          margin: 1,
+          color: { dark: "#000000", light: "#FFFFFF" },
+        });
+
+        if (i > 0) pdf.addPage([6, 4], "landscape");
+
+        // Layout: QR a la izquierda, logo + ID a la derecha
+        const qrSize = 3;
+        const qrX = 0.5;
+        const qrY = 0.5;
+
+        pdf.addImage(qrBase64, "PNG", qrX, qrY, qrSize, qrSize);
+
+        if (logoBase64) {
+          const logoX = qrX + qrSize + 0.3;
+          const logoY = qrY + 0.3;
+          pdf.addImage(logoBase64, "PNG", logoX, logoY, 1.5, 0.75);
+        }
+
+        pdf.setFont("courier", "bold");
+        pdf.setFontSize(20);
+        pdf.setTextColor(15, 23, 42);
+        pdf.text(id, qrX + qrSize + 0.3, qrY + 1.7);
+
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(10);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text("Escanear para calibrar", qrX + qrSize + 0.3, qrY + 2.1);
+      }
+
+      const fecha = new Date().toISOString().split("T")[0];
+      pdf.save(`QRs_Basculas_${fecha}_${ids.length}.pdf`);
+
+      toast.success("PDF descargado");
+    } catch (e: any) {
+      console.error(e);
+      toast.error("Error al generar PDF: " + (e.message || "desconocido"));
+    } finally {
+      setGenerandoPdf(false);
+    }
+  }
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <button
+            onClick={() => navigate(volverUrl)}
+            className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Regresar
+          </button>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-3">
+            <Printer className="w-8 h-8 text-slate-400" />
+            Generar QRs
+          </h1>
+          <p className="text-slate-500 mt-1">
+            Descarga un PDF con etiquetas 6×4 para pegar en las básculas
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={generar}
+            disabled={generando}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-brand hover:text-brand transition disabled:opacity-50"
+          >
+            {generando ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
+            Generar {cantidad}
+          </button>
+          <button
+            onClick={descargarPdf}
+            disabled={ids.length === 0 || generandoPdf}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-sm font-semibold shadow-lg shadow-brand/20 hover:bg-brand-dark transition disabled:opacity-50"
+          >
+            {generandoPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            Descargar PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Selector cantidad */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5">
+        <label className="block text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wide">
+          ¿Cuántos QR generar?
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {OPCIONES_CANTIDAD.map((n) => (
+            <button
+              key={n}
+              onClick={() => setCantidad(n)}
+              className={cn(
+                "px-4 py-2 rounded-lg border-2 text-sm font-semibold transition",
+                cantidad === n
+                  ? "border-brand bg-brand/5 text-brand"
+                  : "border-slate-200 text-slate-600 hover:border-slate-300"
+              )}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-400 mt-3">
+          Los IDs se generan secuencialmente (BAS-01, BAS-02, ...) y se reservan
+          al instante. Cada uno es único y no se reutiliza.
+        </p>
+      </div>
+
+      {/* Preview */}
+      {ids.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+              Vista previa ({ids.length} etiquetas)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Rango: {ids[0]} → {ids[ids.length - 1]}
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {ids.map((id) => (
+              <div
+                key={id}
+                className="border-2 border-dashed border-slate-300 rounded-lg p-4 flex items-center gap-4 bg-white"
+              >
+                <QRCodeSVG
+                  value={`${urlBase}/basculas/scan/${id}`}
+                  size={120}
+                  level="M"
+                />
+                <div className="flex-1">
+                  <img
+                    src="/logo-flex.png"
+                    alt="Flex"
+                    className="h-12 mb-2"
+                  />
+                  <p className="text-sm font-mono font-bold text-slate-900">
+                    {id}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Escanear para calibrar
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+async function cargarLogoBase64(): Promise<string | null> {
+  try {
+    const res = await fetch("/logo-flex.png");
+    const blob = await res.blob();
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: PaginaScanBascula.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\basculas\PaginaScanBascula.tsx
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  Loader2,
+  ArrowLeft,
+  AlertCircle,
+  Package,
+  RefreshCw,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  obtenerBascula,
+  obtenerBasculaVirgen,
+} from "@/lib/basculas";
+import type { Bascula } from "@/types";
+import { useAuthStore } from "@/store/authStore";
+import { FormularioCalibracion } from "./FormularioCalibracion";
+import { FichaBascula } from "./FichaBascula";
+
+type Modo = "crear" | "ver" | "editar";
+
+export function PaginaScanBascula() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { usuario } = useAuthStore();
+
+  const [bascula, setBascula] = useState<Bascula | null>(null);
+  const [modo, setModo] = useState<Modo>("ver");
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+
+  const puedeEditar =
+    usuario?.rol === "admin" || usuario?.rol === "supervisor";
+
+  const volverUrl =
+    usuario?.rol === "operador"
+      ? "/operador/basculas"
+      : "/supervisor/basculas";
+
+  // ─── Cargar al montar ───
+  async function cargar() {
+    if (!id) return;
+    setCargando(true);
+    setError("");
+
+    try {
+      // 1. ¿Es virgen?
+      const virgen = await obtenerBasculaVirgen(id);
+      if (virgen) {
+        setBascula(virgen);
+        setModo("crear");
+        setCargando(false);
+        return;
+      }
+
+      // 2. ¿Es activa?
+      const activa = await obtenerBascula(id);
+      if (activa) {
+        setBascula(activa);
+        setModo("ver");
+        setCargando(false);
+        return;
+      }
+
+      // 3. No existe
+      setError(
+        `El QR ${id} no está registrado en el sistema. Genera primero los QRs desde el módulo de Básculas.`
+      );
+    } catch (e: any) {
+      console.error(e);
+      setError("Error al cargar la báscula: " + (e.message || "desconocido"));
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  useEffect(() => {
+    cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // ─── Después de guardar ───
+  async function onGuardado() {
+    await cargar();
+  }
+
+  // ─── Cancelar edición ───
+  function onCancelarEdicion() {
+    setModo("ver");
+  }
+
+  // ─── Volver a la lista ───
+  function volver() {
+    navigate(volverUrl);
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // RENDER
+  // ═══════════════════════════════════════════════════════════
+
+  // Cargando
+  if (cargando) {
+    return (
+      <div className="p-8 flex flex-col items-center justify-center min-h-[60vh] gap-3 text-slate-400">
+        <Loader2 className="w-8 h-8 animate-spin" />
+        <p className="text-sm">Cargando báscula {id}...</p>
+      </div>
+    );
+  }
+
+  // Error (no existe)
+  if (error || !bascula) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
+        <button
+          onClick={volver}
+          className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-4"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Regresar
+        </button>
+
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-8 text-center">
+          <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
+          <h1 className="text-xl font-bold text-red-900 mb-2">
+            QR no registrado
+          </h1>
+          <p className="text-sm text-red-700 max-w-md mx-auto">
+            {error || `El ID ${id} no existe en el sistema.`}
+          </p>
+          <button
+            onClick={cargar}
+            className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-red-300 text-red-700 text-sm font-semibold hover:bg-red-100 transition"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // MODO: CREAR (QR virgen → calibración)
+  // ═══════════════════════════════════════════════════════════
+  if (modo === "crear") {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-5">
+        <div>
+          <button
+            onClick={volver}
+            className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Regresar
+          </button>
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-brand/10">
+              <Package className="w-7 h-7 text-brand" />
+            </div>
+            <div>
+              <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+                Calibrar báscula
+              </h1>
+              <p className="text-slate-500 mt-0.5 font-mono text-sm">{id}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="text-sm text-amber-900">
+            <p className="font-semibold mb-1">QR sin activar</p>
+            <p className="text-amber-800">
+              Al guardar, esta báscula quedará registrada con el ID{" "}
+              <strong className="font-mono">{id}</strong>. Los campos marcados
+              con <strong>*</strong> son obligatorios.
+            </p>
+          </div>
+        </div>
+
+        <FormularioCalibracion
+          id={id!}
+          modo="crear"
+          basculaExistente={null}
+          onGuardado={onGuardado}
+        />
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // MODO: EDITAR (báscula activa → editar)
+  // ═══════════════════════════════════════════════════════════
+  if (modo === "editar") {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-5">
+        <div>
+          <button
+            onClick={onCancelarEdicion}
+            className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Cancelar edición
+          </button>
+          <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+            Editar báscula
+          </h1>
+          <p className="text-slate-500 mt-0.5 font-mono text-sm">{id}</p>
+        </div>
+
+        <FormularioCalibracion
+          id={id!}
+          modo="editar"
+          basculaExistente={bascula}
+          onGuardado={onGuardado}
+          onCancelar={onCancelarEdicion}
+        />
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // MODO: VER (báscula activa → ficha)
+  // ═══════════════════════════════════════════════════════════
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-5">
+      <div>
+        <button
+          onClick={volver}
+          className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-brand transition mb-2"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Regresar
+        </button>
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-brand/10">
+            <Package className="w-7 h-7 text-brand" />
+          </div>
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+              {bascula.nombre}
+            </h1>
+            <p className="text-slate-500 mt-0.5 font-mono text-sm">
+              {bascula.id}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <FichaBascula
+        bascula={bascula}
+        onEditar={() => setModo("editar")}
+        puedeEditar={puedeEditar}
+      />
+    </div>
+  );
+}

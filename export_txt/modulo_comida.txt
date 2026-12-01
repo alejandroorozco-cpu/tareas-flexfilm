@@ -1,0 +1,336 @@
+### ================================================================= 
+MODULO: comida
+RUTA:   C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\comida
+FECHA:  2026-12-01 14:27:09
+--- ESTRUCTURA DE CARPETAS Y SUBCARPETAS ---
+comida/
+  |-- AlertaNoVolvieron.tsx
+  |-- BotonComida.tsx
+  |-- ChipComidaGlobal.tsx
+  |-- ModoComidaProvider.tsx
+  |-- useAutoMarcarNoVolvio.ts
+--- CONTENIDO DE ARCHIVOS ---
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: AlertaNoVolvieron.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\comida\AlertaNoVolvieron.tsx
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { terminarComida } from "@/lib/firestore";
+import { toast } from "sonner";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
+
+export function AlertaNoVolvieron() {
+  const { usuarios } = useUsuarios();
+  const noVolvieron = Object.values(usuarios).filter(
+    (u) => u.estatus === "no_volvio"
+  );
+
+  if (noVolvieron.length === 0) return null;
+
+  async function handleConfirmar(uid: string, nombre: string) {
+    try {
+      await terminarComida(uid);
+      toast.success(nombre + " marcado como de vuelta");
+    } catch (e) {
+      console.error(e);
+      toast.error("Error");
+    }
+  }
+
+  return (
+    <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 space-y-3">
+      <div className="flex items-start gap-3">
+        <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+        <div className="flex-1">
+          <div className="font-bold text-red-800">
+            {noVolvieron.length === 1
+              ? "Un operador no ha vuelto de comer"
+              : noVolvieron.length + " operadores no han vuelto de comer"}
+          </div>
+          <div className="text-sm text-red-700 mt-0.5">
+            Confirma si siguen en su hora de comida o ya regresaron.
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {noVolvieron.map((u) => (
+          <div
+            key={u.uid}
+            className="flex items-center justify-between gap-3 bg-white rounded-xl p-3 border border-red-100"
+          >
+            <div className="flex items-center gap-2">
+              <div
+                className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white"
+                style={{ backgroundColor: u.colorTarjeta }}
+              >
+                {u.nombre
+                  .split(" ")
+                  .map((n) => n[0])
+                  .slice(0, 2)
+                  .join("")
+                  .toUpperCase()}
+              </div>
+              <span className="font-semibold text-sm text-slate-900">
+                {u.nombre}
+              </span>
+            </div>
+            <button
+              onClick={() => handleConfirmar(u.uid, u.nombre)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-semibold hover:bg-green-700 transition"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Ya volvio
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: BotonComida.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\comida\BotonComida.tsx
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Coffee, CheckCircle2 } from "lucide-react";
+import { iniciarComida, terminarComida } from "@/lib/firestore";
+import { useAuthStore } from "@/store/authStore";
+import { minutosRestantes } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+
+export function BotonComida() {
+  const { usuario } = useAuthStore();
+  const [, setTick] = useState(0);
+
+  const enComida = usuario?.estatus === "comida";
+
+  useEffect(() => {
+    if (!enComida) return;
+    const id = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(id);
+  }, [enComida]);
+
+  async function handleIniciar() {
+    if (!usuario) return;
+    try {
+      await iniciarComida(usuario.uid);
+      toast.success("Disfruta tu comida (30 min)");
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al iniciar comida");
+    }
+  }
+
+  async function handleTerminar() {
+    if (!usuario) return;
+    try {
+      await terminarComida(usuario.uid);
+      toast.success("Bienvenido de vuelta");
+    } catch (e) {
+      console.error(e);
+      toast.error("Error al finalizar comida");
+    }
+  }
+
+  if (enComida && usuario?.comidaFin) {
+    const restantes = minutosRestantes(usuario.comidaFin);
+    return (
+      <div className="flex gap-2">
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 text-amber-800 text-sm font-semibold">
+          <Coffee className="w-4 h-4" />
+          <span>{restantes} min</span>
+        </div>
+        <button
+          onClick={handleTerminar}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-600 text-white text-sm font-semibold hover:bg-green-700 shadow-lg shadow-green-600/20 transition"
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          <span className="hidden sm:inline">Volvi</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      onClick={handleIniciar}
+      className={cn(
+        "flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition border",
+        "bg-white border-slate-200 text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+      )}
+    >
+      <Coffee className="w-4 h-4" />
+      <span className="hidden sm:inline">Ir a comer</span>
+      <span className="sm:hidden">Comer</span>
+    </button>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ChipComidaGlobal.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\comida\ChipComidaGlobal.tsx
+import { useEffect, useState } from "react";
+import { Coffee, AlertCircle } from "lucide-react";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { minutosRestantes } from "@/lib/tiempo";
+import { cn } from "@/lib/utils";
+
+/**
+ * Chip en el header que muestra cuantos operadores estan en comida
+ * y alerta si alguno paso el umbral de 40 min sin volver.
+ */
+export function ChipComidaGlobal() {
+  const { usuarios } = useUsuarios();
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const enComida = Object.values(usuarios).filter(
+    (u) => u.estatus === "comida"
+  );
+  const noVolvieron = Object.values(usuarios).filter(
+    (u) => u.estatus === "no_volvio"
+  );
+
+  if (enComida.length === 0 && noVolvieron.length === 0) return null;
+
+  if (noVolvieron.length > 0) {
+    return (
+      <div className="relative group">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-100 text-red-700 text-sm font-semibold animate-pulse-soft">
+          <AlertCircle className="w-4 h-4" />
+          <span>{noVolvieron.length} sin volver</span>
+        </div>
+        <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition z-50">
+          <div className="text-xs font-bold text-slate-700 mb-2">
+            Operadores sin volver:
+          </div>
+          {noVolvieron.map((u) => (
+            <div key={u.uid} className="text-sm text-slate-600 py-1">
+              {u.nombre}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative group">
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-100 text-amber-700 text-sm font-semibold">
+        <Coffee className="w-4 h-4" />
+        <span>{enComida.length} en comida</span>
+      </div>
+      <div className="absolute right-0 top-full mt-1 w-72 bg-white border border-slate-200 rounded-xl shadow-lg p-3 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition z-50">
+        <div className="text-xs font-bold text-slate-700 mb-2">
+          En comida ahora:
+        </div>
+        {enComida.map((u) => {
+          const min = minutosRestantes(u.comidaFin);
+          const pasado = min <= 0;
+          return (
+            <div
+              key={u.uid}
+              className="flex items-center justify-between text-sm py-1"
+            >
+              <span className="text-slate-600">{u.nombre}</span>
+              <span
+                className={cn(
+                  "font-mono font-semibold text-xs",
+                  pasado ? "text-red-600" : "text-amber-700"
+                )}
+              >
+                {pasado ? "pasado" : min + "m"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: ModoComidaProvider.tsx RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\comida\ModoComidaProvider.tsx
+import { useEffect } from "react";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { useAuthStore } from "@/store/authStore";
+import { marcarNoVolvio } from "@/lib/firestore";
+
+/**
+ * Provider que corre en el layout (para cualquier usuario logueado).
+ * Cada 60s revisa si alguien paso el umbral de comida.
+ */
+export function ModoComidaProvider({ children }: { children: React.ReactNode }) {
+  const { usuarios } = useUsuarios();
+  const { usuario } = useAuthStore();
+
+  useEffect(() => {
+    if (!usuario) return;
+
+    function chequear() {
+      const ahora = Date.now();
+      Object.values(usuarios).forEach((u) => {
+        // Si esta en comida y ya paso comidaFin + 10 min de gracia
+        if (
+          u.estatus === "comida" &&
+          u.comidaFin &&
+          ahora > u.comidaFin + 10 * 60 * 1000
+        ) {
+          marcarNoVolvio(u.uid).catch(() => {});
+        }
+      });
+    }
+
+    chequear();
+    const id = setInterval(chequear, 60000);
+    return () => clearInterval(id);
+  }, [usuarios, usuario]);
+
+  return <>{children}</>;
+}
+
+
+--------------------------------------------------------------------------------
+
+#### ARCHIVO: useAutoMarcarNoVolvio.ts RUTA COMPLETA: C:\Users\vpurata\Desktop\app-montacargas-mejorado\src\features\comida\useAutoMarcarNoVolvio.ts
+import { useEffect } from "react";
+import { useUsuarios } from "@/hooks/useUsuarios";
+import { marcarNoVolvio } from "@/lib/firestore";
+
+/**
+ * Al montar, revisa si alguien paso 40 min en comida y lo marca.
+ * Se ejecuta en el cliente (cualquier usuario logueado).
+ */
+export function useAutoMarcarNoVolvio() {
+  const { usuarios } = useUsuarios();
+
+  useEffect(() => {
+    const ahora = Date.now();
+    const UMBRAL = 40 * 60 * 1000;
+
+    Object.values(usuarios).forEach((u) => {
+      if (
+        u.estatus === "comida" &&
+        u.comidaFin &&
+        ahora > u.comidaFin + UMBRAL - 30 * 60 * 1000
+      ) {
+        // Si ya paso mas de 40 min desde que empezo la comida
+        // (comidaFin = inicio + 30 min; + 10 min de gracia)
+        if (ahora > u.comidaFin + 10 * 60 * 1000) {
+          marcarNoVolvio(u.uid).catch(() => {});
+        }
+      }
+    });
+  }, [usuarios]);
+}
+
