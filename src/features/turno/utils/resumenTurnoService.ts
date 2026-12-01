@@ -37,6 +37,36 @@ export interface ResumenValesBitacoraTurno {
   };
 }
 
+export interface ReporteCompletoTurno {
+  rangoLabel: string;
+  valesAtendidos: {
+    cantidad: number;
+    totalBitacora: number;
+    pendientesBitacora: number;
+    foliosAtendidos: string[];
+  };
+  valesManuales: {
+    cantidad: number;
+    abiertos: number;
+    cerrados: number;
+    folios: string[];
+  };
+  avanceInventario: {
+    movimientos: number;
+    cantidadTotal: number;
+    codigos: string[];
+  };
+  entradasRegistradas: {
+    registros: number;
+    cantidadTotal: number;
+    codigos: string[];
+  };
+  pendientesEnviados: {
+    foliosGinPendientes: string[];
+    totalFoliosGin: number;
+  };
+}
+
 export function obtenerRangoHorarioTurno(
   turno: TipoTurno,
   referencia = new Date()
@@ -71,9 +101,10 @@ export function obtenerRangoHorarioTurno(
 }
 
 export async function obtenerResumenValesBitacoraTurno(
-  turno: TipoTurno
+  turno: TipoTurno,
+  referencia = new Date()
 ): Promise<ResumenValesBitacoraTurno> {
-  const { inicioIso, finIso, rangoLabel } = obtenerRangoHorarioTurno(turno);
+  const { inicioIso, finIso, rangoLabel } = obtenerRangoHorarioTurno(turno, referencia);
 
   const [{ data: valesData, error: valesErr }, { data: bitData, error: bitErr }] =
     await Promise.all([
@@ -130,6 +161,115 @@ export async function obtenerResumenValesBitacoraTurno(
     },
   };
 }
+
+export async function obtenerReporteCompletoTurno(
+  turno: TipoTurno,
+  referencia = new Date()
+): Promise<ReporteCompletoTurno> {
+  const { inicioIso, finIso, rangoLabel } = obtenerRangoHorarioTurno(turno, referencia);
+
+  const [resVales, resBit, resStock, resEntradas, resGin] = await Promise.all([
+    supabase
+      .from("vales_manuales_registros")
+      .select("numero_vale, estado")
+      .gte("creado_en", inicioIso)
+      .lt("creado_en", finIso),
+    supabase
+      .from("vales_manuales_bitacora")
+      .select("numero_vale, estado")
+      .gte("creado_en", inicioIso)
+      .lt("creado_en", finIso),
+    supabase
+      .from("historial_stock")
+      .select("*")
+      .gte("created_at", inicioIso)
+      .lt("created_at", finIso),
+    supabase
+      .from("entradas_registros")
+      .select('CODE, QTY, "ELABORADO POR", created_at')
+      .gte("created_at", inicioIso)
+      .lt("created_at", finIso),
+    supabase
+      .from("gin_pendientes")
+      .select("pen, estatus")
+      .eq("estatus", "Pendiente"),
+  ]);
+
+  const valesRows = !resVales.error && Array.isArray(resVales.data) ? resVales.data : [];
+  const bitRows = !resBit.error && Array.isArray(resBit.data) ? resBit.data : [];
+  const stockRows = !resStock.error && Array.isArray(resStock.data) ? resStock.data : [];
+  const entradasRows =
+    !resEntradas.error && Array.isArray(resEntradas.data) ? resEntradas.data : [];
+  const ginRows = !resGin.error && Array.isArray(resGin.data) ? resGin.data : [];
+
+  const atendidosItems = bitRows.filter((b: any) => b.estado === "Atendido");
+  const pendientesItems = bitRows.filter((b: any) => b.estado !== "Atendido");
+
+  let cantidadStock = 0;
+  const codigosStockSet = new Set<string>();
+  for (const row of stockRows as Array<Record<string, unknown>>) {
+    const rawQty =
+      row["cantidad_fisica"] ??
+      row["cantidad"] ??
+      row["quantity"] ??
+      row["ajuste"] ??
+      0;
+    const num = Number(rawQty);
+    if (!Number.isNaN(num)) cantidadStock += Math.abs(num);
+    const code = String(row["code"] ?? row["item_code"] ?? "").trim().toUpperCase();
+    if (code) codigosStockSet.add(code);
+  }
+
+  let cantidadEntradas = 0;
+  const codigosEntradasSet = new Set<string>();
+  for (const row of entradasRows as Array<Record<string, unknown>>) {
+    const num = Number(row["QTY"] ?? 0);
+    if (!Number.isNaN(num)) cantidadEntradas += num;
+    const code = String(row["CODE"] ?? "").trim().toUpperCase();
+    if (code) codigosEntradasSet.add(code);
+  }
+
+  const foliosGin = Array.from(
+    new Set(
+      (ginRows as Array<{ pen?: string }>)
+        .map((g) => (g.pen || "").trim().toUpperCase())
+        .filter(Boolean)
+    )
+  );
+
+  return {
+    rangoLabel,
+    valesAtendidos: {
+      cantidad: atendidosItems.length,
+      totalBitacora: bitRows.length,
+      pendientesBitacora: pendientesItems.length,
+      foliosAtendidos: atendidosItems
+        .map((b: any) => `#${b.numero_vale}`)
+        .filter(Boolean),
+    },
+    valesManuales: {
+      cantidad: valesRows.length,
+      abiertos: valesRows.filter((v: any) => v.estado !== "Cerrado").length,
+      cerrados: valesRows.filter((v: any) => v.estado === "Cerrado").length,
+      folios: valesRows.map((v: any) => `#${v.numero_vale}`).filter(Boolean),
+    },
+    avanceInventario: {
+      movimientos: stockRows.length,
+      cantidadTotal: cantidadStock,
+      codigos: Array.from(codigosStockSet),
+    },
+    entradasRegistradas: {
+      registros: entradasRows.length,
+      cantidadTotal: cantidadEntradas,
+      codigos: Array.from(codigosEntradasSet),
+    },
+    pendientesEnviados: {
+      foliosGinPendientes: foliosGin,
+      totalFoliosGin: foliosGin.length,
+    },
+  };
+}
+
 export function formatearResumenPaseTurno(resumen: ResumenValesBitacoraTurno): string {
   const foliosBitacora = resumen.bitacora.items
     .slice(0, 10)

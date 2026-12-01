@@ -5,6 +5,7 @@ import {
   reintentarEnvioGasTurno,
   type CambioTurnoRegistro,
 } from "../utils/turnoSupabaseService";
+import { ReporteTurnoHistorial } from "./ReporteTurnoHistorial";
 
 export function HistorialTurnos({ refreshKey = 0 }: { refreshKey?: number }) {
   const [registros, setRegistros] = useState<CambioTurnoRegistro[]>([]);
@@ -150,6 +151,13 @@ export function HistorialTurnos({ refreshKey = 0 }: { refreshKey?: number }) {
               <span className="font-bold text-blue-700">{r.gins_realizados}</span>
             </div>
           </div>
+
+          <ReporteTurnoHistorial
+            turno={r.turno}
+            fechaReferencia={r.created_at}
+            ginsPendientesPase={r.gins_pendientes}
+            tareasPendientesPase={r.tareas_pendientes}
+          />
 
           {(r.gins_pendientes || r.incidencias || r.tareas_pendientes || r.comentarios) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
