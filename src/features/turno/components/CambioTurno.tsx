@@ -3,7 +3,7 @@ import { AsistentePaseTurno } from "./AsistentePaseTurno";
 import {
   comprimirImagenArchivo,
   guardarCambioTurnoCompleto,
-  listarResponsablesTurno, listarUsuariosActivosTurno,
+  listarResponsablesTurno, listarUsuariosActivosTurno, resolverEntranteSugeridoTurno, type SugerenciaEntranteTurno,
   obtenerUsuarioSesionTurno,
   suscribirUsuarioTurno,
   type TipoTurno,
@@ -40,6 +40,7 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
   );
   const [responsableEntrante, setResponsableEntrante] = useState("");
   const [nuevoEntranteManual, setNuevoEntranteManual] = useState(false);
+  const [sugerenciaEntrante, setSugerenciaEntrante] = useState<SugerenciaEntranteTurno | null>(null);
 
   const [ginsOk, setGinsOk] = useState(0);
   const [ginsPend, setGinsPend] = useState("");
@@ -127,6 +128,19 @@ export function CambioTurno({ onGuardadoExitoso }: { onGuardadoExitoso?: () => v
       // Ignorar si almacenamiento está lleno
     }
   }, [turno, responsableEntrante, ginsOk, ginsPend, incidencias, tareas, comentarios]);
+
+  useEffect(() => {
+    let cancelado = false;
+    void (async () => {
+      const res = await resolverEntranteSugeridoTurno(turno, responsableSaliente, responsables);
+      if (!cancelado) {
+        setSugerenciaEntrante(res);
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [turno, responsableSaliente, responsables]);
 
   const counter = (delta: number) => {
     setGinsOk((prev) => Math.max(0, prev + delta));

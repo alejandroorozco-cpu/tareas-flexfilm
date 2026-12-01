@@ -205,6 +205,158 @@ export async function listarUsuariosActivosTurno(): Promise<string[]> {
   return Array.from(new Set(nombres)).sort((a, b) => a.localeCompare(b, "es"));
 }
 
+export interface SugerenciaEntranteTurno {
+  nombreSugerido: string;
+  candidatoRol: string;
+  enVacaciones: boolean;
+  cubrePorVacaciones: string;
+  detalle: string;
+}
+
+function normalizarClave(txt?: string | null): string {
+  return (txt || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toUpperCase();
+}
+
+function fechaHoyIsoLocal(): string {
+  const hoy = new Date();
+  const y = hoy.getFullYear();
+  const m = String(hoy.getMonth() + 1).padStart(2, "0");
+  const d = String(hoy.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function coincideTurnoConRol(valorRol?: string | null, turnoFormulario?: TipoTurno | ""): boolean {
+  if (!turnoFormulario) return false;
+  const r = normalizarClave(valorRol);
+  if (!r) return false;
+
+  if (turnoFormulario === "matutino") {
+    return r === "A" || r === "MATUTINO" || r.includes("MAT");
+  }
+  if (turnoFormulario === "vespertino") {
+    return r === "B" || r === "VESPERTINO" || r.includes("VESP");
+  }
+  return r === "C" || r === "NOCTURNO" || r.includes("NOCT");
+}
+
+function extraerCoberturaDesdeUsuarios(
+  comentarioCubre: string,
+  usuariosActivos: string[]
+): string {
+  const limp = normalizarClave(comentarioCubre);
+  if (!limp) return "";
+
+  const exacto = usuariosActivos.find((u) => normalizarClave(u) === limp);
+  if (exacto) return exacto;
+
+  const contenido = usuariosActivos.find(
+    (u) => limp.includes(normalizarClave(u)) || normalizarClave(u).includes(limp)
+  );
+  return contenido || limp;
+}
+
+export async function resolverEntranteSugeridoTurno(
+  turnoSeleccionado: TipoTurno | "",
+  responsableSaliente: string,
+  usuariosActivos: string[]
+): Promise<SugerenciaEntranteTurno | null> {
+  if (!turnoSeleccionado) return null;
+
+  const hoy = fechaHoyIsoLocal();
+  const salienteNorm = normalizarClave(responsableSaliente);
+
+  const [resRol, resVac] = await Promise.all([
+    supabase
+      .from("rol_turnos")
+      .select("empleado, turno, fecha")
+      .eq("fecha", hoy),
+    supabase
+      .from("vacaciones_solicitudes")
+      .select("empleado_nombre, comentarios, fecha_inicio, fecha_fin, estatus")
+      .neq("estatus", "CANCELADA")
+      .lte("fecha_inicio", hoy)
+      .gte("fecha_fin", hoy),
+  ]);
+
+  if (resRol.error || !Array.isArray(resRol.data)) return null;
+
+  const filasTurno = (resRol.data as Array<{ empleado?: string; turno?: string }>).filter(
+    (fila) => coincideTurnoConRol(fila.turno, turnoSeleccionado)
+  );
+
+  if (filasTurno.length === 0) return null;
+
+  const vacActivas = !resVac.error && Array.isArray(resVac.data)
+    ? (resVac.data as Array<{
+        empleado_nombre?: string;
+        comentarios?: string;
+      }>)
+    : [];
+
+  for (const fila of filasTurno) {
+    const rawEmp = (fila.empleado || "").trim();
+    if (!rawEmp) continue;
+
+    const matchUsuario =
+      usuariosActivos.find((u) => normalizarClave(u) === normalizarClave(rawEmp)) ||
+      usuariosActivos.find((u) => {
+        const uNorm = normalizarClave(u);
+        const eNorm = normalizarClave(rawEmp);
+        return uNorm.startsWith(eNorm + " ") || uNorm.includes(" " + eNorm);
+      }) ||
+      limpiarNombre(rawEmp);
+
+    if (normalizarClave(matchUsuario) === salienteNorm) continue;
+
+    const vacMatch = vacActivas.find((v) => {
+      const vNorm = normalizarClave(v.empleado_nombre);
+      const eNorm = normalizarClave(rawEmp);
+      const mNorm = normalizarClave(matchUsuario);
+      return (
+        (eNorm && (vNorm === eNorm || vNorm.includes(eNorm))) ||
+        (mNorm && (vNorm === mNorm || vNorm.includes(mNorm)))
+      );
+    });
+
+    if (vacMatch) {
+      const cubreExtraido = extraerCoberturaDesdeUsuarios(
+        vacMatch.comentarios || "",
+        usuariosActivos
+      );
+      if (cubreExtraido && normalizarClave(cubreExtraido) !== salienteNorm) {
+        return {
+          nombreSugerido: cubreExtraido,
+          candidatoRol: matchUsuario,
+          enVacaciones: true,
+          cubrePorVacaciones: cubreExtraido,
+          detalle: `${matchUsuario} está de vacaciones hoy; cubre ${cubreExtraido}.`,
+        };
+      }
+      return {
+        nombreSugerido: "",
+        candidatoRol: matchUsuario,
+        enVacaciones: true,
+        cubrePorVacaciones: "",
+        detalle: `${matchUsuario} está de vacaciones hoy y no se registró quién cubre.`,
+      };
+    }
+
+    return {
+      nombreSugerido: matchUsuario,
+      candidatoRol: matchUsuario,
+      enVacaciones: false,
+      cubrePorVacaciones: "",
+      detalle: `Asignado en rol_turnos hoy para este turno: ${matchUsuario}.`,
+    };
+  }
+
+  return null;
+}
+
 export async function listarResponsablesTurno(): Promise<string[]> {
   const { data, error } = await supabase
     .from("turno_responsables")
