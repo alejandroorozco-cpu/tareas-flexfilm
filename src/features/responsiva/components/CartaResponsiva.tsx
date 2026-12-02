@@ -23,26 +23,58 @@ import {
   RotateCcw,
   Loader2,
   CheckCircle2,
+  Database,
 } from "lucide-react";
-import { apiResp } from "../utils/respApi";
+import { useAuthStore } from "@/store/authStore";
 import {
   fileToBase64,
   initSignaturePad,
   normalizeEmpId,
   resizeSignaturePad,
 } from "../utils/respUtils";
-import type {
-  CoResponsable,
-  DatosBusquedaFolio,
-  Empleado,
-  InvItem,
-  ModalMode,
-  RespInitialData,
-} from "../utils/typesResp";
+import type { CoResponsable, Empleado, InvItem, ModalMode } from "../utils/typesResp";
+import {
+  cargarUsuariosDesdeVales,
+  construirHojaDesdePlantilla,
+  consultarResponsivasGuardadas,
+  enviarFotosTelegram,
+  guardarResponsivaLocal,
+  subirHojaADrive,
+} from "../services/responsivaSupabaseService";
+import { TablaResponsivasSupabase } from "./TablaResponsivasSupabase";
 
 const INP =
   "w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition";
 const LBL = "block text-xs font-semibold text-slate-600 mb-1";
+
+const AREAS_LOCALES = [
+  "ALOX",
+  "ELECTRICAL",
+  "ELECTRONICOS",
+  "EREMA",
+  "FACILITIES",
+  "IT",
+  "LAB",
+  "MECANICOS",
+  "METALIZADO",
+  "MOLDEO",
+  "PACKING",
+  "SAFETY",
+  "POWER PLANT",
+  "SLITTER",
+  "UTILITIES",
+  "WINDER",
+  "STORE",
+];
+
+const LINEAS_LOCALES = [
+  "LINEA 9",
+  "LINEA 10",
+  "PCR",
+  "CPP",
+  "POWER PLANT",
+  "COATING",
+];
 
 const coRespSchema = z.object({
   id: z.string(),
@@ -63,7 +95,7 @@ const itemSchema = z.object({
 
 const responsivaSchema = z.object({
   empId: z.string().trim().min(1, "No. de empleado obligatorio"),
-  empNombre: z.string().trim().min(1, "Selecciona un empleado válido del catálogo"),
+  empNombre: z.string().trim().min(1, "Selecciona un empleado válido"),
   area: z.string().trim().min(1, "Selecciona un área"),
   linea: z.string().default(""),
   items: z.array(itemSchema).min(1, "Agrega al menos un material"),
@@ -86,20 +118,20 @@ function itemVacio() {
 
 export function CartaResponsiva() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<"nueva" | "buscar">("nueva");
-  const [itemCodFocus, setItemCodFocus] = useState<number | null>(null);
-  const [historialPdfs, setHistorialPdfs] = useState<Array<{ id: string; url?: string; titular: string }>>([]);
+  const usuarioActivo = useAuthStore((s) => s.usuario);
 
-  // Búsqueda de folio con caché en React Query
+  const [tab, setTab] = useState<"nueva" | "buscar" | "guardadas">("nueva");
+  const [itemCodFocus, setItemCodFocus] = useState<number | null>(null);
+  const [historialPdfs, setHistorialPdfs] = useState<
+    Array<{ id: string; url?: string; titular: string }>
+  >([]);
+
   const [folioInput, setFolioInput] = useState("");
   const [folioConsultado, setFolioConsultado] = useState("");
 
-  // Drawer táctil (Vaul) para firma de co-responsable
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>("new");
   const [modalTargetIdx, setModalTargetIdx] = useState<number | null>(null);
-  const [modalFolio, setModalFolio] = useState("");
-  const [modalCod, setModalCod] = useState("");
   const [modalEmpId, setModalEmpId] = useState("");
   const [modalEmpNombre, setModalEmpNombre] = useState("");
   const [guardandoCoResp, setGuardandoCoResp] = useState(false);
@@ -137,40 +169,29 @@ export function CartaResponsiva() {
   const empNombreVal = watch("empNombre");
   const itemsWatch = watch("items");
 
-  // Cargar catálogos con caché de React Query
-  const { data, isLoading: cargandoCatalogos } = useQuery({
-    queryKey: ["responsiva_catalogos"],
-    staleTime: 1000 * 60 * 10,
-    queryFn: async () => {
-      const res = await apiResp<RespInitialData>("getRespData", {});
-      if (!res.success) throw new Error(res.message || "Sin datos del servidor");
-      return res;
-    },
+  const { data: empleadosCatalogo = [], isLoading: cargandoCatalogos } = useQuery({
+    queryKey: ["responsiva_empleados_vales"],
+    staleTime: 1000 * 60 * 5,
+    queryFn: () => cargarUsuariosDesdeVales(),
   });
 
-  // Consulta de folio con caché de React Query
   const {
-    data: resultadoBusqueda,
-    isFetching: buscandoFolio,
+    data: registrosGuardados = [],
+    isFetching: cargandoGuardados,
+    refetch: recargarGuardados,
   } = useQuery({
-    queryKey: ["responsiva_folio", folioConsultado],
-    enabled: folioConsultado.length > 0,
-    queryFn: async () => {
-      const res = await apiResp<{
-        success: boolean;
-        datos?: DatosBusquedaFolio[];
-        message?: string;
-      }>("buscarFolioResp", { folio: folioConsultado });
-      if (!res.success) {
-        toast.error(res.message || "Folio no encontrado");
-        return [] as DatosBusquedaFolio[];
-      }
-      if (!res.datos?.length) toast.info("Sin resultados para ese folio");
-      return res.datos || [];
-    },
+    queryKey: ["responsiva_registros_supabase"],
+    staleTime: 1000 * 30,
+    queryFn: () => consultarResponsivasGuardadas(200),
   });
 
-  // Inicializar firma principal y limpiar ref al desmontar / cambiar de pestaña
+  const inventarioReferencia: InvItem[] = [];
+
+  const resultadosFolio = folioConsultado
+    ? registrosGuardados.filter((r) => r.folio.toUpperCase() === folioConsultado.toUpperCase())
+    : [];
+  const buscandoFolio = cargandoGuardados && Boolean(folioConsultado);
+
   useEffect(() => {
     if (tab !== "nueva") return;
     let alive = true;
@@ -205,7 +226,6 @@ export function CartaResponsiva() {
     };
   }, [tab]);
 
-  // Inicializar firma del Drawer táctil (Vaul)
   useEffect(() => {
     if (!drawerOpen) return;
     let alive = true;
@@ -233,18 +253,20 @@ export function CartaResponsiva() {
   }, [drawerOpen]);
 
   const buscarEmpleado = (val: string): Empleado | undefined => {
-    if (!data || !val) return undefined;
+    if (!val) return undefined;
     const v = val.toString().trim();
     if (!v) return undefined;
     const nv = normalizeEmpId(v);
-    let emp = data.empleados.find((e) => normalizeEmpId(e.id) === nv);
-    if (!emp && /^\d+$/.test(v)) emp = data.empleados.find((e) => parseFloat(e.id) === parseFloat(v));
+    let emp = empleadosCatalogo.find((e) => normalizeEmpId(e.id) === nv);
+    if (!emp && /^\d+$/.test(v)) {
+      emp = empleadosCatalogo.find((e) => parseFloat(e.id) === parseFloat(v));
+    }
     if (!emp) {
       const uv = v.toUpperCase();
       emp =
-        data.empleados.find((e) => (e.nombre || "").toUpperCase() === uv) ||
+        empleadosCatalogo.find((e) => e.nombre.toUpperCase() === uv) ||
         (uv.length >= 3
-          ? data.empleados.find((e) => (e.nombre || "").toUpperCase().indexOf(uv) === 0)
+          ? empleadosCatalogo.find((e) => e.nombre.toUpperCase().indexOf(uv) === 0)
           : undefined);
     }
     return emp;
@@ -259,7 +281,7 @@ export function CartaResponsiva() {
   const onCodInput = (idx: number, val: string) => {
     const cod = val.toUpperCase();
     setValue(`items.${idx}.cod`, cod, { shouldValidate: true });
-    const inv = data?.inventario.find((i) => i.cod.toUpperCase() === cod.trim());
+    const inv = inventarioReferencia.find((i) => i.cod.toUpperCase() === cod.trim());
     if (inv) {
       setValue(`items.${idx}.desc`, inv.desc, { shouldValidate: true });
       setValue(`items.${idx}.descLocked`, true);
@@ -305,10 +327,8 @@ export function CartaResponsiva() {
     setDrawerOpen(true);
   };
 
-  const abrirDrawerUpdate = (folio: string, cod: string) => {
+  const abrirDrawerUpdate = () => {
     setModalMode("update");
-    setModalFolio(folio);
-    setModalCod(cod);
     setModalEmpId("");
     setModalEmpNombre("");
     setDrawerOpen(true);
@@ -346,24 +366,8 @@ export function CartaResponsiva() {
 
     setGuardandoCoResp(true);
     try {
-      const res = await apiResp<{ success: boolean; error?: string }>("agregarCoRespTardio", {
-        data: {
-          folio: modalFolio,
-          codigoItem: modalCod,
-          empleadoId: id,
-          empleadoNombre: nombre,
-          firmaBase64: firma,
-        },
-      });
-      if (res.success) {
-        toast.success("Co-responsable agregado al folio");
-        queryClient.invalidateQueries({ queryKey: ["responsiva_folio", folioConsultado] });
-        cerrarDrawer();
-      } else {
-        toast.error("Error: " + (res.error || "Desconocido"));
-      }
-    } catch (e) {
-      toast.error((e as Error).message);
+      toast.info("Co-responsable capturado localmente; agrégalo al emitir una nueva responsiva.");
+      cerrarDrawer();
     } finally {
       setGuardandoCoResp(false);
     }
@@ -375,11 +379,8 @@ export function CartaResponsiva() {
       toast.error("Ingresa un folio para buscar");
       return;
     }
-    if (f === folioConsultado) {
-      queryClient.invalidateQueries({ queryKey: ["responsiva_folio", f] });
-    } else {
-      setFolioConsultado(f);
-    }
+    setFolioConsultado(f);
+    void recargarGuardados();
   };
 
   const onSubmitResponsiva = async (values: ResponsivaFormValues) => {
@@ -388,60 +389,93 @@ export function CartaResponsiva() {
       return;
     }
 
-    try {
-      const itemsFinal = values.items.map((h) => ({
-        cant: h.cant,
-        cod: h.cod.trim(),
-        desc: h.desc.trim(),
-        obs: h.obs.trim(),
-        fotoBase64: h.fotoB64 || null,
-        responsables: h.responsables,
-      }));
+    const folioGenerado = `CR-${Date.now().toString().slice(-6)}`;
+    const firmaBase64 = padMainRef.current.toDataURL();
+    const itemsFinal = values.items.map((h) => ({
+      cant: h.cant,
+      cod: h.cod.trim().toUpperCase(),
+      desc: h.desc.trim().toUpperCase(),
+      obs: h.obs.trim().toUpperCase(),
+      fotoBase64: h.fotoB64 || null,
+      responsables: h.responsables,
+    }));
 
-      const res = await apiResp<{
-        success: boolean;
-        id?: string;
-        error?: string;
-        message?: string;
-        pdfUrl?: string;
-      }>("procesarResponsiva", {
-        form: {
-          empleadoId: values.empId.trim(),
-          empleadoNombre: values.empNombre.trim(),
+    try {
+      let telegramEvidencias: Array<{ codigo: string; messageId?: number; enviado: boolean }> = [];
+      try {
+        telegramEvidencias = await enviarFotosTelegram(folioGenerado, itemsFinal);
+      } catch {
+        toast.warning("No se pudo enviar alguna foto a Telegram; se continuará con el guardado");
+      }
+
+      let driveUrl: string | null = null;
+      let driveFileId: string | null = null;
+      try {
+        const primerItem = itemsFinal[0];
+        const htmlHoja = await construirHojaDesdePlantilla({
+          folio: folioGenerado,
+          fechaTexto: new Date().toLocaleDateString("es-MX"),
+          empleadoId: values.empId.trim().toUpperCase(),
+          empleadoNombre: values.empNombre.trim().toUpperCase(),
           area: values.area,
-          linea: values.linea,
-          firmaBase64: padMainRef.current.toDataURL(),
-          jsonItems: JSON.stringify(itemsFinal),
-        },
+          firmaBase64,
+          item: {
+            cant: primerItem.cant,
+            cod: primerItem.cod,
+            desc: primerItem.desc,
+            obs: primerItem.obs,
+          },
+        });
+        const driveRes = await subirHojaADrive(folioGenerado, htmlHoja);
+        driveUrl = driveRes.driveUrl;
+        driveFileId = driveRes.driveFileId;
+      } catch {
+        toast.warning("Hoja no enviada a Drive; se guardará el registro en Supabase");
+      }
+
+      const guardado = await guardarResponsivaLocal({
+        folio: folioGenerado,
+        empleadoId: values.empId.trim().toUpperCase(),
+        empleadoNombre: values.empNombre.trim().toUpperCase(),
+        area: values.area,
+        linea: values.linea,
+        materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
+        firmaBase64,
+        telegramEvidencias,
+        driveUrl,
+        driveFileId,
+        userId: usuarioActivo?.uid || "sin_uid",
+        creadoPor: usuarioActivo?.email || null,
       });
 
-      if (res.success) {
-        toast.success(`Responsiva registrada: ${res.id}`);
-        if (res.id) {
-          setHistorialPdfs((prev) => [
-            { id: res.id!, url: res.pdfUrl, titular: values.empNombre.trim() },
-            ...prev,
-          ]);
-        }
-        reset({
-          empId: "",
-          empNombre: "",
-          area: "",
-          linea: "",
-          items: [itemVacio()],
-        });
-        padMainRef.current?.clear();
-      } else {
-        toast.error("Error: " + (res.error || res.message || "Desconocido"));
-      }
+      await queryClient.invalidateQueries({ queryKey: ["responsiva_registros_supabase"] });
+      toast.success(`Responsiva guardada en Supabase: ${guardado.folio}`);
+
+      setHistorialPdfs((prev) => [
+        {
+          id: guardado.folio,
+          url: guardado.drive_url || undefined,
+          titular: guardado.empleado_nombre,
+        },
+        ...prev,
+      ]);
+
+      reset({
+        empId: "",
+        empNombre: "",
+        area: "",
+        linea: "",
+        items: [itemVacio()],
+      });
+      padMainRef.current?.clear();
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
 
   const empSuggestions =
-    data && empIdVal.trim() && !empNombreVal
-      ? data.empleados
+    empIdVal.trim() && !empNombreVal
+      ? empleadosCatalogo
           .filter((e) => {
             const v = empIdVal.trim().toUpperCase();
             return e.id.toUpperCase().includes(v) || e.nombre.toUpperCase().includes(v);
@@ -458,24 +492,25 @@ export function CartaResponsiva() {
           </div>
           <div>
             <h1 className="text-xl font-bold text-slate-900">Carta Responsiva</h1>
-            <p className="text-xs text-slate-500">Asignación y resguardo de herramienta / equipo</p>
+            <p className="text-xs text-slate-500">
+              Registro directo en Supabase · Evidencias en Telegram · Hoja en Drive
+            </p>
           </div>
         </div>
         {cargandoCatalogos && (
           <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-            Cargando catálogos...
+            Cargando empleados...
           </span>
         )}
       </div>
 
-      {/* Historial de PDFs emitidos en la sesión */}
       {historialPdfs.length > 0 && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              Responsivas emitidas en esta sesión ({historialPdfs.length})
+              Responsivas registradas en esta sesión ({historialPdfs.length})
             </span>
             <button
               type="button"
@@ -500,7 +535,7 @@ export function CartaResponsiva() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 text-white rounded font-semibold hover:bg-emerald-700"
                   >
-                    PDF <ExternalLink className="w-3 h-3" />
+                    Drive <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
               </div>
@@ -509,8 +544,7 @@ export function CartaResponsiva() {
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="flex gap-1 border-b border-slate-200">
+      <div className="flex flex-wrap gap-1 border-b border-slate-200">
         <button
           type="button"
           onClick={() => setTab("nueva")}
@@ -535,11 +569,23 @@ export function CartaResponsiva() {
           }
         >
           <Search className="w-4 h-4" />
-          Buscar / Co-Resp
+          Buscar Folio
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("guardadas")}
+          className={
+            "flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold border-b-2 transition " +
+            (tab === "guardadas"
+              ? "border-blue-600 text-blue-600"
+              : "border-transparent text-slate-500 hover:text-slate-700")
+          }
+        >
+          <Database className="w-4 h-4" />
+          Registros Supabase ({registrosGuardados.length})
         </button>
       </div>
 
-      {/* TAB: Nueva */}
       {tab === "nueva" && (
         <form onSubmit={handleSubmit(onSubmitResponsiva)} className="space-y-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
@@ -595,7 +641,7 @@ export function CartaResponsiva() {
                 <label className={LBL}>Área *</label>
                 <select {...register("area")} className={INP + " bg-white"}>
                   <option value="">Área…</option>
-                  {(data?.areas || []).map((a) => (
+                  {AREAS_LOCALES.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
@@ -610,7 +656,7 @@ export function CartaResponsiva() {
                 <label className={LBL}>Línea</label>
                 <select {...register("linea")} className={INP + " bg-white"}>
                   <option value="">Línea…</option>
-                  {(data?.lineas || []).map((l) => (
+                  {LINEAS_LOCALES.map((l) => (
                     <option key={l} value={l}>
                       {l}
                     </option>
@@ -641,8 +687,8 @@ export function CartaResponsiva() {
                 const it = itemsWatch[idx] || field;
                 const codQuery = (it.cod || "").trim().toUpperCase();
                 const codSuggestions =
-                  itemCodFocus === idx && codQuery.length >= 2 && !it.descLocked && data?.inventario
-                    ? data.inventario
+                  itemCodFocus === idx && codQuery.length >= 2 && !it.descLocked
+                    ? inventarioReferencia
                         .filter(
                           (inv) =>
                             inv.cod.toUpperCase().includes(codQuery) ||
@@ -694,7 +740,7 @@ export function CartaResponsiva() {
                           onFocus={() => setItemCodFocus(idx)}
                           onBlur={() => window.setTimeout(() => setItemCodFocus(null), 150)}
                           onChange={(e) => onCodInput(idx, e.target.value)}
-                          placeholder="Buscar código o desc…"
+                          placeholder="Código o desc…"
                           className={INP + " uppercase"}
                           autoComplete="off"
                         />
@@ -750,9 +796,8 @@ export function CartaResponsiva() {
                         />
                       </div>
 
-                      {/* Foto Evidencia + Miniatura */}
                       <div className="md:col-span-3">
-                        <label className={LBL}>Foto Evidencia</label>
+                        <label className={LBL}>Foto Evidencia (Telegram)</label>
                         <input
                           type="file"
                           accept="image/*"
@@ -767,7 +812,9 @@ export function CartaResponsiva() {
                           <button
                             type="button"
                             onClick={() => {
-                              const inp = document.getElementById("foto-" + field.id) as HTMLInputElement;
+                              const inp = document.getElementById(
+                                "foto-" + field.id
+                              ) as HTMLInputElement;
                               inp?.setAttribute("capture", "environment");
                               inp?.click();
                             }}
@@ -779,7 +826,9 @@ export function CartaResponsiva() {
                           <button
                             type="button"
                             onClick={() => {
-                              const inp = document.getElementById("foto-" + field.id) as HTMLInputElement;
+                              const inp = document.getElementById(
+                                "foto-" + field.id
+                              ) as HTMLInputElement;
                               inp?.removeAttribute("capture");
                               inp?.click();
                             }}
@@ -813,7 +862,6 @@ export function CartaResponsiva() {
                         )}
                       </div>
 
-                      {/* Co-Responsables */}
                       <div className="md:col-span-3">
                         <label className={LBL}>Co-Responsables</label>
                         <div className="border border-slate-200 rounded-lg p-2 bg-slate-50 min-h-[42px] flex items-center flex-wrap gap-1.5">
@@ -882,24 +930,23 @@ export function CartaResponsiva() {
             {isSubmitting ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin" />
-                Registrando y generando PDF…
+                Guardando en Supabase…
               </>
             ) : (
               <>
                 <Send className="w-5 h-5" />
-                Registrar y Enviar Responsiva
+                Guardar Responsiva en Supabase
               </>
             )}
           </button>
         </form>
       )}
 
-      {/* TAB: Buscar / Co-Resp */}
       {tab === "buscar" && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
             <Search className="w-4 h-4 text-blue-600" />
-            Buscar Folio Existente
+            Buscar Folio en Supabase
           </div>
           <div className="flex gap-2">
             <input
@@ -908,7 +955,7 @@ export function CartaResponsiva() {
               onKeyDown={(e) => {
                 if (e.key === "Enter") ejecutarBusquedaFolio();
               }}
-              placeholder="Ej. CR105"
+              placeholder="Ej. CR-123456"
               className={INP + " uppercase"}
             />
             <button
@@ -917,42 +964,57 @@ export function CartaResponsiva() {
               disabled={buscandoFolio}
               className="flex items-center gap-1.5 px-5 py-2 bg-blue-600 text-white rounded-lg font-bold text-sm disabled:opacity-50"
             >
-              {buscandoFolio ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              {buscandoFolio ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Search className="w-4 h-4" />
+              )}
               Buscar
             </button>
           </div>
-          {resultadoBusqueda && (
+          {folioConsultado && (
             <div className="space-y-2 mt-2">
-              {resultadoBusqueda.length === 0 && (
+              {resultadosFolio.length === 0 ? (
                 <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm text-amber-900">
                   No se encontraron registros para el folio {folioConsultado}.
                 </div>
-              )}
-              {resultadoBusqueda.map((d, i) => (
-                <div
-                  key={i}
-                  className="flex items-center justify-between bg-white border border-slate-200 rounded-lg p-3"
-                >
-                  <div>
-                    <strong className="font-mono text-blue-600">{d.cod}</strong> — {d.desc}
-                    <div className="text-xs text-slate-500">{d.titular}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => abrirDrawerUpdate(d.folio, d.cod)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-900"
+              ) : (
+                resultadosFolio.map((reg) => (
+                  <div
+                    key={reg.id}
+                    className="flex items-center justify-between bg-white border border-slate-200 rounded-lg p-3"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Agregar Co-Responsable
-                  </button>
-                </div>
-              ))}
+                    <div>
+                      <strong className="font-mono text-blue-600">{reg.folio}</strong> —{" "}
+                      {reg.empleado_nombre} ({reg.empleado_id})
+                      <div className="text-xs text-slate-500">
+                        Área: {reg.area} {reg.linea ? `· Línea: ${reg.linea}` : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={abrirDrawerUpdate}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-900"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Firma Co-Responsable
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Drawer Táctil (Vaul) para Firma Co-Responsable */}
+      {tab === "guardadas" && (
+        <TablaResponsivasSupabase
+          registros={registrosGuardados}
+          cargando={cargandoGuardados}
+          onRecargar={() => void recargarGuardados()}
+        />
+      )}
+
       <Drawer.Root open={drawerOpen} onOpenChange={(open) => !open && cerrarDrawer()}>
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 bg-black/55 z-50" />
@@ -979,7 +1041,7 @@ export function CartaResponsiva() {
                   value={modalEmpId}
                   onChange={(e) => {
                     setModalEmpId(e.target.value);
-                    const emp = data ? buscarEmpleado(e.target.value) : null;
+                    const emp = buscarEmpleado(e.target.value);
                     setModalEmpNombre(emp ? emp.nombre : "");
                   }}
                   placeholder="ID…"
