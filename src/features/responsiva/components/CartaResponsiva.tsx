@@ -473,27 +473,64 @@ export function CartaResponsiva() {
 
       let driveUrl: string | null = null;
       let driveFileId: string | null = null;
+      let firmaUrlResuelta: string | null = null;
       let driveEstadoTexto = driveConfigOk ? "OK" : "Sin configurar (VITE_DRIVE_UPLOAD_URL)";
 
       try {
         const primerItem = itemsFinal[0];
-        const htmlHoja = await construirHojaDesdePlantilla({
+        const empIdLimpio = values.empId.trim().toUpperCase();
+        const empNombreLimpio = values.empNombre.trim().toUpperCase();
+        const areaLimpia = values.area.trim().toUpperCase();
+        const fechaHoja = new Date().toLocaleDateString("es-MX");
+        const itemHoja = {
+          cant: primerItem.cant,
+          cod: primerItem.cod,
+          desc: primerItem.desc,
+          obs: primerItem.obs,
+        };
+
+        const htmlSinFirma = await construirHojaDesdePlantilla({
           folio: folioGenerado,
-          fechaTexto: new Date().toLocaleDateString("es-MX"),
-          empleadoId: values.empId.trim().toUpperCase(),
-          empleadoNombre: values.empNombre.trim().toUpperCase(),
-          area: values.area.trim().toUpperCase(),
-          firmaBase64,
-          item: {
-            cant: primerItem.cant,
-            cod: primerItem.cod,
-            desc: primerItem.desc,
-            obs: primerItem.obs,
-          },
+          fechaTexto: fechaHoja,
+          empleadoId: empIdLimpio,
+          empleadoNombre: empNombreLimpio,
+          area: areaLimpia,
+          firmaBase64: null,
+          item: itemHoja,
         });
-        const driveRes = await subirHojaADrive(folioGenerado, htmlHoja);
+
+        const driveRes = await subirHojaADrive(folioGenerado, htmlSinFirma, {
+          empleadoId: empIdLimpio,
+          empleadoNombre: empNombreLimpio,
+          codigo: primerItem.cod,
+          fotoBase64: primerItem.fotoBase64,
+          firmaBase64,
+        });
+
         driveUrl = driveRes.driveUrl;
         driveFileId = driveRes.driveFileId;
+        firmaUrlResuelta = driveRes.firmaDirectUrl || driveRes.firmaUrl || null;
+
+        if (firmaUrlResuelta) {
+          const htmlConUrlFirma = await construirHojaDesdePlantilla({
+            folio: folioGenerado,
+            fechaTexto: fechaHoja,
+            empleadoId: empIdLimpio,
+            empleadoNombre: empNombreLimpio,
+            area: areaLimpia,
+            firmaBase64: firmaUrlResuelta,
+            item: itemHoja,
+          });
+
+          const subidaFinal = await subirHojaADrive(folioGenerado, htmlConUrlFirma, {
+            empleadoId: empIdLimpio,
+            empleadoNombre: empNombreLimpio,
+            codigo: primerItem.cod,
+          });
+          driveUrl = subidaFinal.driveUrl || driveUrl;
+          driveFileId = subidaFinal.driveFileId || driveFileId;
+        }
+
         if (!driveConfigOk) {
           driveEstadoTexto = "Sin configurar (VITE_DRIVE_UPLOAD_URL)";
         } else if (driveUrl) {
@@ -501,7 +538,8 @@ export function CartaResponsiva() {
         } else {
           driveEstadoTexto = "Respuesta sin URL";
         }
-      } catch {
+      } catch (errDrive) {
+        console.error("ERROR_DRIVE_GUARDADO:", errDrive);
         driveEstadoTexto = "Error al subir";
         toast.warning("Hoja no enviada a Drive; se guardará el registro en Supabase");
       }
