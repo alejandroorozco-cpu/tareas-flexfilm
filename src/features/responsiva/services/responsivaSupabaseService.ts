@@ -72,6 +72,84 @@ export async function cargarUsuariosDesdeVales(): Promise<UsuarioCatalogo[]> {
     }));
 }
 
+export async function obtenerSiguienteFolioReal(): Promise<string> {
+  const { data, error } = await supabase
+    .from("responsiva_registros")
+    .select("folio")
+    .order("id", { ascending: false })
+    .limit(1000);
+
+  let maxNum = 0;
+  if (!error && Array.isArray(data)) {
+    for (const row of data) {
+      const raw = String(row?.folio || "").trim().toUpperCase();
+      const match = raw.match(/^CR[-_]?(\d+)$/);
+      if (match) {
+        const n = Number.parseInt(match[1], 10);
+        if (!Number.isNaN(n) && n > maxNum) {
+          maxNum = n;
+        }
+      }
+    }
+  }
+  return `CR${maxNum + 1}`;
+}
+
+export async function consultarCoResponsablesGuardados(limite = 500): Promise<CoResponsableDb[]> {
+  const { data, error } = await supabase
+    .from("responsiva_coresponsables")
+    .select("*")
+    .order("id", { ascending: false })
+    .limit(limite);
+
+  if (error || !Array.isArray(data)) return [];
+  return data as CoResponsableDb[];
+}
+
+export async function consultarCoResponsablesPorFolio(folio: string): Promise<CoResponsableDb[]> {
+  const limpio = folio.trim().toUpperCase();
+  if (!limpio) return [];
+  const { data, error } = await supabase
+    .from("responsiva_coresponsables")
+    .select("*")
+    .ilike("folio", limpio)
+    .order("id", { ascending: false });
+
+  if (error || !Array.isArray(data)) return [];
+  return data as CoResponsableDb[];
+}
+
+export async function guardarCoResponsableEnSupabase(input: {
+  folio: string;
+  empleadoId: string;
+  empleadoNombre: string;
+  codigo: string;
+  momentoFirma?: string;
+  fechaTexto?: string;
+  userId: string;
+  creadoPor: string | null;
+}): Promise<CoResponsableDb> {
+  const { data, error } = await supabase
+    .from("responsiva_coresponsables")
+    .insert([
+      {
+        folio: input.folio.trim().toUpperCase(),
+        empleado_id: input.empleadoId.trim().toUpperCase(),
+        empleado_nombre: input.empleadoNombre.trim().toUpperCase(),
+        codigo: input.codigo.trim().toUpperCase(),
+        momento_firma: input.momentoFirma || "Firma Co-Responsable",
+        fecha_texto: input.fechaTexto || new Date().toLocaleString("es-MX"),
+        user_id: input.userId,
+        creado_por: input.creadoPor,
+      },
+    ])
+    .select("*")
+    .single();
+
+  if (error) throw new Error(error.message || "No se pudo guardar el co-responsable");
+  return data as CoResponsableDb;
+}
+
 export async function enviarFotosTelegram(
   folio: string,
   items: Array<{ cod: string; desc: string; fotoB64?: string | null }>
@@ -230,24 +308,13 @@ export async function guardarResponsivaLocal(input: {
   return data as RegistroResponsivaDb;
 }
 
-export async function consultarResponsivasGuardadas(limite = 200): Promise<RegistroResponsivaDb[]> {
+export async function consultarResponsivasGuardadas(limite = 500): Promise<RegistroResponsivaDb[]> {
   const { data, error } = await supabase
     .from("responsiva_registros")
     .select("*")
-    .order("creado_en", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limite);
 
   if (error || !Array.isArray(data)) return [];
   return data as RegistroResponsivaDb[];
-}
-
-export async function consultarCoResponsablesGuardados(limite = 200): Promise<CoResponsableDb[]> {
-  const { data, error } = await supabase
-    .from("responsiva_coresponsables")
-    .select("*")
-    .order("creado_en", { ascending: false })
-    .limit(limite);
-
-  if (error || !Array.isArray(data)) return [];
-  return data as CoResponsableDb[];
 }
