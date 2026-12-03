@@ -796,10 +796,38 @@ export async function imprimirRegistroResponsiva(
   win.document.open();
   win.document.write(html);
   win.document.close();
-  win.onload = () => {
-    window.setTimeout(() => {
-      win.focus();
-      win.print();
-    }, 120);
+
+  const dispararImpresion = () => {
+    const imgs = Array.from(win.document.images || []);
+    if (imgs.length === 0) {
+      window.setTimeout(() => {
+        win.focus();
+        win.print();
+      }, 120);
+      return;
+    }
+
+    void Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            if (img.complete) return resolve();
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+            window.setTimeout(resolve, 2000);
+          })
+      )
+    ).then(() => {
+      window.setTimeout(() => {
+        win.focus();
+        win.print();
+      }, 150);
+    });
   };
+
+  if (win.document.readyState === "complete") {
+    dispararImpresion();
+  } else {
+    win.addEventListener("load", dispararImpresion, { once: true });
+  }
 }
