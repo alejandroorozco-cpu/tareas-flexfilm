@@ -11,23 +11,47 @@ export interface EvidenciaTelegram {
   enviado: boolean;
 }
 
+export interface MaterialResponsiva {
+  cant: number;
+  cod: string;
+  desc: string;
+  obs?: string;
+}
+
 export interface RegistroResponsivaDb {
   id: number;
   folio: string;
   empleado_id: string;
+  fecha_registro?: string | null;
   empleado_nombre: string;
   area: string;
   linea: string;
-  materiales: Array<{
-    cant: number;
-    cod: string;
-    desc: string;
-    obs?: string;
-  }>;
+  cantidad?: number | null;
+  codigo?: string | null;
+  descripcion?: string | null;
+  observaciones?: string | null;
+  firma_url?: string | null;
+  foto_url?: string | null;
+  formato_firmado_url?: string | null;
+  comentarios?: string | null;
+  materiales: MaterialResponsiva[];
   firma_base64: string | null;
   telegram_evidencias: EvidenciaTelegram[];
   drive_url: string | null;
   drive_file_id: string | null;
+  user_id: string;
+  creado_por: string | null;
+  creado_en: string;
+}
+
+export interface CoResponsableDb {
+  id: number;
+  folio: string;
+  empleado_id: string;
+  empleado_nombre: string;
+  codigo: string;
+  momento_firma?: string | null;
+  fecha_texto?: string | null;
   user_id: string;
   creado_por: string | null;
   creado_en: string;
@@ -96,7 +120,7 @@ export async function construirHojaDesdePlantilla(datos: {
   empleadoNombre: string;
   area: string;
   firmaBase64: string;
-  item: { cant: number; cod: string; desc: string; obs?: string };
+  item: MaterialResponsiva;
 }): Promise<string> {
   const resp = await fetch("/templates/Carta_Responsiva.html");
   const htmlRaw = await resp.text();
@@ -109,18 +133,14 @@ export async function construirHojaDesdePlantilla(datos: {
   };
 
   const palabrasDesc = datos.item.desc.trim().split(/\s+/).filter(Boolean);
-  const parte1 = palabrasDesc.slice(0, 4).join(" ");
-  const parte2 = palabrasDesc.slice(4, 8).join(" ");
-  const parte3 = palabrasDesc.slice(8).join(" ");
-
   const partesNombre = datos.empleadoNombre.trim().split(/\s+/).filter(Boolean);
   const mitad = Math.ceil(partesNombre.length / 2);
 
   setField("cantidad", String(datos.item.cant));
   setField("codigo", datos.item.cod);
-  setField("descripcion_1", parte1);
-  setField("descripcion_2", parte2);
-  setField("descripcion_3", parte3);
+  setField("descripcion_1", palabrasDesc.slice(0, 4).join(" "));
+  setField("descripcion_2", palabrasDesc.slice(4, 8).join(" "));
+  setField("descripcion_3", palabrasDesc.slice(8).join(" "));
   setField("observaciones", datos.item.obs || datos.folio);
   setField("fecha", datos.fechaTexto);
   setField("empleado_nombre_1", partesNombre.slice(0, mitad).join(" "));
@@ -163,10 +183,13 @@ export async function subirHojaADrive(
 export async function guardarResponsivaLocal(input: {
   folio: string;
   empleadoId: string;
+  fechaRegistro?: string;
   empleadoNombre: string;
   area: string;
   linea: string;
-  materiales: Array<{ cant: number; cod: string; desc: string; obs?: string }>;
+  materiales: MaterialResponsiva[];
+  observaciones?: string;
+  comentarios?: string;
   firmaBase64: string;
   telegramEvidencias: EvidenciaTelegram[];
   driveUrl: string | null;
@@ -174,15 +197,23 @@ export async function guardarResponsivaLocal(input: {
   userId: string;
   creadoPor: string | null;
 }): Promise<RegistroResponsivaDb> {
+  const primerItem = input.materiales[0];
   const { data, error } = await supabase
     .from("responsiva_registros")
     .insert([
       {
         folio: input.folio,
         empleado_id: input.empleadoId,
+        fecha_registro: input.fechaRegistro || new Date().toLocaleString("es-MX"),
         empleado_nombre: input.empleadoNombre,
         area: input.area,
         linea: input.linea,
+        cantidad: primerItem?.cant ?? 1,
+        codigo: primerItem?.cod ?? "",
+        descripcion: primerItem?.desc ?? "",
+        observaciones: input.observaciones ?? primerItem?.obs ?? "",
+        comentarios: input.comentarios ?? "",
+        formato_firmado_url: input.driveUrl,
         materiales: input.materiales,
         firma_base64: input.firmaBase64,
         telegram_evidencias: input.telegramEvidencias,
@@ -208,4 +239,15 @@ export async function consultarResponsivasGuardadas(limite = 200): Promise<Regis
 
   if (error || !Array.isArray(data)) return [];
   return data as RegistroResponsivaDb[];
+}
+
+export async function consultarCoResponsablesGuardados(limite = 200): Promise<CoResponsableDb[]> {
+  const { data, error } = await supabase
+    .from("responsiva_coresponsables")
+    .select("*")
+    .order("creado_en", { ascending: false })
+    .limit(limite);
+
+  if (error || !Array.isArray(data)) return [];
+  return data as CoResponsableDb[];
 }
