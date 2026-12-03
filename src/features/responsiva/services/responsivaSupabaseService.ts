@@ -5,6 +5,24 @@ export interface UsuarioCatalogo {
   nombre: string;
 }
 
+export interface CatalogoContextoResponsiva {
+  empleados: UsuarioCatalogo[];
+  areas: string[];
+  lineas: string[];
+}
+
+export interface ConsultaCodigoResponsiva {
+  codigo: string;
+  descripcion: string;
+  fuente: "stock_almacen" | "catalogo_hallazgos" | "hallazgos_manuales" | "sin_registro";
+}
+
+export interface SugerenciaCodigoResponsiva {
+  code: string;
+  description: string;
+  origen: "stock_almacen" | "catalogo_hallazgos" | "hallazgos_manuales";
+}
+
 export interface EvidenciaTelegram {
   codigo: string;
   messageId?: number;
@@ -57,19 +75,241 @@ export interface CoResponsableDb {
   creado_en: string;
 }
 
-export async function cargarUsuariosDesdeVales(): Promise<UsuarioCatalogo[]> {
-  const { data, error } = await supabase
-    .from("vales_manuales_empleados")
-    .select("id, nombre")
-    .order("nombre", { ascending: true });
+function escaparIlike(valor: string): string {
+  return valor.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
 
-  if (error || !Array.isArray(data)) return [];
-  return data
-    .filter((u) => u?.id && u?.nombre)
-    .map((u) => ({
-      id: String(u.id).trim().toUpperCase(),
-      nombre: String(u.nombre).trim().toUpperCase(),
-    }));
+function normalizarClaveEmpleado(raw: unknown): string {
+  const s = String(raw ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  if (!s) return "";
+  if (/^\d+\.0+$/.test(s)) return s.split(".")[0];
+  if (/^\d+$/.test(s)) return String(Number.parseInt(s, 10));
+  return s;
+}
+
+export async function cargarContextoPersonalDesdeVales(): Promise<CatalogoContextoResponsiva> {
+  const [resEmp, resVales, resBitacora, resCoResp] = await Promise.all([
+    supabase
+      .from("vales_manuales_empleados")
+      .select("id, nombre")
+      .order("nombre", { ascending: true })
+      .limit(3000),
+    supabase
+      .from("vales_manuales_registros")
+      .select("numero_empleado, nombre_empleado")
+      .order("id", { ascending: false })
+      .limit(2000),
+    supabase
+      .from("vales_manuales_bitacora")
+      .select("numero_empleado, nombre_empleado, area, linea")
+      .order("id", { ascending: false })
+      .limit(2500),
+    supabase
+      .from("responsiva_coresponsables")
+      .select("empleado_id, empleado_nombre")
+      .order("id", { ascending: false })
+      .limit(2000),
+  ]);
+
+  const mapaEmpleados = new Map<string, UsuarioCatalogo>();
+  const setAreas = new Set<string>();
+  const setLineas = new Set<string>();
+
+  const registrarEmpleado = (idRaw: unknown, nombreRaw: unknown) => {
+    const id = normalizarClaveEmpleado(idRaw);
+    const nombre = String(nombreRaw || "").trim().toUpperCase();
+    if (!id || !nombre) return;
+    if (!mapaEmpleados.has(id)) {
+      mapaEmpleados.set(id, { id, nombre });
+    }
+  };
+
+  if (!resEmp.error && Array.isArray(resEmp.data)) {
+    for (const row of resEmp.data as Array<Record<string, unknown>>) {
+      registrarEmpleado(row?.id, row?.nombre);
+    }
+  }
+
+  if (!resVales.error && Array.isArray(resVales.data)) {
+    for (const row of resVales.data as Array<Record<string, unknown>>) {
+      registrarEmpleado(row?.numero_empleado, row?.nombre_empleado);
+    }
+  }
+
+  if (!resBitacora.error && Array.isArray(resBitacora.data)) {
+    for (const row of resBitacora.data as Array<Record<string, unknown>>) {
+      const area = String(row?.area || "").trim().toUpperCase();
+      const linea = String(row?.linea || "").trim().toUpperCase();
+      if (area) setAreas.add(area);
+      if (linea) setLineas.add(linea);
+      registrarEmpleado(row?.numero_empleado, row?.nombre_empleado);
+    }
+  }
+
+  if (!resCoResp.error && Array.isArray(resCoResp.data)) {
+    for (const row of resCoResp.data as Array<Record<string, unknown>>) {
+      registrarEmpleado(row?.empleado_id, row?.empleado_nombre);
+    }
+  }
+
+  const empleados = Array.from(mapaEmpleados.values()).sort((a, b) =>
+    a.nombre.localeCompare(b.nombre, "es-MX")
+  );
+
+  return {
+    empleados,
+    areas: Array.from(setAreas).sort((a, b) => a.localeCompare(b, "es-MX")),
+    lineas: Array.from(setLineas).sort((a, b) => a.localeCompare(b, "es-MX")),
+  };
+}
+
+export async function cargarUsuariosDesdeVales(): Promise<UsuarioCatalogo[]> {
+  const ctx = await cargarContextoPersonalDesdeVales();
+  return ctx.empleados;
+}
+
+export async function consultarCodigoYStock(
+  codigoRaw: string
+): Promise<ConsultaCodigoResponsiva> {
+  const codigo = codigoRaw.trim().toUpperCase();
+  if (!codigo) {
+    return {
+      codigo: "",
+      descripcion: "",
+      fuente: "sin_registro",
+    };
+  }
+
+  const [resStock, resCatHallazgos, resHallazgosManuales] = await Promise.all([
+    supabase
+      .from("stock_almacen")
+      .select("code, description")
+      .ilike("code", escaparIlike(codigo))
+      .limit(10),
+    supabase
+      .from("catalogo_hallazgos")
+      .select("code, description")
+      .ilike("code", escaparIlike(codigo))
+      .limit(5),
+    supabase
+      .from("hallazgos_manuales")
+      .select("codigo, descripcion")
+      .ilike("codigo", escaparIlike(codigo))
+      .limit(5),
+  ]);
+
+  const descStock =
+    !resStock.error && Array.isArray(resStock.data) && resStock.data[0]
+      ? String((resStock.data[0] as Record<string, unknown>).description || "")
+          .trim()
+          .toUpperCase()
+      : "";
+
+  if (descStock) {
+    return {
+      codigo,
+      descripcion: descStock,
+      fuente: "stock_almacen",
+    };
+  }
+
+  const descCat =
+    !resCatHallazgos.error && Array.isArray(resCatHallazgos.data) && resCatHallazgos.data[0]
+      ? String((resCatHallazgos.data[0] as Record<string, unknown>).description || "")
+          .trim()
+          .toUpperCase()
+      : "";
+
+  if (descCat) {
+    return {
+      codigo,
+      descripcion: descCat,
+      fuente: "catalogo_hallazgos",
+    };
+  }
+
+  const descManual =
+    !resHallazgosManuales.error &&
+    Array.isArray(resHallazgosManuales.data) &&
+    resHallazgosManuales.data[0]
+      ? String((resHallazgosManuales.data[0] as Record<string, unknown>).descripcion || "")
+          .trim()
+          .toUpperCase()
+      : "";
+
+  if (descManual) {
+    return {
+      codigo,
+      descripcion: descManual,
+      fuente: "hallazgos_manuales",
+    };
+  }
+
+  return {
+    codigo,
+    descripcion: "",
+    fuente: "sin_registro",
+  };
+}
+
+export async function buscarSugerenciasCodigo(
+  terminoRaw: string,
+  limite = 15
+): Promise<SugerenciaCodigoResponsiva[]> {
+  const limpio = terminoRaw.trim().toUpperCase();
+  if (limpio.length < 2) return [];
+  const patron = `%${escaparIlike(limpio)}%`;
+
+  const [resStock, resCat, resManual] = await Promise.all([
+    supabase
+      .from("stock_almacen")
+      .select("code, description")
+      .or(`code.ilike.${patron},description.ilike.${patron}`)
+      .limit(limite),
+    supabase
+      .from("catalogo_hallazgos")
+      .select("code, description")
+      .or(`code.ilike.${patron},description.ilike.${patron}`)
+      .limit(limite),
+    supabase
+      .from("hallazgos_manuales")
+      .select("codigo, descripcion")
+      .or(`codigo.ilike.${patron},descripcion.ilike.${patron}`)
+      .limit(limite),
+  ]);
+
+  const vistos = new Set<string>();
+  const salida: SugerenciaCodigoResponsiva[] = [];
+
+  const agregar = (
+    codeRaw: unknown,
+    descRaw: unknown,
+    origen: SugerenciaCodigoResponsiva["origen"]
+  ) => {
+    const code = String(codeRaw || "").trim().toUpperCase();
+    const description = String(descRaw || "").trim().toUpperCase();
+    if (!code || vistos.has(code)) return;
+    vistos.add(code);
+    salida.push({ code, description, origen });
+  };
+
+  if (!resStock.error && Array.isArray(resStock.data)) {
+    for (const r of resStock.data as Array<Record<string, unknown>>) {
+      agregar(r?.code, r?.description, "stock_almacen");
+    }
+  }
+  if (!resCat.error && Array.isArray(resCat.data)) {
+    for (const r of resCat.data as Array<Record<string, unknown>>) {
+      agregar(r?.code, r?.description, "catalogo_hallazgos");
+    }
+  }
+  if (!resManual.error && Array.isArray(resManual.data)) {
+    for (const r of resManual.data as Array<Record<string, unknown>>) {
+      agregar(r?.codigo, r?.descripcion, "hallazgos_manuales");
+    }
+  }
+
+  return salida.slice(0, limite);
 }
 
 export async function obtenerSiguienteFolioReal(): Promise<string> {
@@ -95,7 +335,202 @@ export async function obtenerSiguienteFolioReal(): Promise<string> {
   return `CR${maxNum + 1}`;
 }
 
-export async function consultarCoResponsablesGuardados(limite = 500): Promise<CoResponsableDb[]> {
+export async function enviarFotosTelegram(
+  folio: string,
+  items: Array<{
+    cant: number;
+    cod: string;
+    desc: string;
+    obs?: string;
+    fotoBase64?: string | null;
+  }>
+): Promise<EvidenciaTelegram[]> {
+  const token =
+    (import.meta.env.VITE_TELEGRAM_BOT_TOKEN as string | undefined) ||
+    "8323365682:AAFFwPz7JFF57KC_NGGLruwG8nO9QxDp7dA";
+  const chatId =
+    (import.meta.env.VITE_TELEGRAM_CHAT_ID as string | undefined) ||
+    "-4994463928";
+
+  const resultados: EvidenciaTelegram[] = [];
+  for (const item of items) {
+    if (!item.fotoBase64) continue;
+    if (!token || !chatId) {
+      resultados.push({ codigo: item.cod, enviado: false });
+      continue;
+    }
+    try {
+      const blob = await (await fetch(item.fotoBase64)).blob();
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      form.append("photo", blob, `${folio}_${item.cod || "item"}.jpg`);
+      form.append(
+        "caption",
+        `Folio: ${folio}\nCódigo: ${item.cod}\nCant: ${item.cant}\nDesc: ${item.desc}`
+      );
+
+      const resp = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+        method: "POST",
+        body: form,
+      });
+      const json = await resp.json().catch(() => null);
+      resultados.push({
+        codigo: item.cod,
+        messageId: json?.result?.message_id,
+        enviado: Boolean(resp.ok && json?.ok),
+      });
+    } catch {
+      resultados.push({ codigo: item.cod, enviado: false });
+    }
+  }
+  return resultados;
+}
+
+export async function subirHojaADrive(
+  folio: string,
+  htmlFinal: string,
+  meta?: {
+    empleadoId?: string;
+    empleadoNombre?: string;
+    codigo?: string;
+    fotoBase64?: string | null;
+    firmaBase64?: string | null;
+    pdfBase64?: string | null;
+  }
+): Promise<{
+  driveUrl: string | null;
+  driveFileId: string | null;
+  firmaUrl?: string | null;
+  firmaDirectUrl?: string | null;
+  fotoUrl?: string | null;
+  fotoDirectUrl?: string | null;
+  pdfUrl?: string | null;
+}> {
+  const webhookUrl =
+    (import.meta.env.VITE_DRIVE_UPLOAD_URL as string | undefined) ||
+    "https://script.google.com/macros/s/AKfycbzWv01j3zo4_L7kDG3MgOhuJNZHroVWYWjPrRLeGxoNI9m_R7B10siKxyjyyT-Ll93g/exec";
+
+  const rootFolderId =
+    (import.meta.env.VITE_DRIVE_RESPONSIVA_FOLDER_ID as string | undefined) ||
+    "1x1CoPB_63IT86xZz8EZdTGNLlrEf2Umn";
+  const empId = String(meta?.empleadoId || "").trim().toUpperCase();
+  const empNombre = String(meta?.empleadoNombre || "").trim().toUpperCase();
+  const subFolderName =
+    empId && empNombre
+      ? `${empId} - ${empNombre}`
+      : empId || empNombre || "SIN_EMPLEADO";
+  const codLimpio = String(meta?.codigo || "ITEM").trim().toUpperCase();
+
+  const resp = await fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      rootFolderId,
+      subFolderName,
+      folio,
+      pdfFileName: `Carta_Responsiva_${folio}.pdf`,
+      fotoFileName: `FOTO_${folio}_${codLimpio}.jpg`,
+      firmaFileName: `FIRMA_${folio}.png`,
+      fileName: `${folio}.html`,
+      mimeType: "text/html",
+      content: htmlFinal,
+      pdfBase64: meta?.pdfBase64 || null,
+      fotoBase64: meta?.fotoBase64 || null,
+      firmaBase64: meta?.firmaBase64 || null,
+    }),
+  });
+
+  if (!resp.ok) {
+    return { driveUrl: null, driveFileId: null };
+  }
+  const json = await resp.json().catch(() => null);
+  return {
+    driveUrl: json?.url || json?.driveUrl || null,
+    driveFileId: json?.fileId || json?.driveFileId || null,
+    firmaUrl: json?.firmaUrl || null,
+    firmaDirectUrl: json?.firmaDirectUrl || null,
+    fotoUrl: json?.fotoUrl || null,
+    fotoDirectUrl: json?.fotoDirectUrl || null,
+    pdfUrl: json?.pdfUrl || null,
+  };
+}
+
+export async function guardarResponsivaLocal(input: {
+  folio: string;
+  empleadoId: string;
+  fechaRegistro?: string;
+  empleadoNombre: string;
+  area: string;
+  linea: string;
+  materiales: MaterialResponsiva[];
+  observaciones?: string;
+  comentarios?: string;
+  firmaUrl?: string | null;
+  firmaBase64?: string;
+  telegramEvidencias: EvidenciaTelegram[];
+  driveUrl: string | null;
+  driveFileId: string | null;
+  userId: string;
+  creadoPor: string | null;
+}): Promise<RegistroResponsivaDb> {
+  const primerItem = input.materiales[0];
+  const firmaResuelta =
+    input.firmaUrl ||
+    (input.firmaBase64 && /^https?:\/\//i.test(input.firmaBase64)
+      ? input.firmaBase64
+      : null);
+
+  const { data, error } = await supabase
+    .from("responsiva_registros")
+    .insert([
+      {
+        folio: input.folio,
+        empleado_id: input.empleadoId,
+        fecha_registro: input.fechaRegistro || new Date().toLocaleString("es-MX"),
+        empleado_nombre: input.empleadoNombre,
+        area: input.area,
+        linea: input.linea,
+        cantidad: primerItem?.cant ?? 1,
+        codigo: primerItem?.cod ?? "",
+        descripcion: primerItem?.desc ?? "",
+        observaciones: input.observaciones ?? primerItem?.obs ?? "",
+        comentarios: input.comentarios ?? "",
+        firma_url: firmaResuelta,
+        formato_firmado_url: input.driveUrl,
+        materiales: input.materiales,
+        firma_base64: "",
+        telegram_evidencias: input.telegramEvidencias,
+        drive_url: input.driveUrl,
+        drive_file_id: input.driveFileId,
+        user_id: input.userId,
+        creado_por: input.creadoPor,
+      },
+    ])
+    .select("*")
+    .single();
+
+  if (error) {
+    throw new Error(error.message || "Error al guardar responsiva en Supabase");
+  }
+  return data as RegistroResponsivaDb;
+}
+
+export async function consultarResponsivasGuardadas(
+  limite = 500
+): Promise<RegistroResponsivaDb[]> {
+  const { data, error } = await supabase
+    .from("responsiva_registros")
+    .select("*")
+    .order("id", { ascending: false })
+    .limit(limite);
+
+  if (error || !Array.isArray(data)) return [];
+  return data as RegistroResponsivaDb[];
+}
+
+export async function consultarCoResponsablesGuardados(
+  limite = 500
+): Promise<CoResponsableDb[]> {
   const { data, error } = await supabase
     .from("responsiva_coresponsables")
     .select("*")
@@ -106,13 +541,15 @@ export async function consultarCoResponsablesGuardados(limite = 500): Promise<Co
   return data as CoResponsableDb[];
 }
 
-export async function consultarCoResponsablesPorFolio(folio: string): Promise<CoResponsableDb[]> {
+export async function consultarCoResponsablesPorFolio(
+  folio: string
+): Promise<CoResponsableDb[]> {
   const limpio = folio.trim().toUpperCase();
   if (!limpio) return [];
   const { data, error } = await supabase
     .from("responsiva_coresponsables")
     .select("*")
-    .ilike("folio", limpio)
+    .ilike("folio", escaparIlike(limpio))
     .order("id", { ascending: false });
 
   if (error || !Array.isArray(data)) return [];
@@ -146,175 +583,223 @@ export async function guardarCoResponsableEnSupabase(input: {
     .select("*")
     .single();
 
-  if (error) throw new Error(error.message || "No se pudo guardar el co-responsable");
+  if (error) {
+    throw new Error(error.message || "Error al guardar co-responsable");
+  }
   return data as CoResponsableDb;
 }
+function partirEnLineasImpresion(textoRaw: string, maxChars: number, maxLineas: number): string[] {
+  const limpio = String(textoRaw || "").trim();
+  if (!limpio) return Array.from({ length: maxLineas }, () => "");
+  const palabras = limpio.split(/\s+/);
+  const lineas: string[] = [];
+  let actual = "";
 
-export async function enviarFotosTelegram(
-  folio: string,
-  items: Array<{ cod: string; desc: string; fotoB64?: string | null }>
-): Promise<EvidenciaTelegram[]> {
-  const token = import.meta.env.VITE_TELEGRAM_BOT_TOKEN as string | undefined;
-  const chatId = import.meta.env.VITE_TELEGRAM_CHAT_ID as string | undefined;
-  if (!token || !chatId) return [];
-
-  const evidencias: EvidenciaTelegram[] = [];
-  for (const item of items) {
-    if (!item.fotoB64) continue;
-    const rawB64 = item.fotoB64.includes(",") ? item.fotoB64.split(",")[1] : item.fotoB64;
-    const bin = atob(rawB64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: "image/jpeg" });
-
-    const formData = new FormData();
-    formData.append("chat_id", chatId);
-    formData.append("caption", `Responsiva ${folio} | ${item.cod} - ${item.desc}`);
-    formData.append("photo", blob, `${folio}_${item.cod || "foto"}.jpg`);
-
-    const resp = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
-      method: "POST",
-      body: formData,
-    });
-
-    if (resp.ok) {
-      const json = await resp.json();
-      evidencias.push({
-        codigo: item.cod,
-        messageId: json?.result?.message_id,
-        enviado: true,
-      });
+  for (const p of palabras) {
+    if (lineas.length >= maxLineas) break;
+    const candidato = actual ? `${actual} ${p}` : p;
+    if (candidato.length <= maxChars) {
+      actual = candidato;
     } else {
-      evidencias.push({ codigo: item.cod, enviado: false });
+      lineas.push(actual);
+      actual = p.slice(0, maxChars);
     }
   }
-  return evidencias;
+
+  if (actual && lineas.length < maxLineas) {
+    lineas.push(actual);
+  }
+
+  while (lineas.length < maxLineas) {
+    lineas.push("");
+  }
+
+  return lineas.slice(0, maxLineas);
 }
 
 export async function construirHojaDesdePlantilla(datos: {
-  folio: string;
+  folio?: string;
   fechaTexto: string;
   empleadoId: string;
   empleadoNombre: string;
   area: string;
-  firmaBase64: string;
-  item: MaterialResponsiva;
+  firmaBase64?: string | null;
+  item: { cant: number; cod: string; desc: string; obs?: string };
 }): Promise<string> {
   const resp = await fetch("/templates/Carta_Responsiva.html");
   const htmlRaw = await resp.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(htmlRaw, "text/html");
 
+  if (datos.folio) {
+    doc.title = `${datos.folio} — Carta Responsiva`;
+  }
+
   const setField = (campo: string, valor: string) => {
     const el = doc.querySelector(`[data-field="${campo}"]`);
     if (el) el.textContent = valor;
   };
 
-  const palabrasDesc = datos.item.desc.trim().split(/\s+/).filter(Boolean);
-  const partesNombre = datos.empleadoNombre.trim().split(/\s+/).filter(Boolean);
-  const mitad = Math.ceil(partesNombre.length / 2);
+  const descLineas = partirEnLineasImpresion(datos.item.desc, 18, 3);
+  const nombreLineas = partirEnLineasImpresion(datos.empleadoNombre, 18, 2);
 
-  setField("cantidad", String(datos.item.cant));
-  setField("codigo", datos.item.cod);
-  setField("descripcion_1", palabrasDesc.slice(0, 4).join(" "));
-  setField("descripcion_2", palabrasDesc.slice(4, 8).join(" "));
-  setField("descripcion_3", palabrasDesc.slice(8).join(" "));
-  setField("observaciones", datos.item.obs || datos.folio);
-  setField("fecha", datos.fechaTexto);
-  setField("empleado_nombre_1", partesNombre.slice(0, mitad).join(" "));
-  setField("empleado_nombre_2", partesNombre.slice(mitad).join(" "));
-  setField("empleado_id", datos.empleadoId);
-  setField("area", datos.area);
-
+  setField("cantidad", String(datos.item.cant ?? ""));
+  setField("codigo", String(datos.item.cod || "").toUpperCase());
+  setField("descripcion_1", descLineas[0]);
+  setField("descripcion_2", descLineas[1]);
+  setField("descripcion_3", descLineas[2]);
+  setField("observaciones", String(datos.item.obs || "").toUpperCase());
+  setField("fecha", ` ${datos.fechaTexto}`);
+  setField("empleado_nombre_1", nombreLineas[0]);
+  setField("empleado_nombre_2", nombreLineas[1]);
+  setField("empleado_id", String(datos.empleadoId || "").toUpperCase());
+  setField("area", String(datos.area || "").toUpperCase());
+  const firmaRaw = datos.firmaBase64 || "";
+  const firmaSrc = /^https?:\/\//i.test(firmaRaw) ? firmaRaw : "";
   const firmaSlot = doc.querySelector('[data-slot="firma"]');
-  if (firmaSlot && datos.firmaBase64) {
-    firmaSlot.innerHTML = `<img src="${datos.firmaBase64}" alt="Firma" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
+  if (firmaSlot && firmaSrc) {
+    firmaSlot.innerHTML = `<img src="${firmaSrc}" crossorigin="anonymous" alt="Firma" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
   }
 
   return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
 }
 
-export async function subirHojaADrive(
-  folio: string,
-  htmlFinal: string
-): Promise<{ driveUrl: string | null; driveFileId: string | null }> {
-  const webhookUrl = import.meta.env.VITE_DRIVE_UPLOAD_URL as string | undefined;
-  if (!webhookUrl) return { driveUrl: null, driveFileId: null };
+export async function imprimirRegistroResponsiva(
+  reg: RegistroResponsivaDb
+): Promise<void> {
+  const primerMat = Array.isArray(reg.materiales) ? reg.materiales[0] : undefined;
+  const cant = reg.cantidad ?? primerMat?.cant ?? 1;
+  const cod = reg.codigo || primerMat?.cod || "";
+  const desc = reg.descripcion || primerMat?.desc || "";
+  const obs = reg.observaciones || primerMat?.obs || "";
+  const fechaTexto =
+    reg.fecha_registro ||
+    (reg.creado_en
+      ? new Date(reg.creado_en).toLocaleDateString("es-MX")
+      : new Date().toLocaleDateString("es-MX"));
 
-  const resp = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      fileName: `${folio}.html`,
-      mimeType: "text/html",
-      content: htmlFinal,
-    }),
+  let firmaSrcImpresion = reg.firma_url || "";
+  if (!firmaSrcImpresion && reg.firma_base64 && /^https?:\/\//i.test(reg.firma_base64)) {
+    firmaSrcImpresion = reg.firma_base64;
+  }
+
+  let html = await construirHojaDesdePlantilla({
+    folio: reg.folio,
+    fechaTexto,
+    empleadoId: reg.empleado_id,
+    empleadoNombre: reg.empleado_nombre,
+    area: reg.area,
+    firmaBase64: firmaSrcImpresion || null,
+    item: {
+      cant,
+      cod,
+      desc,
+      obs,
+    },
   });
-  if (!resp.ok) return { driveUrl: null, driveFileId: null };
-  const json = await resp.json();
-  return {
-    driveUrl: json?.url || json?.driveUrl || null,
-    driveFileId: json?.fileId || json?.driveFileId || null,
+
+  let coRespLista = await consultarCoResponsablesPorFolio(reg.folio);
+  if (coRespLista.length === 0) {
+    const todas = await consultarCoResponsablesGuardados(500);
+    const folioNorm = String(reg.folio || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
+    coRespLista = todas.filter(
+      (c) =>
+        String(c.folio || "")
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "") === folioNorm
+    );
+  }
+
+  const filasCoResp =
+    coRespLista.length > 0
+      ? coRespLista
+      : Array.isArray(reg.materiales)
+        ? reg.materiales.flatMap((m) => {
+            const extras =
+              (
+                m as unknown as {
+                  responsables?: Array<{ id?: string; nombre?: string; firmaBase64?: string }>;
+                }
+              ).responsables || [];
+            return extras.map((r, idx) => ({
+              id: idx + 1,
+              folio: reg.folio,
+              empleado_id: r.id || "",
+              empleado_nombre: r.nombre || "",
+              codigo: m.cod || cod,
+              user_id: reg.user_id,
+              creado_por: reg.creado_por,
+              creado_en: reg.creado_en,
+              firma_base64: "",
+              momento_firma: "FIRMA INICIAL",
+            }));
+          })
+        : [];
+
+  if (filasCoResp.length > 0) {
+    const filasHtml = filasCoResp
+      .map((co) => {
+        const rawObj = co as unknown as Record<string, unknown>;
+        const firmaCoRaw = String(rawObj.firma_url || rawObj.firma_base64 || "");
+        const firmaCo = /^https?:\/\//i.test(firmaCoRaw) ? firmaCoRaw : "";
+        const herramientaTexto = `${(co.codigo || cod || "").toUpperCase()}<br/>${(desc || "").toUpperCase()}`;
+        const coRespTexto = `${(co.empleado_nombre || "").toUpperCase()}<br/>(ID: ${(co.empleado_id || "").toUpperCase()})`;
+        const firmaHtml = firmaCo
+          ? `<img src="${firmaCo}" crossorigin="anonymous" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
+          : `<span style="color:#64748b;font-size:11px;">${String(rawObj.momento_firma || "FIRMADO").toUpperCase()}</span>`;
+
+        return `
+          <tr>
+            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:top;font-size:12px;font-weight:700;width:36%;overflow-wrap:anywhere;word-break:break-word;">${herramientaTexto}</td>
+            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:top;font-size:12px;font-weight:700;width:36%;overflow-wrap:anywhere;word-break:break-word;">${coRespTexto}</td>
+            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:middle;text-align:center;width:28%;">${firmaHtml}</td>
+          </tr>`;
+      })
+      .join("");
+
+    const anexoHtml = `
+      <div class="anexo-coresponsables" style="padding:42px 64px 24px 64px;font-family:Arial,sans-serif;color:#0f172a;background:#fff;box-sizing:border-box;">
+        <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px;">
+          <img src="/vacaciones.jpg" alt="Logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
+          <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
+        </div>
+        <div style="text-align:center;font-size:13px;font-weight:800;letter-spacing:0.6px;margin-bottom:14px;">
+          ANEXO DE FIRMAS CO-RESPONSABLES
+        </div>
+        <table style="width:100%;border-collapse:collapse;">
+          <thead>
+            <tr>
+              <th style="border:1.5px solid #1e293b;padding:8px 10px;text-align:left;font-size:12px;font-weight:800;">Herramienta</th>
+              <th style="border:1.5px solid #1e293b;padding:8px 10px;text-align:left;font-size:12px;font-weight:800;">Co-Responsable</th>
+              <th style="border:1.5px solid #1e293b;padding:8px 10px;text-align:left;font-size:12px;font-weight:800;">Firma</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filasHtml}
+          </tbody>
+        </table>
+      </div>`;
+
+    html = html.replace(/<\/body>/i, `${anexoHtml}\n</body>`);
+  }
+
+  const win = window.open("", "_blank", "width=860,height=1040");
+  if (!win) {
+    window.print();
+    return;
+  }
+
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.onload = () => {
+    window.setTimeout(() => {
+      win.focus();
+      win.print();
+    }, 120);
   };
-}
-
-export async function guardarResponsivaLocal(input: {
-  folio: string;
-  empleadoId: string;
-  fechaRegistro?: string;
-  empleadoNombre: string;
-  area: string;
-  linea: string;
-  materiales: MaterialResponsiva[];
-  observaciones?: string;
-  comentarios?: string;
-  firmaBase64: string;
-  telegramEvidencias: EvidenciaTelegram[];
-  driveUrl: string | null;
-  driveFileId: string | null;
-  userId: string;
-  creadoPor: string | null;
-}): Promise<RegistroResponsivaDb> {
-  const primerItem = input.materiales[0];
-  const { data, error } = await supabase
-    .from("responsiva_registros")
-    .insert([
-      {
-        folio: input.folio,
-        empleado_id: input.empleadoId,
-        fecha_registro: input.fechaRegistro || new Date().toLocaleString("es-MX"),
-        empleado_nombre: input.empleadoNombre,
-        area: input.area,
-        linea: input.linea,
-        cantidad: primerItem?.cant ?? 1,
-        codigo: primerItem?.cod ?? "",
-        descripcion: primerItem?.desc ?? "",
-        observaciones: input.observaciones ?? primerItem?.obs ?? "",
-        comentarios: input.comentarios ?? "",
-        formato_firmado_url: input.driveUrl,
-        materiales: input.materiales,
-        firma_base64: input.firmaBase64,
-        telegram_evidencias: input.telegramEvidencias,
-        drive_url: input.driveUrl,
-        drive_file_id: input.driveFileId,
-        user_id: input.userId,
-        creado_por: input.creadoPor,
-      },
-    ])
-    .select("*")
-    .single();
-
-  if (error) throw new Error(error.message || "Error al guardar responsiva en Supabase");
-  return data as RegistroResponsivaDb;
-}
-
-export async function consultarResponsivasGuardadas(limite = 500): Promise<RegistroResponsivaDb[]> {
-  const { data, error } = await supabase
-    .from("responsiva_registros")
-    .select("*")
-    .order("id", { ascending: false })
-    .limit(limite);
-
-  if (error || !Array.isArray(data)) return [];
-  return data as RegistroResponsivaDb[];
 }

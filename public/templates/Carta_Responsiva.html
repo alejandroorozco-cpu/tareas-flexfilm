@@ -241,6 +241,67 @@ body { background: #e8e8e8; }
 .c7{font-family:"f2", sans-serif;font-size:25.33px;color:#000000}
 @page{size:794.67px 1122.67px;margin:0}
 </style>
+<style>
+.t span[data-field] {
+  display: inline-block;
+  max-width: 142px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.15;
+}
+.page {
+  overflow: visible;
+}
+</style>
+
+<style id="ajuste-impresion-limpio">
+.t span[data-field] {
+  display: inline-block;
+  max-width: 142px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.15;
+}
+.t span[data-field="fecha"] {
+  display: inline;
+  max-width: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+@media print {
+  @page {
+    size: 794.67px 1122.67px portrait;
+    margin: 0;
+  }
+  html, body {
+    width: 794.67px;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  .page {
+    position: relative !important;
+    width: 794.67px !important;
+    height: 1122.67px !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .anexo-coresponsables {
+    page-break-before: always !important;
+    break-before: page !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    width: 794.67px !important;
+    box-sizing: border-box !important;
+  }
+}
+</style>
 </head>
 <body>
 <style>

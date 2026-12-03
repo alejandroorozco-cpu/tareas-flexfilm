@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Drawer } from "vaul";
@@ -32,78 +32,52 @@ import {
   normalizeEmpId,
   resizeSignaturePad,
 } from "../utils/respUtils";
-import type { CoResponsable, Empleado, InvItem, ModalMode } from "../utils/typesResp";
+import type { CoResponsable, ModalMode } from "../utils/typesResp";
 import {
-  cargarUsuariosDesdeVales,
+  buscarSugerenciasCodigo,
+  cargarContextoPersonalDesdeVales,
   construirHojaDesdePlantilla,
+  consultarCodigoYStock,
   consultarResponsivasGuardadas,
   enviarFotosTelegram,
+  guardarCoResponsableEnSupabase,
   guardarResponsivaLocal,
+  obtenerSiguienteFolioReal,
   subirHojaADrive,
+  type SugerenciaCodigoResponsiva,
+  type UsuarioCatalogo,
 } from "../services/responsivaSupabaseService";
 import { TablaResponsivasSupabase } from "./TablaResponsivasSupabase";
-
-const INP =
-  "w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition";
-const LBL = "block text-xs font-semibold text-slate-600 mb-1";
-
-const AREAS_LOCALES = [
-  "ALOX",
-  "ELECTRICAL",
-  "ELECTRONICOS",
-  "EREMA",
-  "FACILITIES",
-  "IT",
-  "LAB",
-  "MECANICOS",
-  "METALIZADO",
-  "MOLDEO",
-  "PACKING",
-  "SAFETY",
-  "POWER PLANT",
-  "SLITTER",
-  "UTILITIES",
-  "WINDER",
-  "STORE",
-];
-
-const LINEAS_LOCALES = [
-  "LINEA 9",
-  "LINEA 10",
-  "PCR",
-  "CPP",
-  "POWER PLANT",
-  "COATING",
-];
 
 const coRespSchema = z.object({
   id: z.string(),
   nombre: z.string(),
-  firmaBase64: z.string(),
+  firmaBase64: z.string().optional(),
 });
 
 const itemSchema = z.object({
-  cant: z.coerce.number().min(1, "Mínimo 1"),
-  cod: z.string().trim().min(1, "Código obligatorio"),
-  desc: z.string().trim().min(1, "Descripción obligatoria"),
-  descLocked: z.boolean().default(false),
-  obs: z.string().default(""),
-  fotoNombre: z.string().nullable().default(null),
-  fotoB64: z.string().nullable().default(null),
+  cant: z.preprocess((val) => Number(val), z.number().min(1, "Mínimo 1")),
+  cod: z.string().min(1, "Código requerido"),
+  desc: z.string().min(1, "Descripción requerida"),
+  descLocked: z.boolean().optional(),
+  obs: z.string().optional().default(""),
+  fotoNombre: z.string().nullable().optional(),
+  fotoB64: z.string().nullable().optional(),
   responsables: z.array(coRespSchema).default([]),
 });
 
 const responsivaSchema = z.object({
-  empId: z.string().trim().min(1, "No. de empleado obligatorio"),
-  empNombre: z.string().trim().min(1, "Selecciona un empleado válido"),
-  area: z.string().trim().min(1, "Selecciona un área"),
-  linea: z.string().default(""),
+  empId: z.string().min(1, "Número de empleado requerido"),
+  empNombre: z.string().min(1, "Nombre de empleado requerido"),
+  area: z.string().min(1, "Área requerida"),
+  linea: z.string().min(1, "Línea requerida"),
   items: z.array(itemSchema).min(1, "Agrega al menos un material"),
 });
 
-type ResponsivaFormValues = z.infer<typeof responsivaSchema>;
+type ResponsivaFormInput = z.input<typeof responsivaSchema>;
+type ResponsivaFormValues = z.output<typeof responsivaSchema>;
 
-function itemVacio() {
+function itemVacio(): ResponsivaFormInput["items"][number] {
   return {
     cant: 1,
     cod: "",
@@ -122,12 +96,17 @@ export function CartaResponsiva() {
 
   const [tab, setTab] = useState<"nueva" | "buscar" | "guardadas">("nueva");
   const [itemCodFocus, setItemCodFocus] = useState<number | null>(null);
+  const [sugerenciasCodigoFila, setSugerenciasCodigoFila] = useState<{
+    fila: number;
+    items: SugerenciaCodigoResponsiva[];
+  } | null>(null);
   const [historialPdfs, setHistorialPdfs] = useState<
     Array<{ id: string; url?: string; titular: string }>
   >([]);
 
   const [folioInput, setFolioInput] = useState("");
   const [folioConsultado, setFolioConsultado] = useState("");
+  const [folioSugerido, setFolioSugerido] = useState<string>("CR...");
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>("new");
@@ -136,10 +115,10 @@ export function CartaResponsiva() {
   const [modalEmpNombre, setModalEmpNombre] = useState("");
   const [guardandoCoResp, setGuardandoCoResp] = useState(false);
 
+  const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const padMainRef = useRef<SignaturePad | null>(null);
+  const modalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const padModalRef = useRef<SignaturePad | null>(null);
-  const canvasMainRef = useRef<HTMLCanvasElement>(null);
-  const canvasModalRef = useRef<HTMLCanvasElement>(null);
 
   const {
     register,
@@ -149,8 +128,12 @@ export function CartaResponsiva() {
     setValue,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<ResponsivaFormValues>({
-    resolver: zodResolver(responsivaSchema) as any,
+  } = useForm<ResponsivaFormInput, unknown, ResponsivaFormValues>({
+    resolver: zodResolver(responsivaSchema) as Resolver<
+      ResponsivaFormInput,
+      unknown,
+      ResponsivaFormValues
+    >,
     defaultValues: {
       empId: "",
       empNombre: "",
@@ -166,14 +149,17 @@ export function CartaResponsiva() {
   });
 
   const empIdVal = watch("empId");
-  const empNombreVal = watch("empNombre");
   const itemsWatch = watch("items");
 
-  const { data: empleadosCatalogo = [], isLoading: cargandoCatalogos } = useQuery({
-    queryKey: ["responsiva_empleados_vales"],
+  const { data: contextoPersonal, isLoading: cargandoCatalogos } = useQuery({
+    queryKey: ["responsiva_contexto_vales_bitacora"],
+    queryFn: cargarContextoPersonalDesdeVales,
     staleTime: 1000 * 60 * 5,
-    queryFn: () => cargarUsuariosDesdeVales(),
   });
+
+  const empleadosCatalogo: UsuarioCatalogo[] = contextoPersonal?.empleados ?? [];
+  const areasBitacora: string[] = contextoPersonal?.areas ?? [];
+  const lineasBitacora: string[] = contextoPersonal?.lineas ?? [];
 
   const {
     data: registrosGuardados = [],
@@ -182,10 +168,17 @@ export function CartaResponsiva() {
   } = useQuery({
     queryKey: ["responsiva_registros_supabase"],
     staleTime: 1000 * 30,
-    queryFn: () => consultarResponsivasGuardadas(200),
+    queryFn: () => consultarResponsivasGuardadas(500),
   });
 
-  const inventarioReferencia: InvItem[] = [];
+  const refrescarFolioSugerido = async () => {
+    try {
+      const sig = await obtenerSiguienteFolioReal();
+      setFolioSugerido(sig);
+    } catch {
+      setFolioSugerido("CR...");
+    }
+  };
 
   const resultadosFolio = folioConsultado
     ? registrosGuardados.filter((r) => r.folio.toUpperCase() === folioConsultado.toUpperCase())
@@ -193,26 +186,33 @@ export function CartaResponsiva() {
   const buscandoFolio = cargandoGuardados && Boolean(folioConsultado);
 
   useEffect(() => {
-    if (tab !== "nueva") return;
+    if (tab !== "nueva") {
+      padMainRef.current?.off();
+      padMainRef.current = null;
+      return;
+    }
+    void refrescarFolioSugerido();
     let alive = true;
     let timer: number | undefined;
 
-    const tryInit = () => {
-      if (!alive || !canvasMainRef.current) return;
-      if (padMainRef.current) return;
-      const w = canvasMainRef.current.offsetWidth;
-      const h = canvasMainRef.current.offsetHeight;
-      if (w > 0 && h > 0) {
-        padMainRef.current = initSignaturePad(canvasMainRef.current);
+    const montarPad = () => {
+      if (!alive) return;
+      const canvas = mainCanvasRef.current;
+      if (!canvas) {
+        timer = window.setTimeout(montarPad, 60);
+        return;
+      }
+      if (!padMainRef.current) {
+        padMainRef.current = initSignaturePad(canvas);
       } else {
-        timer = window.setTimeout(tryInit, 80);
+        resizeSignaturePad(canvas, padMainRef.current);
       }
     };
-    tryInit();
 
+    montarPad();
     const onResize = () => {
-      if (canvasMainRef.current && padMainRef.current) {
-        resizeSignaturePad(canvasMainRef.current, padMainRef.current);
+      if (mainCanvasRef.current && padMainRef.current) {
+        resizeSignaturePad(mainCanvasRef.current, padMainRef.current);
       }
     };
     window.addEventListener("resize", onResize);
@@ -227,23 +227,30 @@ export function CartaResponsiva() {
   }, [tab]);
 
   useEffect(() => {
-    if (!drawerOpen) return;
+    if (!drawerOpen) {
+      padModalRef.current?.off();
+      padModalRef.current = null;
+      return;
+    }
     let alive = true;
     let timer: number | undefined;
 
-    const tryInit = () => {
-      if (!alive || !canvasModalRef.current) return;
-      if (padModalRef.current) return;
-      const w = canvasModalRef.current.offsetWidth;
-      const h = canvasModalRef.current.offsetHeight;
-      if (w > 0 && h > 0) {
-        padModalRef.current = initSignaturePad(canvasModalRef.current);
+    const montarModalPad = () => {
+      if (!alive) return;
+      const canvas = modalCanvasRef.current;
+      if (!canvas) {
+        timer = window.setTimeout(montarModalPad, 60);
+        return;
+      }
+      if (!padModalRef.current) {
+        padModalRef.current = initSignaturePad(canvas);
       } else {
-        timer = window.setTimeout(tryInit, 80);
+        resizeSignaturePad(canvas, padModalRef.current);
+        padModalRef.current.clear();
       }
     };
-    tryInit();
 
+    montarModalPad();
     return () => {
       alive = false;
       if (timer) window.clearTimeout(timer);
@@ -252,83 +259,93 @@ export function CartaResponsiva() {
     };
   }, [drawerOpen]);
 
-  const buscarEmpleado = (val: string): Empleado | undefined => {
-    if (!val) return undefined;
-    const v = val.toString().trim();
-    if (!v) return undefined;
-    const nv = normalizeEmpId(v);
-    let emp = empleadosCatalogo.find((e) => normalizeEmpId(e.id) === nv);
-    if (!emp && /^\d+$/.test(v)) {
-      emp = empleadosCatalogo.find((e) => parseFloat(e.id) === parseFloat(v));
+  const resolverNombrePorId = (idRaw: string) => {
+    const norm = normalizeEmpId(idRaw);
+    if (!norm) return;
+    const found = empleadosCatalogo.find(
+      (e) => normalizeEmpId(e.id) === norm || e.id.toUpperCase() === norm
+    );
+    if (found?.nombre) {
+      setValue("empNombre", found.nombre.toUpperCase(), { shouldValidate: true });
     }
-    if (!emp) {
-      const uv = v.toUpperCase();
-      emp =
-        empleadosCatalogo.find((e) => e.nombre.toUpperCase() === uv) ||
-        (uv.length >= 3
-          ? empleadosCatalogo.find((e) => e.nombre.toUpperCase().indexOf(uv) === 0)
-          : undefined);
-    }
-    return emp;
   };
 
-  const onEmpIdInput = (val: string) => {
-    setValue("empId", val, { shouldValidate: true });
-    const emp = buscarEmpleado(val);
-    setValue("empNombre", emp ? emp.nombre : "", { shouldValidate: !!emp });
+  const handleEmpIdChange = (raw: string) => {
+    const upper = raw.toUpperCase();
+    setValue("empId", upper);
+    resolverNombrePorId(upper);
   };
 
-  const onCodInput = (idx: number, val: string) => {
-    const cod = val.toUpperCase();
-    setValue(`items.${idx}.cod`, cod, { shouldValidate: true });
-    const inv = inventarioReferencia.find((i) => i.cod.toUpperCase() === cod.trim());
-    if (inv) {
-      setValue(`items.${idx}.desc`, inv.desc, { shouldValidate: true });
-      setValue(`items.${idx}.descLocked`, true);
-    } else {
+  const handleEmpIdBlur = () => {
+    const norm = normalizeEmpId(empIdVal);
+    if (norm) {
+      setValue("empId", norm);
+      resolverNombrePorId(norm);
+    }
+  };
+
+  const resolverCodigoEnStockYHallazgos = async (idx: number, codigoRaw: string) => {
+    const limpio = codigoRaw.trim().toUpperCase();
+    if (limpio.length < 2) {
+      setValue(`items.${idx}.descLocked`, false);
+      return;
+    }
+
+    const info = await consultarCodigoYStock(limpio);
+    if (info.descripcion) {
+      setValue(`items.${idx}.desc`, info.descripcion);
+      setValue(`items.${idx}.descLocked`, info.fuente === "stock_almacen");
+    } else if (itemsWatch[idx]?.descLocked) {
       setValue(`items.${idx}.descLocked`, false);
     }
   };
 
-  const seleccionarSugerenciaCod = (idx: number, inv: InvItem) => {
-    setValue(`items.${idx}.cod`, inv.cod, { shouldValidate: true });
-    setValue(`items.${idx}.desc`, inv.desc, { shouldValidate: true });
-    setValue(`items.${idx}.descLocked`, true);
-    setItemCodFocus(null);
+  const handleCodigoChange = (idx: number, raw: string) => {
+    const limpio = raw.toUpperCase();
+    setValue(`items.${idx}.cod`, limpio);
+    void resolverCodigoEnStockYHallazgos(idx, limpio);
+    void buscarSugerenciasCodigo(limpio, 12).then((items) => {
+      if (items.length > 0) {
+        setSugerenciasCodigoFila({ fila: idx, items });
+      } else if (sugerenciasCodigoFila?.fila === idx) {
+        setSugerenciasCodigoFila(null);
+      }
+    });
   };
 
-  const onFotoSeleccionada = async (idx: number, file: File | null) => {
-    if (!file) {
-      setValue(`items.${idx}.fotoNombre`, null);
-      setValue(`items.${idx}.fotoB64`, null);
-      return;
+  const handleDescripcionChange = (idx: number, raw: string) => {
+    const limpio = raw.toUpperCase();
+    setValue(`items.${idx}.desc`, limpio);
+    if (!itemsWatch[idx]?.cod?.trim() && limpio.trim().length >= 2) {
+      void buscarSugerenciasCodigo(limpio, 12).then((items) => {
+        if (items.length > 0) {
+          setSugerenciasCodigoFila({ fila: idx, items });
+        } else if (sugerenciasCodigoFila?.fila === idx) {
+          setSugerenciasCodigoFila(null);
+        }
+      });
     }
-    try {
-      const b64 = await fileToBase64(file);
-      setValue(`items.${idx}.fotoNombre`, file.name);
-      setValue(`items.${idx}.fotoB64`, b64);
-      toast.success("Foto adjuntada y comprimida");
-    } catch {
-      toast.error("Error procesando foto");
+  };
+
+  const seleccionarSugerenciaCodigo = (idx: number, sug: SugerenciaCodigoResponsiva) => {
+    setValue(`items.${idx}.cod`, sug.code);
+    if (sug.description) {
+      setValue(`items.${idx}.desc`, sug.description);
     }
+    setSugerenciasCodigoFila(null);
+    void resolverCodigoEnStockYHallazgos(idx, sug.code);
   };
 
-  const borrarCoResp = (itemIdx: number, respIdx: number) => {
-    const actuales = itemsWatch[itemIdx]?.responsables || [];
-    const filtrados = actuales.filter((_, i) => i !== respIdx);
-    setValue(`items.${itemIdx}.responsables`, filtrados);
+  const handleFotoSeleccionada = async (idx: number, file: File | undefined) => {
+    if (!file) return;
+    const b64 = await fileToBase64(file);
+    setValue(`items.${idx}.fotoNombre`, file.name);
+    setValue(`items.${idx}.fotoB64`, b64);
   };
 
-  const abrirDrawerNuevo = (itemIdx: number) => {
-    setModalMode("new");
-    setModalTargetIdx(itemIdx);
-    setModalEmpId("");
-    setModalEmpNombre("");
-    setDrawerOpen(true);
-  };
-
-  const abrirDrawerUpdate = () => {
-    setModalMode("update");
+  const abrirDrawerCoResp = (mode: ModalMode, targetIdx: number | null) => {
+    setModalMode(mode);
+    setModalTargetIdx(targetIdx);
     setModalEmpId("");
     setModalEmpNombre("");
     setDrawerOpen(true);
@@ -340,10 +357,10 @@ export function CartaResponsiva() {
   };
 
   const guardarCoResp = async () => {
-    const id = modalEmpId.trim();
-    const nombre = modalEmpNombre.trim();
+    const id = modalEmpId.trim().toUpperCase();
+    const nombre = modalEmpNombre.trim().toUpperCase();
     if (!id || !nombre) {
-      toast.error("Selecciona un empleado válido");
+      toast.error("Indica el empleado y nombre del co-responsable");
       return;
     }
     if (!padModalRef.current || padModalRef.current.isEmpty()) {
@@ -359,15 +376,40 @@ export function CartaResponsiva() {
         `items.${modalTargetIdx}.responsables`,
         actuales.concat([{ id, nombre, firmaBase64: firma }])
       );
-      toast.success("Co-responsable agregado");
+      toast.success("Co-responsable agregado al renglón");
       cerrarDrawer();
       return;
     }
 
     setGuardandoCoResp(true);
     try {
-      toast.info("Co-responsable capturado localmente; agrégalo al emitir una nueva responsiva.");
+      const folioObjetivo = (folioConsultado || folioInput || "").trim().toUpperCase();
+      const codigoObjetivo =
+        modalTargetIdx !== null && resultadosFolio[modalTargetIdx]
+          ? String(resultadosFolio[modalTargetIdx].codigo || "").trim().toUpperCase()
+          : "";
+
+      if (!folioObjetivo) {
+        toast.warning("Indica o consulta un folio primero para guardarlo en Supabase.");
+        return;
+      }
+
+      await guardarCoResponsableEnSupabase({
+        folio: folioObjetivo,
+        empleadoId: id,
+        empleadoNombre: nombre,
+        codigo: codigoObjetivo,
+        momentoFirma: "Firma Co-Responsable",
+        fechaTexto: new Date().toLocaleString("es-MX"),
+        userId: usuarioActivo?.uid || "sin_uid",
+        creadoPor: usuarioActivo?.email || null,
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ["responsiva_registros_supabase"] });
+      toast.success(`Co-responsable guardado en ${folioObjetivo}`);
       cerrarDrawer();
+    } catch (e) {
+      toast.error((e as Error).message || "No se pudo guardar el co-responsable");
     } finally {
       setGuardandoCoResp(false);
     }
@@ -389,27 +431,50 @@ export function CartaResponsiva() {
       return;
     }
 
-    const folioGenerado = `CR-${Date.now().toString().slice(-6)}`;
     const firmaBase64 = padMainRef.current.toDataURL();
     const itemsFinal = values.items.map((h) => ({
       cant: h.cant,
       cod: h.cod.trim().toUpperCase(),
       desc: h.desc.trim().toUpperCase(),
-      obs: h.obs.trim().toUpperCase(),
+      obs: (h.obs || "").trim().toUpperCase(),
       fotoBase64: h.fotoB64 || null,
-      responsables: h.responsables,
+      responsables: (h.responsables || []).map((r) => ({
+        id: r.id.trim().toUpperCase(),
+        nombre: r.nombre.trim().toUpperCase(),
+        firmaBase64: r.firmaBase64,
+      })),
     }));
 
+    const tgConfigOk = Boolean(
+      import.meta.env.VITE_TELEGRAM_BOT_TOKEN && import.meta.env.VITE_TELEGRAM_CHAT_ID
+    );
+    const driveConfigOk = Boolean(import.meta.env.VITE_DRIVE_UPLOAD_URL);
+
     try {
+      let folioGenerado = await obtenerSiguienteFolioReal();
       let telegramEvidencias: Array<{ codigo: string; messageId?: number; enviado: boolean }> = [];
+      let tgEstadoTexto = tgConfigOk ? "OK" : "Sin configurar (VITE_TELEGRAM_*)";
+
       try {
         telegramEvidencias = await enviarFotosTelegram(folioGenerado, itemsFinal);
+        const conFoto = itemsFinal.filter((i) => Boolean(i.fotoBase64)).length;
+        if (!tgConfigOk) {
+          tgEstadoTexto = "Sin configurar (VITE_TELEGRAM_*)";
+        } else if (conFoto === 0) {
+          tgEstadoTexto = "Sin fotos adjuntas";
+        } else {
+          const enviadas = telegramEvidencias.filter((e) => e.enviado).length;
+          tgEstadoTexto = `${enviadas}/${conFoto} enviada(s)`;
+        }
       } catch {
+        tgEstadoTexto = "Error al enviar";
         toast.warning("No se pudo enviar alguna foto a Telegram; se continuará con el guardado");
       }
 
       let driveUrl: string | null = null;
       let driveFileId: string | null = null;
+      let driveEstadoTexto = driveConfigOk ? "OK" : "Sin configurar (VITE_DRIVE_UPLOAD_URL)";
+
       try {
         const primerItem = itemsFinal[0];
         const htmlHoja = await construirHojaDesdePlantilla({
@@ -417,7 +482,7 @@ export function CartaResponsiva() {
           fechaTexto: new Date().toLocaleDateString("es-MX"),
           empleadoId: values.empId.trim().toUpperCase(),
           empleadoNombre: values.empNombre.trim().toUpperCase(),
-          area: values.area,
+          area: values.area.trim().toUpperCase(),
           firmaBase64,
           item: {
             cant: primerItem.cant,
@@ -429,27 +494,84 @@ export function CartaResponsiva() {
         const driveRes = await subirHojaADrive(folioGenerado, htmlHoja);
         driveUrl = driveRes.driveUrl;
         driveFileId = driveRes.driveFileId;
+        if (!driveConfigOk) {
+          driveEstadoTexto = "Sin configurar (VITE_DRIVE_UPLOAD_URL)";
+        } else if (driveUrl) {
+          driveEstadoTexto = "Subida OK";
+        } else {
+          driveEstadoTexto = "Respuesta sin URL";
+        }
       } catch {
+        driveEstadoTexto = "Error al subir";
         toast.warning("Hoja no enviada a Drive; se guardará el registro en Supabase");
       }
 
-      const guardado = await guardarResponsivaLocal({
-        folio: folioGenerado,
-        empleadoId: values.empId.trim().toUpperCase(),
-        empleadoNombre: values.empNombre.trim().toUpperCase(),
-        area: values.area,
-        linea: values.linea,
-        materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
-        firmaBase64,
-        telegramEvidencias,
-        driveUrl,
-        driveFileId,
-        userId: usuarioActivo?.uid || "sin_uid",
-        creadoPor: usuarioActivo?.email || null,
-      });
+      const fechaRegistroTexto = new Date().toLocaleString("es-MX");
+      const comentariosAuditoria = `TG: ${tgEstadoTexto} | Drive: ${driveEstadoTexto} | Por: ${
+        usuarioActivo?.email || usuarioActivo?.uid || "usuario"
+      }`;
+
+      let guardado;
+      try {
+        guardado = await guardarResponsivaLocal({
+          folio: folioGenerado,
+          empleadoId: values.empId.trim().toUpperCase(),
+          fechaRegistro: fechaRegistroTexto,
+          empleadoNombre: values.empNombre.trim().toUpperCase(),
+          area: values.area.trim().toUpperCase(),
+          linea: values.linea.trim().toUpperCase(),
+          materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
+          comentarios: comentariosAuditoria,
+          firmaBase64,
+          telegramEvidencias,
+          driveUrl,
+          driveFileId,
+          userId: usuarioActivo?.uid || "sin_uid",
+          creadoPor: usuarioActivo?.email || null,
+        });
+      } catch (errGuardado) {
+        const msg = (errGuardado as Error).message || "";
+        if (msg.toLowerCase().includes("duplicate") || msg.includes("23505")) {
+          folioGenerado = await obtenerSiguienteFolioReal();
+          guardado = await guardarResponsivaLocal({
+            folio: folioGenerado,
+            empleadoId: values.empId.trim().toUpperCase(),
+            fechaRegistro: fechaRegistroTexto,
+            empleadoNombre: values.empNombre.trim().toUpperCase(),
+            area: values.area.trim().toUpperCase(),
+            linea: values.linea.trim().toUpperCase(),
+            materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
+            comentarios: comentariosAuditoria,
+            firmaBase64,
+            telegramEvidencias,
+            driveUrl,
+            driveFileId,
+            userId: usuarioActivo?.uid || "sin_uid",
+            creadoPor: usuarioActivo?.email || null,
+          });
+        } else {
+          throw errGuardado;
+        }
+      }
+
+      for (const it of itemsFinal) {
+        for (const co of it.responsables || []) {
+          await guardarCoResponsableEnSupabase({
+            folio: guardado.folio,
+            empleadoId: co.id,
+            empleadoNombre: co.nombre,
+            codigo: it.cod,
+            momentoFirma: "Firma Inicial",
+            fechaTexto: fechaRegistroTexto,
+            userId: usuarioActivo?.uid || "sin_uid",
+            creadoPor: usuarioActivo?.email || null,
+          });
+        }
+      }
 
       await queryClient.invalidateQueries({ queryKey: ["responsiva_registros_supabase"] });
-      toast.success(`Responsiva guardada en Supabase: ${guardado.folio}`);
+      await refrescarFolioSugerido();
+      toast.success(`Responsiva guardada: ${guardado.folio}`);
 
       setHistorialPdfs((prev) => [
         {
@@ -467,21 +589,12 @@ export function CartaResponsiva() {
         linea: "",
         items: [itemVacio()],
       });
+      setSugerenciasCodigoFila(null);
       padMainRef.current?.clear();
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
-
-  const empSuggestions =
-    empIdVal.trim() && !empNombreVal
-      ? empleadosCatalogo
-          .filter((e) => {
-            const v = empIdVal.trim().toUpperCase();
-            return e.id.toUpperCase().includes(v) || e.nombre.toUpperCase().includes(v);
-          })
-          .slice(0, 8)
-      : [];
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
@@ -492,68 +605,24 @@ export function CartaResponsiva() {
           </div>
           <div>
             <h1 className="text-xl font-bold text-slate-900">Carta Responsiva</h1>
-            <p className="text-xs text-slate-500">
-              Registro directo en Supabase · Evidencias en Telegram · Hoja en Drive
-            </p>
           </div>
         </div>
         {cargandoCatalogos && (
           <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-            Cargando empleados...
           </span>
         )}
       </div>
 
-      {historialPdfs.length > 0 && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              Responsivas registradas en esta sesión ({historialPdfs.length})
-            </span>
-            <button
-              type="button"
-              onClick={() => setHistorialPdfs([])}
-              className="text-xs text-emerald-700 hover:underline"
-            >
-              Limpiar historial
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {historialPdfs.map((doc) => (
-              <div
-                key={doc.id}
-                className="flex items-center gap-2 bg-white border border-emerald-200 rounded-lg px-3 py-1.5 text-xs"
-              >
-                <span className="font-mono font-bold text-emerald-800">{doc.id}</span>
-                <span className="text-slate-600 truncate max-w-[140px]">{doc.titular}</span>
-                {doc.url && (
-                  <a
-                    href={doc.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 text-white rounded font-semibold hover:bg-emerald-700"
-                  >
-                    Drive <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="flex flex-wrap gap-1 border-b border-slate-200">
+      <div className="flex gap-1 bg-slate-200/70 p-1 rounded-xl w-fit">
         <button
           type="button"
           onClick={() => setTab("nueva")}
-          className={
-            "flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold border-b-2 transition " +
-            (tab === "nueva"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-700")
-          }
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tab === "nueva"
+              ? "bg-white text-blue-700 shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
         >
           <Plus className="w-4 h-4" />
           Nueva Responsiva
@@ -561,12 +630,11 @@ export function CartaResponsiva() {
         <button
           type="button"
           onClick={() => setTab("buscar")}
-          className={
-            "flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold border-b-2 transition " +
-            (tab === "buscar"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-700")
-          }
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tab === "buscar"
+              ? "bg-white text-blue-700 shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
         >
           <Search className="w-4 h-4" />
           Buscar Folio
@@ -574,12 +642,11 @@ export function CartaResponsiva() {
         <button
           type="button"
           onClick={() => setTab("guardadas")}
-          className={
-            "flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold border-b-2 transition " +
-            (tab === "guardadas"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-700")
-          }
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            tab === "guardadas"
+              ? "bg-white text-blue-700 shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
         >
           <Database className="w-4 h-4" />
           Registros Supabase ({registrosGuardados.length})
@@ -588,381 +655,384 @@ export function CartaResponsiva() {
 
       {tab === "nueva" && (
         <form onSubmit={handleSubmit(onSubmitResponsiva)} className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
-              <UserCheck className="w-4 h-4 text-blue-600" />
-              Responsable Principal
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                  Datos del Responsable
+                </h2>
+              </div>
+              <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                Siguiente folio: {folioSugerido}
+              </span>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-              <div className="md:col-span-2 relative">
-                <label className={LBL}>No. Empleado *</label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  No. Empleado *
+                </label>
                 <input
-                  value={empIdVal}
-                  onChange={(e) => onEmpIdInput(e.target.value)}
-                  placeholder="Buscar ID o nombre…"
-                  className={INP + " uppercase"}
-                  autoComplete="off"
+                  {...register("empId")}
+                  onChange={(e) => handleEmpIdChange(e.target.value)}
+                  onBlur={handleEmpIdBlur}
+                  placeholder="Ej. 627"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none uppercase"
                 />
                 {errors.empId && (
-                  <p className="text-[11px] text-red-600 mt-1">{errors.empId.message}</p>
-                )}
-                {empSuggestions.length > 0 && (
-                  <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                    {empSuggestions.map((e) => (
-                      <button
-                        type="button"
-                        key={e.id}
-                        onClick={() => {
-                          setValue("empId", e.id, { shouldValidate: true });
-                          setValue("empNombre", e.nombre, { shouldValidate: true });
-                        }}
-                        className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-xs border-b border-slate-100 last:border-0"
-                      >
-                        <span className="font-mono font-bold text-blue-600">{e.id}</span> — {e.nombre}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-xs text-red-600 mt-1">{errors.empId.message}</p>
                 )}
               </div>
 
-              <div className="md:col-span-2">
-                <label className={LBL}>Nombre *</label>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nombre Completo *
+                </label>
                 <input
                   {...register("empNombre")}
-                  readOnly
-                  className={INP + " bg-slate-50"}
+                  placeholder="Nombre del empleado"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none uppercase"
                 />
-                {errors.empNombre && !errors.empId && (
-                  <p className="text-[11px] text-red-600 mt-1">{errors.empNombre.message}</p>
+                {errors.empNombre && (
+                  <p className="text-xs text-red-600 mt-1">{errors.empNombre.message}</p>
                 )}
               </div>
 
               <div>
-                <label className={LBL}>Área *</label>
-                <select {...register("area")} className={INP + " bg-white"}>
-                  <option value="">Área…</option>
-                  {AREAS_LOCALES.map((a) => (
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Área *
+                </label>
+                <select
+                  {...register("area")}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none uppercase"
+                >
+                  <option value="">Selecciona área...</option>
+                  {areasBitacora.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
                   ))}
                 </select>
                 {errors.area && (
-                  <p className="text-[11px] text-red-600 mt-1">{errors.area.message}</p>
+                  <p className="text-xs text-red-600 mt-1">{errors.area.message}</p>
                 )}
               </div>
 
               <div>
-                <label className={LBL}>Línea</label>
-                <select {...register("linea")} className={INP + " bg-white"}>
-                  <option value="">Línea…</option>
-                  {LINEAS_LOCALES.map((l) => (
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Línea *
+                </label>
+                <select
+                  {...register("linea")}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none uppercase"
+                >
+                  <option value="">Selecciona línea...</option>
+                  {lineasBitacora.map((l) => (
                     <option key={l} value={l}>
                       {l}
                     </option>
                   ))}
                 </select>
+                {errors.linea && (
+                  <p className="text-xs text-red-600 mt-1">{errors.linea.message}</p>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
                 <Wrench className="w-4 h-4 text-blue-600" />
-                Materiales ({fields.length})
+                <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                  Materiales / Herramientas ({fields.length})
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => append(itemVacio())}
-                className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Agregar
+                Agregar Material
               </button>
             </div>
 
-            <div className="space-y-3">
+            {errors.items?.root && (
+              <p className="text-xs text-red-600">{errors.items.root.message}</p>
+            )}
+
+            <div className="space-y-4">
               {fields.map((field, idx) => {
-                const it = itemsWatch[idx] || field;
-                const codQuery = (it.cod || "").trim().toUpperCase();
-                const codSuggestions =
-                  itemCodFocus === idx && codQuery.length >= 2 && !it.descLocked
-                    ? inventarioReferencia
-                        .filter(
-                          (inv) =>
-                            inv.cod.toUpperCase().includes(codQuery) ||
-                            inv.desc.toUpperCase().includes(codQuery)
-                        )
-                        .slice(0, 8)
-                    : [];
+                const currentItem = itemsWatch[idx];
+                const responsablesItem = currentItem?.responsables || [];
+                const descLocked = Boolean(currentItem?.descLocked);
+                const fotoNombre = currentItem?.fotoNombre;
+                const sugsFila =
+                  sugerenciasCodigoFila?.fila === idx ? sugerenciasCodigoFila.items : [];
 
                 return (
                   <div
                     key={field.id}
-                    className="bg-white border border-slate-200 border-l-4 border-l-blue-500 rounded-lg p-3 relative"
+                    className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (fields.length <= 1) {
-                          toast.error("Mínimo 1 material");
-                          return;
-                        }
-                        remove(idx);
-                      }}
-                      title="Eliminar material"
-                      className="absolute top-2.5 right-2.5 p-1 text-slate-400 hover:text-red-600 rounded"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-500 uppercase">
+                        Partida #{idx + 1}
+                      </span>
+                      {fields.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => remove(idx)}
+                          className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-700 font-semibold"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Quitar
+                        </button>
+                      )}
+                    </div>
 
-                    <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
-                      <div>
-                        <label className={LBL}>Cant. *</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Cantidad *
+                        </label>
                         <input
                           type="number"
                           min={1}
                           {...register(`items.${idx}.cant`)}
-                          className={INP}
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                         />
-                        {errors.items?.[idx]?.cant && (
-                          <p className="text-[11px] text-red-600 mt-1">
-                            {errors.items[idx]?.cant?.message}
+                      </div>
+
+                      <div className="sm:col-span-3 relative">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Código *
+                        </label>
+                        <input
+                          {...register(`items.${idx}.cod`)}
+                          onChange={(e) => handleCodigoChange(idx, e.target.value)}
+                          onFocus={() => setItemCodFocus(idx)}
+                          onBlur={() => {
+                            setItemCodFocus(null);
+                            window.setTimeout(() => {
+                              setSugerenciasCodigoFila((prev) =>
+                                prev?.fila === idx ? null : prev
+                              );
+                            }, 150);
+                          }}
+                          placeholder="Código"
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none uppercase font-mono"
+                        />
+                        {itemCodFocus === idx && errors.items?.[idx]?.cod && (
+                          <p className="text-xs text-red-600 mt-1">
+                            {errors.items[idx]?.cod?.message}
                           </p>
                         )}
                       </div>
 
-                      <div className="md:col-span-2 relative">
-                        <label className={LBL}>Código *</label>
+                      <div className="sm:col-span-7 relative">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Descripción *
+                        </label>
                         <input
-                          value={it.cod || ""}
-                          onFocus={() => setItemCodFocus(idx)}
-                          onBlur={() => window.setTimeout(() => setItemCodFocus(null), 150)}
-                          onChange={(e) => onCodInput(idx, e.target.value)}
-                          placeholder="Código o desc…"
-                          className={INP + " uppercase"}
-                          autoComplete="off"
+                          {...register(`items.${idx}.desc`)}
+                          onChange={(e) => handleDescripcionChange(idx, e.target.value)}
+                          readOnly={descLocked}
+                          placeholder="Descripción del material o herramienta"
+                          className={`w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none uppercase ${
+                            descLocked ? "bg-slate-100 text-slate-700" : "bg-white"
+                          }`}
                         />
-                        {errors.items?.[idx]?.cod && (
-                          <p className="text-[11px] text-red-600 mt-1">
-                            {errors.items[idx]?.cod?.message}
-                          </p>
-                        )}
-                        {codSuggestions.length > 0 && (
-                          <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                            {codSuggestions.map((inv) => (
+
+                        {sugsFila.length > 0 && (
+                          <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-52 overflow-y-auto">
+                            {sugsFila.map((s) => (
                               <button
+                                key={`${s.code}-${s.origen}`}
                                 type="button"
-                                key={inv.cod}
-                                onMouseDown={() => seleccionarSugerenciaCod(idx, inv)}
-                                className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-xs border-b border-slate-100 last:border-0"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => seleccionarSugerenciaCodigo(idx, s)}
+                                className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex items-center justify-between gap-2 border-b border-slate-50 last:border-0"
                               >
-                                <span className="font-mono font-bold text-blue-600">{inv.cod}</span> —{" "}
-                                <span className="text-slate-700">{inv.desc}</span>
+                                <div className="truncate">
+                                  <span className="font-mono font-bold text-blue-700 mr-2">
+                                    {s.code}
+                                  </span>
+                                  <span className="text-slate-700">{s.description}</span>
+                                </div>
                               </button>
                             ))}
                           </div>
                         )}
                       </div>
 
-                      <div className="md:col-span-3">
-                        <label className={LBL}>Descripción *</label>
-                        <input
-                          {...register(`items.${idx}.desc`)}
-                          disabled={it.descLocked}
-                          onChange={(e) =>
-                            setValue(`items.${idx}.desc`, e.target.value.toUpperCase(), {
-                              shouldValidate: true,
-                            })
-                          }
-                          className={INP + (it.descLocked ? " bg-slate-50" : "") + " uppercase"}
-                        />
-                        {errors.items?.[idx]?.desc && (
-                          <p className="text-[11px] text-red-600 mt-1">
-                            {errors.items[idx]?.desc?.message}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="md:col-span-6">
-                        <label className={LBL}>Observaciones</label>
+                      <div className="sm:col-span-6">
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Observaciones
+                        </label>
                         <input
                           {...register(`items.${idx}.obs`)}
-                          onChange={(e) =>
-                            setValue(`items.${idx}.obs`, e.target.value.toUpperCase())
-                          }
-                          className={INP + " uppercase"}
+                          placeholder="Serie, estado físico o nota"
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none uppercase"
                         />
                       </div>
 
-                      <div className="md:col-span-3">
-                        <label className={LBL}>Foto Evidencia (Telegram)</label>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          id={"foto-" + field.id}
-                          style={{ display: "none" }}
-                          onChange={(e) => {
-                            onFotoSeleccionada(idx, e.target.files?.[0] || null);
-                            e.target.value = "";
-                          }}
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const inp = document.getElementById(
-                                "foto-" + field.id
-                              ) as HTMLInputElement;
-                              inp?.setAttribute("capture", "environment");
-                              inp?.click();
-                            }}
-                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold hover:bg-blue-700 transition"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            Cámara
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const inp = document.getElementById(
-                                "foto-" + field.id
-                              ) as HTMLInputElement;
-                              inp?.removeAttribute("capture");
-                              inp?.click();
-                            }}
-                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50 transition"
-                          >
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            Galería
-                          </button>
-                        </div>
+                      <div className="sm:col-span-6 flex flex-wrap items-end gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <Camera className="w-3.5 h-3.5 text-blue-600" />
+                          Tomar Foto
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            className="hidden"
+                            onChange={(e) => void handleFotoSeleccionada(idx, e.target.files?.[0])}
+                          />
+                        </label>
 
-                        {it.fotoB64 && (
-                          <div className="mt-2 flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-lg p-2">
-                            <img
-                              src={it.fotoB64}
-                              alt="Evidencia"
-                              className="w-12 h-12 object-cover rounded border border-slate-300"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-medium text-emerald-700 truncate">
-                                {it.fotoNombre || "Foto adjunta"}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => onFotoSeleccionada(idx, null)}
-                                className="inline-flex items-center gap-1 text-[11px] text-red-600 hover:underline mt-0.5"
-                              >
-                                <Trash2 className="w-3 h-3" /> Quitar foto
-                              </button>
-                            </div>
-                          </div>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                          Galería
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleFotoSeleccionada(idx, e.target.files?.[0])}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => abrirDrawerCoResp("new", idx)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-xs font-bold text-amber-900"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          Co-Responsable ({responsablesItem.length})
+                        </button>
+
+                        {fotoNombre && (
+                          <span className="text-xs text-emerald-700 font-medium truncate max-w-[180px]">
+                            📷 {fotoNombre}
+                          </span>
                         )}
                       </div>
-
-                      <div className="md:col-span-3">
-                        <label className={LBL}>Co-Responsables</label>
-                        <div className="border border-slate-200 rounded-lg p-2 bg-slate-50 min-h-[42px] flex items-center flex-wrap gap-1.5">
-                          {(it.responsables || []).length === 0 && (
-                            <span className="text-xs text-slate-400 italic flex items-center gap-1">
-                              <Users className="w-3.5 h-3.5" /> Ninguno
-                            </span>
-                          )}
-                          {(it.responsables || []).map((r, rIdx) => (
-                            <span
-                              key={rIdx}
-                              className="inline-flex items-center gap-1 bg-slate-800 text-white text-xs px-2.5 py-0.5 rounded-full"
-                            >
-                              {r.nombre.split(" ")[0]}
-                              <button
-                                type="button"
-                                onClick={() => borrarCoResp(idx, rIdx)}
-                                className="hover:text-red-300"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </span>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => abrirDrawerNuevo(idx)}
-                            className="ml-auto flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-300 rounded-md text-xs font-semibold hover:bg-slate-100"
-                          >
-                            <Plus className="w-3 h-3" /> Añadir
-                          </button>
-                        </div>
-                      </div>
                     </div>
+
+                    {responsablesItem.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {responsablesItem.map((r, rIdx) => (
+                          <span
+                            key={`${r.id}-${rIdx}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-900"
+                          >
+                            {r.nombre} ({r.id})
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border-2 border-amber-400 shadow-sm p-4">
-            <div className="flex items-center justify-between mb-2">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-amber-700 uppercase tracking-wider">
-                <PenTool className="w-4 h-4" />
-                Firma del Responsable *
-              </span>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <PenTool className="w-4 h-4 text-blue-600" />
+                <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                  Firma del Responsable *
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => padMainRef.current?.clear()}
-                className="flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
               >
-                <RotateCcw className="w-3 h-3" />
-                Limpiar
+                <RotateCcw className="w-3.5 h-3.5" />
+                Limpiar firma
               </button>
             </div>
-            <canvas
-              ref={canvasMainRef}
-              className="w-full h-40 border-2 border-dashed border-slate-300 rounded-lg bg-white block"
-            />
+
+            <div className="border-2 border-dashed border-slate-300 rounded-xl bg-white overflow-hidden">
+              <canvas
+                ref={mainCanvasRef}
+                className="w-full h-44 touch-none select-none block cursor-crosshair"
+              />
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Guardando...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    Guardar Responsiva
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full py-3.5 bg-blue-600 text-white rounded-xl font-bold text-base hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20 transition"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Guardando en Supabase…
-              </>
-            ) : (
-              <>
-                <Send className="w-5 h-5" />
-                Guardar Responsiva en Supabase
-              </>
-            )}
-          </button>
+          {historialPdfs.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2">
+              <div className="divide-y divide-slate-100">
+                {historialPdfs.map((h) => (
+                  <div key={h.id} className="py-2 flex items-center justify-between text-sm">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <span className="font-mono font-bold text-slate-800">{h.id}</span>
+                      <span className="text-slate-600">— {h.titular}</span>
+                    </div>
+                    {h.url && (
+                      <a
+                        href={h.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                      >
+                        Ver en Drive
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </form>
       )}
 
       {tab === "buscar" && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
-            <Search className="w-4 h-4 text-blue-600" />
-            Buscar Folio en Supabase
-          </div>
-          <div className="flex gap-2">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               value={folioInput}
               onChange={(e) => setFolioInput(e.target.value.toUpperCase())}
               onKeyDown={(e) => {
-                if (e.key === "Enter") ejecutarBusquedaFolio();
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  ejecutarBusquedaFolio();
+                }
               }}
-              placeholder="Ej. CR-123456"
-              className={INP + " uppercase"}
+              placeholder="Ej. CR73 o CR77"
+              className="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none uppercase font-mono"
             />
             <button
               type="button"
               onClick={ejecutarBusquedaFolio}
               disabled={buscandoFolio}
-              className="flex items-center gap-1.5 px-5 py-2 bg-blue-600 text-white rounded-lg font-bold text-sm disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
             >
               {buscandoFolio ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -972,33 +1042,48 @@ export function CartaResponsiva() {
               Buscar
             </button>
           </div>
+
           {folioConsultado && (
-            <div className="space-y-2 mt-2">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>
+                  <strong className="font-mono text-slate-800">{folioConsultado}</strong> ({resultadosFolio.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => abrirDrawerCoResp("update", 0)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  Registrar Co-Responsable
+                </button>
+              </div>
+
               {resultadosFolio.length === 0 ? (
-                <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm text-amber-900">
-                  No se encontraron registros para el folio {folioConsultado}.
-                </div>
+                <p className="text-sm text-slate-400 py-4 text-center">
+                  Sin registros
+                </p>
               ) : (
                 resultadosFolio.map((reg) => (
                   <div
                     key={reg.id}
-                    className="flex items-center justify-between bg-white border border-slate-200 rounded-lg p-3"
+                    className="border border-slate-200 rounded-xl p-4 space-y-2 text-sm"
                   >
-                    <div>
-                      <strong className="font-mono text-blue-600">{reg.folio}</strong> —{" "}
-                      {reg.empleado_nombre} ({reg.empleado_id})
-                      <div className="text-xs text-slate-500">
-                        Área: {reg.area} {reg.linea ? `· Línea: ${reg.linea}` : ""}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-blue-700">{reg.folio}</span>{" "}
+                        <span className="font-semibold text-slate-800">
+                          {reg.empleado_nombre} ({reg.empleado_id})
+                        </span>
                       </div>
+                      <span className="text-xs text-slate-500">
+                        {reg.area} · {reg.linea}
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={abrirDrawerUpdate}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-900"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Firma Co-Responsable
-                    </button>
+                    <p className="text-xs text-slate-700">
+                      Código: <strong className="font-mono">{reg.codigo || "—"}</strong> ·{" "}
+                      {reg.descripcion || "—"} · Cant: <strong>{reg.cantidad ?? 1}</strong>
+                    </p>
                   </div>
                 ))
               )}
@@ -1011,81 +1096,97 @@ export function CartaResponsiva() {
         <TablaResponsivasSupabase
           registros={registrosGuardados}
           cargando={cargandoGuardados}
-          onRecargar={() => void recargarGuardados()}
+          onRecargar={async () => {
+            await recargarGuardados();
+          }}
         />
       )}
 
-      <Drawer.Root open={drawerOpen} onOpenChange={(open) => !open && cerrarDrawer()}>
+      <Drawer.Root open={drawerOpen} onOpenChange={(o) => (!o ? cerrarDrawer() : setDrawerOpen(true))}>
         <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 bg-black/55 z-50" />
-          <Drawer.Content className="bg-white flex flex-col rounded-t-2xl fixed bottom-0 left-0 right-0 z-50 max-w-lg mx-auto p-5 outline-none shadow-2xl">
-            <div className="mx-auto w-12 h-1.5 flex-shrink-0 rounded-full bg-slate-300 mb-4" />
-            <div className="flex justify-between items-center mb-3">
-              <Drawer.Title className="font-bold text-slate-900 flex items-center gap-2">
-                <PenTool className="w-4 h-4 text-blue-600" />
-                Firma Co-Responsable
-              </Drawer.Title>
+          <Drawer.Overlay className="fixed inset-0 bg-black/40 z-40" />
+          <Drawer.Content className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl p-5 max-w-lg mx-auto space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                Agregar Co-Responsable
+              </h3>
               <button
                 type="button"
                 onClick={cerrarDrawer}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                className="p-1 text-slate-500 hover:text-slate-800"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-5 gap-2 mb-3">
-              <div className="col-span-2">
-                <label className={LBL}>No. Empleado</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  No. Empleado *
+                </label>
                 <input
                   value={modalEmpId}
                   onChange={(e) => {
-                    setModalEmpId(e.target.value);
-                    const emp = buscarEmpleado(e.target.value);
-                    setModalEmpNombre(emp ? emp.nombre : "");
+                    const val = e.target.value.toUpperCase();
+                    setModalEmpId(val);
+                    const norm = normalizeEmpId(val);
+                    const found = empleadosCatalogo.find(
+                      (emp) => normalizeEmpId(emp.id) === norm || emp.id.toUpperCase() === val.trim()
+                    );
+                    if (found) setModalEmpNombre(found.nombre.toUpperCase());
                   }}
-                  placeholder="ID…"
-                  className={INP + " uppercase"}
-                  autoComplete="off"
+                  placeholder="Ej. 627"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
                 />
               </div>
-              <div className="col-span-3">
-                <label className={LBL}>Nombre</label>
-                <input value={modalEmpNombre} readOnly className={INP + " bg-slate-50"} />
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nombre Co-Responsable *
+                </label>
+                <input
+                  value={modalEmpNombre}
+                  onChange={(e) => setModalEmpNombre(e.target.value.toUpperCase())}
+                  placeholder="Nombre completo"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
+                />
               </div>
             </div>
 
-            <div className="flex items-center justify-between mb-1">
-              <label className={LBL}>Firma táctil *</label>
-              <button
-                type="button"
-                onClick={() => padModalRef.current?.clear()}
-                className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1"
-              >
-                <RotateCcw className="w-3 h-3" /> Borrar firma
-              </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-600">Firma Co-Responsable *</span>
+                <button
+                  type="button"
+                  onClick={() => padModalRef.current?.clear()}
+                  className="text-slate-500 hover:text-slate-800 font-semibold"
+                >
+                  Limpiar
+                </button>
+              </div>
+              <div className="border-2 border-dashed border-slate-300 rounded-xl bg-white overflow-hidden">
+                <canvas
+                  ref={modalCanvasRef}
+                  className="w-full h-36 touch-none select-none block cursor-crosshair"
+                />
+              </div>
             </div>
-            <canvas
-              ref={canvasModalRef}
-              className="w-full h-40 border-2 border-dashed border-slate-300 rounded-lg bg-white block"
-            />
 
-            <div className="flex justify-end gap-2 mt-4">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={cerrarDrawer}
-                className="px-4 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-700"
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={guardarCoResp}
+                onClick={() => void guardarCoResp()}
                 disabled={guardandoCoResp}
-                className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-xl text-sm font-bold disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
               >
-                {guardandoCoResp && <Loader2 className="w-4 h-4 animate-spin" />}
-                Guardar Firma
+                {guardandoCoResp && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirmar Co-Responsable
               </button>
             </div>
           </Drawer.Content>
