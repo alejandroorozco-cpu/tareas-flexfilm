@@ -53,7 +53,10 @@ export function PaginaCompras() {
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [sortAsc, setSortAsc] = useState(true);
 
-  // Selección
+// Evidencia de verificación seleccionada para ver foto y comentarios
+const [verifSeleccionada, setVerifSeleccionada] = useState<any | null>(null);
+
+// Selección
   const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
   const [modalAsignar, setModalAsignar] = useState(false);
 
@@ -503,17 +506,23 @@ export function PaginaCompras() {
                     </td>
                     <td className="px-4 py-3 text-xs">
                       {(item as any).verificacion_stock ? (
-                        <button 
-                          onClick={(e) => { e.stopPropagation(); window.open((item as any).verificacion_stock.fotos_urls[0], "_blank"); }}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setVerifSeleccionada({
+                              item,
+                              verif: (item as any).verificacion_stock,
+                            });
+                          }}
                           className="flex flex-col items-start gap-0.5 hover:opacity-80 text-left"
-                          title="Ver foto de verificación"
+                          title="Ver foto y comentarios de verificación"
                         >
                           <span className="inline-flex items-center gap-1 font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> ✓ Verificado ({(item as any).verificacion_stock.cantidad_fisica})
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Verificado ({(item as any).verificacion_stock.cantidad_fisica})
                           </span>
-                          <span className="text-[10px] text-slate-500 underline">Ver foto</span>
-                        </button>
-                      ) : (item as any).stock_almacen && Number((item as any).stock_almacen.quantity) > 0 ? (
+                          <span className="text-[10px] text-slate-500 underline">Ver foto y comentarios</span>
+                        </button>                  ) : (item as any).stock_almacen && Number((item as any).stock_almacen.quantity) > 0 ? (
                         <div className="flex flex-col gap-0.5">
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
                             <CheckCircle2 className="w-3.5 h-3.5" /> {(item as any).stock_almacen.quantity} {item.uom}
@@ -572,7 +581,91 @@ export function PaginaCompras() {
         </div>
       )}
 
-      {modalAsignar && (
+      {verifSeleccionada && (
+    <div
+      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+      onClick={() => setVerifSeleccionada(null)}
+    >
+      <div
+        className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-slate-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Verificado
+            </span>
+            <h3 className="font-bold text-base text-slate-900 mt-1">
+              {verifSeleccionada.item?.pr?.req_no || "PR"} · {verifSeleccionada.item?.item_code || ""}
+            </h3>
+            <p className="text-xs text-slate-500 line-clamp-2">
+              {verifSeleccionada.item?.descripcion || ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVerifSeleccionada(null)}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            title="Cerrar"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div>
+            <span className="text-slate-500 block">Cantidad física verificada</span>
+            <span className="font-bold text-slate-900 text-sm">
+              {verifSeleccionada.verif?.cantidad_fisica ?? 0} {verifSeleccionada.item?.uom || ""}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 block">Verificado por</span>
+            <span className="font-semibold text-slate-800">
+              {verifSeleccionada.verif?.verificado_por || "Almacén"}
+            </span>
+          </div>
+        </div>
+
+        {Array.isArray(verifSeleccionada.verif?.fotos_urls) && verifSeleccionada.verif.fotos_urls.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase text-slate-500">Evidencia fotográfica</p>
+            <div className="grid grid-cols-1 gap-2">
+              {verifSeleccionada.verif.fotos_urls.map((url: string, idx: number) => (
+                <a
+                  key={idx}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block rounded-xl overflow-hidden border border-slate-200 bg-slate-50"
+                  title="Abrir imagen en pestaña nueva"
+                >
+                  <img
+                    src={url}
+                    alt={"Evidencia verificación " + (idx + 1)}
+                    className="w-full max-h-72 object-contain mx-auto"
+                  />
+                </a>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400 italic">Sin foto registrada.</p>
+        )}
+
+        <div>
+          <p className="text-xs font-bold uppercase text-slate-500 mb-1">Comentarios</p>
+          <div className="text-sm text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200 whitespace-pre-wrap">
+            {verifSeleccionada.verif?.comentarios?.trim()
+              ? verifSeleccionada.verif.comentarios
+              : "Sin comentarios"}
+          </div>
+        </div>
+      </div>
+    </div>
+  )}
+
+  {modalAsignar && (
         <ModalAsignarProveedor
           itemsSeleccionados={Array.from(seleccionados).map(id => { const enPagina = items.find(i => i.id === id); return enPagina ? enPagina : ({ id } as any); })}
           onClose={() => setModalAsignar(false)}
