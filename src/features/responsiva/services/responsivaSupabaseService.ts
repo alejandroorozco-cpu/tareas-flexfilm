@@ -624,7 +624,8 @@ export async function construirHojaDesdePlantilla(datos: {
   empleadoNombre: string;
   area: string;
   firmaBase64?: string | null;
-  item: { cant: number; cod: string; desc: string; obs?: string };
+  item?: { cant: number; cod: string; desc: string; obs?: string };
+  items?: Array<{ cant: number; cod: string; desc: string; obs?: string }>;
 }): Promise<string> {
   const resp = await fetch("/templates/Carta_Responsiva.html");
   const htmlRaw = await resp.text();
@@ -640,20 +641,53 @@ export async function construirHojaDesdePlantilla(datos: {
     if (el) el.textContent = valor;
   };
 
-  const descLineas = partirEnLineasImpresion(datos.item.desc, 18, 3);
-  const nombreLineas = partirEnLineasImpresion(datos.empleadoNombre, 18, 2);
+  const listaItems =
+    Array.isArray(datos.items) && datos.items.length > 0
+      ? datos.items
+      : datos.item
+        ? [datos.item]
+        : [];
 
-  setField("cantidad", String(datos.item.cant ?? ""));
-  setField("codigo", String(datos.item.cod || "").toUpperCase());
-  setField("descripcion_1", descLineas[0]);
-  setField("descripcion_2", descLineas[1]);
-  setField("descripcion_3", descLineas[2]);
-  setField("observaciones", String(datos.item.obs || "").toUpperCase());
+  const primerItem = listaItems[0] || { cant: 1, cod: "", desc: "", obs: "" };
+  const campoCantInicial = doc.querySelector('[data-field="cantidad"]');
+  const filaBase = campoCantInicial?.closest("tr") || null;
+  const tbody = filaBase?.parentElement || null;
+
+  if (tbody && filaBase && listaItems.length > 0) {
+    listaItems.forEach((it, indice) => {
+      const fila = indice === 0 ? filaBase : (filaBase.cloneNode(true) as HTMLTableRowElement);
+      const descCols = partirEnLineasImpresion(it.desc || "", 18, 3);
+      const setEnFila = (campo: string, valor: string) => {
+        const el = fila.querySelector(`[data-field="${campo}"]`);
+        if (el) el.textContent = valor;
+      };
+      setEnFila("cantidad", String(it.cant ?? ""));
+      setEnFila("codigo", String(it.cod || "").toUpperCase());
+      setEnFila("descripcion_1", descCols[0]);
+      setEnFila("descripcion_2", descCols[1]);
+      setEnFila("descripcion_3", descCols[2]);
+      setEnFila("observaciones", String(it.obs || "").toUpperCase());
+      if (indice > 0) {
+        tbody.appendChild(fila);
+      }
+    });
+  } else {
+    const descLineas = partirEnLineasImpresion(primerItem.desc || "", 18, 3);
+    setField("cantidad", String(primerItem.cant ?? ""));
+    setField("codigo", String(primerItem.cod || "").toUpperCase());
+    setField("descripcion_1", descLineas[0]);
+    setField("descripcion_2", descLineas[1]);
+    setField("descripcion_3", descLineas[2]);
+    setField("observaciones", String(primerItem.obs || "").toUpperCase());
+  }
+
+  const nombreLineas = partirEnLineasImpresion(datos.empleadoNombre, 18, 2);
   setField("fecha", ` ${datos.fechaTexto}`);
   setField("empleado_nombre_1", nombreLineas[0]);
   setField("empleado_nombre_2", nombreLineas[1]);
   setField("empleado_id", String(datos.empleadoId || "").toUpperCase());
   setField("area", String(datos.area || "").toUpperCase());
+
   const firmaRaw = datos.firmaBase64 || "";
   const firmaSrc = /^https?:\/\//i.test(firmaRaw) ? firmaRaw : "";
   const firmaSlot = doc.querySelector('[data-slot="firma"]');
@@ -663,7 +697,6 @@ export async function construirHojaDesdePlantilla(datos: {
 
   return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
 }
-
 export async function imprimirRegistroResponsiva(
   reg: RegistroResponsivaDb
 ): Promise<void> {
@@ -683,6 +716,16 @@ export async function imprimirRegistroResponsiva(
     firmaSrcImpresion = reg.firma_base64;
   }
 
+  const materialesImpresion =
+    Array.isArray(reg.materiales) && reg.materiales.length > 0
+      ? reg.materiales.map((m) => ({
+          cant: m.cant ?? 1,
+          cod: m.cod || "",
+          desc: m.desc || "",
+          obs: m.obs || "",
+        }))
+      : [{ cant, cod, desc, obs }];
+
   let html = await construirHojaDesdePlantilla({
     folio: reg.folio,
     fechaTexto,
@@ -690,12 +733,8 @@ export async function imprimirRegistroResponsiva(
     empleadoNombre: reg.empleado_nombre,
     area: reg.area,
     firmaBase64: firmaSrcImpresion || null,
-    item: {
-      cant,
-      cod,
-      desc,
-      obs,
-    },
+    items: materialesImpresion,
+    item: materialesImpresion[0],
   });
 
   let coRespLista = await consultarCoResponsablesPorFolio(reg.folio);
