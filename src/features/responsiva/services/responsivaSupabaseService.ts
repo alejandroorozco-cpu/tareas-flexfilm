@@ -335,6 +335,51 @@ export async function obtenerSiguienteFolioReal(): Promise<string> {
   return `CR${maxNum + 1}`;
 }
 
+async function subirFirmaDataUrlAStorage(
+dataUrlOrUrl: string | null | undefined,
+carpeta: string,
+nombreBase: string
+): Promise<string | null> {
+const raw = String(dataUrlOrUrl || "").trim();
+if (!raw) return null;
+if (/^https?:\/\//i.test(raw)) return raw;
+try {
+const resp = await fetch(raw);
+const blob = await resp.blob();
+const rutaArchivo = `${carpeta}/${nombreBase}_${Date.now()}.png`;
+const { error } = await supabase.storage
+  .from("responsiva-evidencias")
+  .upload(rutaArchivo, blob, { contentType: "image/png", upsert: false });
+if (error) return null;
+const { data } = supabase.storage
+  .from("responsiva-evidencias")
+  .getPublicUrl(rutaArchivo);
+return data?.publicUrl || null;
+} catch {
+return null;
+}
+}
+
+export async function subirFirmaResponsivaStorage(
+firmaDataUrl: string,
+folio: string,
+empleadoId: string
+): Promise<string | null> {
+const emp = String(empleadoId || "EMP").trim().toUpperCase();
+return subirFirmaDataUrlAStorage(firmaDataUrl, `${folio}/${emp}`, `firma_resp_${folio}`);
+}
+
+export async function subirFirmaCoResponsableStorage(
+firmaDataUrl: string,
+folio: string,
+empleadoId: string,
+codigo: string
+): Promise<string | null> {
+const emp = String(empleadoId || "CORESP").trim().toUpperCase();
+const cod = String(codigo || "ITEM").trim().toUpperCase();
+return subirFirmaDataUrlAStorage(firmaDataUrl, `${folio}/${emp}`, `firma_co_${cod}`);
+}
+
 export async function enviarFotosTelegram(
   folio: string,
   items: Array<{
