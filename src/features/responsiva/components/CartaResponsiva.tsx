@@ -43,6 +43,9 @@ import {
   guardarCoResponsableEnSupabase,
   guardarResponsivaLocal,
   obtenerSiguienteFolioReal,
+  subirFirmaCoResponsableStorage,
+  subirFirmaResponsivaStorage,
+  crearThumbnailFirma,
   subirHojaADrive,
   type SugerenciaCodigoResponsiva,
   type UsuarioCatalogo,
@@ -432,6 +435,7 @@ export function CartaResponsiva() {
     }
 
     const firmaBase64 = padMainRef.current.toDataURL();
+    const firmaThumb = await crearThumbnailFirma(firmaBase64, 180, 90);
     const itemsFinal = values.items.map((h) => ({
       cant: h.cant,
       cod: h.cod.trim().toUpperCase(),
@@ -504,7 +508,7 @@ export function CartaResponsiva() {
           empleadoNombre: empNombreLimpio,
           codigo: primerItem.cod,
           fotoBase64: primerItem.fotoBase64,
-          firmaBase64,
+          firmaBase64: firmaThumb || firmaBase64,
         });
 
         driveUrl = driveRes.driveUrl;
@@ -549,7 +553,17 @@ export function CartaResponsiva() {
         usuarioActivo?.email || usuarioActivo?.uid || "usuario"
       }`;
 
-      let guardado;
+            if (!firmaUrlResuelta && firmaBase64) {
+        firmaUrlResuelta = await subirFirmaResponsivaStorage(
+          firmaThumb || firmaBase64,
+          folioGenerado,
+          values.empId.trim().toUpperCase()
+        );
+        if (!firmaUrlResuelta) {
+          toast.warning("No se pudo subir la firma a Supabase Storage; revisa la consola.");
+        }
+      }
+let guardado;
       try {
         guardado = await guardarResponsivaLocal({
           folio: folioGenerado,
@@ -560,7 +574,7 @@ export function CartaResponsiva() {
           linea: values.linea.trim().toUpperCase(),
           materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
           comentarios: comentariosAuditoria,
-          firmaBase64,
+          firmaBase64: firmaThumb || firmaBase64,
           telegramEvidencias,
           driveUrl,
           driveFileId,
@@ -580,7 +594,7 @@ export function CartaResponsiva() {
             linea: values.linea.trim().toUpperCase(),
             materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
             comentarios: comentariosAuditoria,
-            firmaBase64,
+            firmaBase64: firmaThumb || firmaBase64,
             telegramEvidencias,
             driveUrl,
             driveFileId,

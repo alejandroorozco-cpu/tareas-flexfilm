@@ -350,12 +350,21 @@ const rutaArchivo = `${carpeta}/${nombreBase}_${Date.now()}.png`;
 const { error } = await supabase.storage
   .from("responsiva-evidencias")
   .upload(rutaArchivo, blob, { contentType: "image/png", upsert: false });
-if (error) return null;
+if (error) {
+  console.error("ERROR_STORAGE_FIRMA:", {
+    message: error.message,
+    statusCode: (error as { statusCode?: unknown }).statusCode ?? null,
+    error: (error as { error?: unknown }).error ?? null,
+    rutaArchivo,
+  });
+  return null;
+}
 const { data } = supabase.storage
   .from("responsiva-evidencias")
   .getPublicUrl(rutaArchivo);
 return data?.publicUrl || null;
-} catch {
+} catch (err) {
+console.error("EXCEPCION_STORAGE_FIRMA:", err);
 return null;
 }
 }
@@ -733,11 +742,13 @@ export async function construirHojaDesdePlantilla(datos: {
   setField("empleado_id", String(datos.empleadoId || "").toUpperCase());
   setField("area", String(datos.area || "").toUpperCase());
 
-  const firmaRaw = datos.firmaBase64 || "";
-  const firmaSrc = /^https?:\/\//i.test(firmaRaw) ? firmaRaw : "";
+  const firmaRaw = String(datos.firmaBase64 || "").trim();
+  const firmaSrc = /^(https?:\/\/|data:image\/)/i.test(firmaRaw) ? firmaRaw : "";
   const firmaSlot = doc.querySelector('[data-slot="firma"]');
   if (firmaSlot && firmaSrc) {
-    firmaSlot.innerHTML = `<img src="${firmaSrc}" crossorigin="anonymous" alt="Firma" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
+    firmaSlot.innerHTML = `<img src="${firmaSrc}" crossorigin="anonymous" alt="Firma" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;" />`;
+  } else if (!firmaSrc) {
+    console.warn("FIRMA_VACIA_EN_PLANTILLA", { folio: datos.folio || "" });
   }
 
   return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
@@ -914,4 +925,40 @@ export async function imprimirRegistroResponsiva(
   } else {
     win.addEventListener("load", dispararImpresion, { once: true });
   }
+}
+
+export async function crearThumbnailFirma(
+  dataUrl: string,
+  maxAncho = 180,
+  maxAlto = 90
+): Promise<string> {
+  const raw = String(dataUrl || "").trim();
+  if (!raw.startsWith("data:image/")) return raw;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(
+        maxAncho / (img.width || maxAncho),
+        maxAlto / (img.height || maxAlto),
+        1
+      );
+      const w = Math.max(1, Math.round((img.width || maxAncho) * escala));
+      const h = Math.max(1, Math.round((img.height || maxAlto) * escala));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(raw);
+        return;
+      }
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL("image/png", 0.8));
+    };
+    img.onerror = () => resolve(raw);
+    img.src = raw;
+  });
 }
