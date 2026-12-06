@@ -194,7 +194,7 @@ export async function consultarCodigoYStock(
     supabase
       .from("hallazgos_manuales")
       .select("codigo, descripcion")
-      .ilike("codigo", escaparIlike(codigo))
+      .eq("codigo", codigo)
       .limit(5),
   ]);
 

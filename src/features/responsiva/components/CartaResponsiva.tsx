@@ -477,7 +477,7 @@ export function CartaResponsiva() {
 
       let driveUrl: string | null = null;
       let driveFileId: string | null = null;
-      let firmaUrlResuelta: string | null = null;
+      let firmaUrlResuelta: string | null = await subirFirmaResponsivaStorage(firmaThumb || firmaBase64, folioGenerado, values.empId.trim().toUpperCase());
       let driveEstadoTexto = driveConfigOk ? "OK" : "Sin configurar (VITE_DRIVE_UPLOAD_URL)";
 
       try {
@@ -513,7 +513,7 @@ export function CartaResponsiva() {
 
         driveUrl = driveRes.driveUrl;
         driveFileId = driveRes.driveFileId;
-        firmaUrlResuelta = driveRes.firmaDirectUrl || driveRes.firmaUrl || null;
+        if (!firmaUrlResuelta) firmaUrlResuelta = driveRes.firmaDirectUrl || driveRes.firmaUrl || null;
 
         if (firmaUrlResuelta) {
           const htmlConUrlFirma = await construirHojaDesdePlantilla({
