@@ -184,12 +184,12 @@ export async function consultarCodigoYStock(
     supabase
       .from("stock_almacen")
       .select("code, description")
-      .ilike("code", escaparIlike(codigo))
+      .eq("code", codigo)
       .limit(10),
     supabase
       .from("catalogo_hallazgos")
       .select("code, description")
-      .ilike("code", escaparIlike(codigo))
+      .eq("code", codigo)
       .limit(5),
     supabase
       .from("hallazgos_manuales")
@@ -746,7 +746,7 @@ export async function construirHojaDesdePlantilla(datos: {
   const firmaSrc = /^(https?:\/\/|data:image\/)/i.test(firmaRaw) ? firmaRaw : "";
   const firmaSlot = doc.querySelector('[data-slot="firma"]');
   if (firmaSlot && firmaSrc) {
-    firmaSlot.innerHTML = `<img src="${firmaSrc}" crossorigin="anonymous" alt="Firma" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;" />`;
+    firmaSlot.innerHTML = `<img src="${firmaSrc}" alt="Firma" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;" />`;
   } else if (!firmaSrc) {
     console.warn("FIRMA_VACIA_EN_PLANTILLA", { folio: datos.folio || "" });
   }
@@ -844,7 +844,7 @@ export async function imprimirRegistroResponsiva(
         const herramientaTexto = `${(co.codigo || cod || "").toUpperCase()}<br/>${(desc || "").toUpperCase()}`;
         const coRespTexto = `${(co.empleado_nombre || "").toUpperCase()}<br/>(ID: ${(co.empleado_id || "").toUpperCase()})`;
         const firmaHtml = firmaCo
-          ? `<img src="${firmaCo}" crossorigin="anonymous" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
+          ? `<img src="${firmaCo}" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
           : `<span style="color:#64748b;font-size:11px;">${String(rawObj.momento_firma || "FIRMADO").toUpperCase()}</span>`;
 
         return `
