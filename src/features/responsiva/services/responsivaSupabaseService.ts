@@ -30,6 +30,7 @@ export interface EvidenciaTelegram {
 }
 
 export interface MaterialResponsiva {
+fotoUrl?: string | null;
   cant: number;
   cod: string;
   desc: string;
@@ -317,7 +318,7 @@ export async function obtenerSiguienteFolioReal(): Promise<string> {
     .from("responsiva_registros")
     .select("folio")
     .order("id", { ascending: false })
-    .limit(1000);
+    .limit(5000);
 
   let maxNum = 0;
   if (!error && Array.isArray(data)) {
@@ -549,7 +550,7 @@ export async function guardarResponsivaLocal(input: {
         descripcion: primerItem?.desc ?? "",
         observaciones: input.observaciones ?? primerItem?.obs ?? "",
         comentarios: input.comentarios ?? "",
-        firma_url: firmaResuelta,
+        firma_url: firmaResuelta, foto_url: input.fotoUrl ?? null,
         formato_firmado_url: input.driveUrl,
         materiales: input.materiales,
         firma_base64: "",
@@ -569,7 +570,33 @@ export async function guardarResponsivaLocal(input: {
   return data as RegistroResponsivaDb;
 }
 
-export async function consultarResponsivasGuardadas(
+export async function consultarResponsivasPorFolio(folio: string): Promise<RegistroResponsivaDb[]> {
+const limpio = folio.trim().toUpperCase();
+if (!limpio) return [];
+const { data, error } = await supabase.from("responsiva_registros").select("*").eq("folio", limpio).order("id", { ascending: true });
+if (error || !Array.isArray(data)) return [];
+return data as RegistroResponsivaDb[];
+}
+async function expandirItemsLegacy(reg: RegistroResponsivaDb, fallback: { cant: number; cod: string; desc: string; obs: string }) {
+if (Array.isArray(reg.materiales) && reg.materiales.length > 0) {
+return reg.materiales.map((m) => ({ cant: m.cant ?? 1, cod: m.cod || "", desc: m.desc || "", obs: m.obs || "" }));
+}
+const hermanos = await consultarResponsivasPorFolio(reg.folio);
+if (hermanos.length > 1) {
+return hermanos.map((h) => ({ cant: h.cantidad ?? 1, cod: h.codigo || "", desc: h.descripcion || "", obs: h.observaciones || "" }));
+}
+return [fallback];
+}
+export async function subirFotoEvidenciaStorage(fotoDataUrl: string, codigo: string): Promise<string | null> {
+const cod = String(codigo || "ITEM").trim().toUpperCase();
+return subirFirmaDataUrlAStorage(fotoDataUrl, "fotos", "foto_" + cod);
+}
+export async function consultarResponsivasGuardadas('@ 'expandirItemsLegacy'
+
+Aplicar ([ref]$tS) ': [{ cant, cod, desc, obs }];' ': await expandirItemsLegacy(reg, { cant, cod, desc, obs });' 'expandirItemsLegacy(reg,'
+Aplicar ([ref]$tS) 'const htmlRaw = await resp.text();' @'
+const htmlRaw = await resp.text();
+if (!resp.ok || !htmlRaw.includes("data-field=")) throw new Error("Plantilla Carta_Responsiva.html no disponible");
   limite = 500
 ): Promise<RegistroResponsivaDb[]> {
   const { data, error } = await supabase
@@ -615,7 +642,8 @@ export async function guardarCoResponsableEnSupabase(input: {
   empleadoId: string;
   empleadoNombre: string;
   codigo: string;
-  momentoFirma?: string;
+  registroId?: number | null;
+momentoFirma?: string;
   fechaTexto?: string;
   userId: string;
   creadoPor: string | null;
@@ -643,32 +671,30 @@ export async function guardarCoResponsableEnSupabase(input: {
   return data as CoResponsableDb;
 }
 function partirEnLineasImpresion(textoRaw: string, maxChars: number, maxLineas: number): string[] {
-  const limpio = String(textoRaw || "").trim();
-  if (!limpio) return Array.from({ length: maxLineas }, () => "");
-  const palabras = limpio.split(/\s+/);
-  const lineas: string[] = [];
-  let actual = "";
-
-  for (const p of palabras) {
-    if (lineas.length >= maxLineas) break;
-    const candidato = actual ? `${actual} ${p}` : p;
-    if (candidato.length <= maxChars) {
-      actual = candidato;
-    } else {
-      lineas.push(actual);
-      actual = p.slice(0, maxChars);
-    }
-  }
-
-  if (actual && lineas.length < maxLineas) {
-    lineas.push(actual);
-  }
-
-  while (lineas.length < maxLineas) {
-    lineas.push("");
-  }
-
-  return lineas.slice(0, maxLineas);
+const limpio = String(textoRaw || "").trim();
+if (!limpio) return Array.from({ length: maxLineas }, () => "");
+const palabras = limpio.split(/\s+/);
+const lineas: string[] = [];
+let actual = "";
+for (const p of palabras) {
+let palabra = p;
+while (palabra.length > maxChars) {
+if (actual) { lineas.push(actual); actual = ""; }
+lineas.push(palabra.slice(0, maxChars - 1) + "-");
+palabra = palabra.slice(maxChars - 1);
+}
+const candidato = actual ? actual + " " + palabra : palabra;
+if (candidato.length <= maxChars) { actual = candidato; }
+else { if (actual) lineas.push(actual); actual = palabra; }
+}
+if (actual) lineas.push(actual);
+if (lineas.length > maxLineas) {
+const cortadas = lineas.slice(0, maxLineas);
+cortadas[maxLineas - 1] = (cortadas[maxLineas - 1] + " ...").slice(0, maxChars);
+return cortadas;
+}
+while (lineas.length < maxLineas) lineas.push("");
+return lineas;
 }
 
 export async function construirHojaDesdePlantilla(datos: {
@@ -842,7 +868,7 @@ export async function imprimirRegistroResponsiva(
         const firmaCoRaw = String(rawObj.firma_url || rawObj.firma_base64 || "");
         const firmaCo = /^https?:\/\//i.test(firmaCoRaw) ? firmaCoRaw : "";
         const herramientaTexto = `${(co.codigo || cod || "").toUpperCase()}<br/>${(desc || "").toUpperCase()}`;
-        const coRespTexto = `${(co.empleado_nombre || "").toUpperCase()}<br/>(ID: ${(co.empleado_id || "").toUpperCase()})`;
+        const coRespTexto = escaparHtml(`${(co.empleado_nombre || "").toUpperCase()}<br/>(ID: ${(co.empleado_id || "").toUpperCase()})`);
         const firmaHtml = firmaCo
           ? `<img src="${firmaCo}" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
           : `<span style="color:#64748b;font-size:11px;">${String(rawObj.momento_firma || "FIRMADO").toUpperCase()}</span>`;

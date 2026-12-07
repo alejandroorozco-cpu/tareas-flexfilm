@@ -39,6 +39,8 @@ import {
   construirHojaDesdePlantilla,
   consultarCodigoYStock,
   consultarResponsivasGuardadas,
+consultarResponsivasPorFolio,
+subirFotoEvidenciaStorage,
   enviarFotosTelegram,
   guardarCoResponsableEnSupabase,
   guardarResponsivaLocal,
@@ -48,6 +50,7 @@ import {
   crearThumbnailFirma,
   subirHojaADrive,
   type SugerenciaCodigoResponsiva,
+type RegistroResponsivaDb,
   type UsuarioCatalogo,
 } from "../services/responsivaSupabaseService";
 import { TablaResponsivasSupabase } from "./TablaResponsivasSupabase";
@@ -117,8 +120,11 @@ export function CartaResponsiva() {
   const [modalEmpId, setModalEmpId] = useState("");
   const [modalEmpNombre, setModalEmpNombre] = useState("");
   const [guardandoCoResp, setGuardandoCoResp] = useState(false);
+const [idxBuscar, setIdxBuscar] = useState(0);
+const [resultadoServidor, setResultadoServidor] = useState<RegistroResponsivaDb[]>([]);
 
-  const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const codigoDebounceRef = useRef<Record<number, number>>({});
+const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const padMainRef = useRef<SignaturePad | null>(null);
   const modalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const padModalRef = useRef<SignaturePad | null>(null);
@@ -128,6 +134,7 @@ export function CartaResponsiva() {
     control,
     handleSubmit,
     watch,
+getValues,
     setValue,
     reset,
     formState: { errors, isSubmitting },
@@ -298,7 +305,7 @@ export function CartaResponsiva() {
     if (info.descripcion) {
       setValue(`items.${idx}.desc`, info.descripcion);
       setValue(`items.${idx}.descLocked`, info.fuente === "stock_almacen");
-    } else if (itemsWatch[idx]?.descLocked) {
+    } else if (getValues(`items.${idx}.descLocked`)) {
       setValue(`items.${idx}.descLocked`, false);
     }
   };
@@ -360,6 +367,7 @@ export function CartaResponsiva() {
   };
 
   const guardarCoResp = async () => {
+if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return; }
     const id = modalEmpId.trim().toUpperCase();
     const nombre = modalEmpNombre.trim().toUpperCase();
     if (!id || !nombre) {
@@ -418,17 +426,20 @@ export function CartaResponsiva() {
     }
   };
 
-  const ejecutarBusquedaFolio = () => {
+  const ejecutarBusquedaFolio = async () => {
     const f = folioInput.trim().toUpperCase();
     if (!f) {
       toast.error("Ingresa un folio para buscar");
       return;
     }
     setFolioConsultado(f);
+setIdxBuscar(0);
+setResultadoServidor(await consultarResponsivasPorFolio(f));
     void recargarGuardados();
   };
 
   const onSubmitResponsiva = async (values: ResponsivaFormValues) => {
+if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return; }
     if (!padMainRef.current || padMainRef.current.isEmpty()) {
       toast.error("La firma del responsable es obligatoria");
       return;
@@ -449,7 +460,17 @@ export function CartaResponsiva() {
       })),
     }));
 
-    const tgConfigOk = Boolean(
+    const fotoUrlsPorCodigo: Record<string, string | null> = {};
+for (const h of itemsFinal) {
+if (h.fotoBase64) {
+fotoUrlsPorCodigo[h.cod] = await subirFotoEvidenciaStorage(h.fotoBase64, h.cod);
+}
+}
+const tgConfigOk = Boolean('@ 'fotoUrlsPorCodigo'
+Aplicar ([ref]$tC) 'materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),' 'materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => ({ ...resto, fotoUrl: fotoUrlsPorCodigo[resto.cod] || null })),' 'fotoUrlsPorCodigo[resto.cod]'
+Aplicar ([ref]$tC) 'folio: guardado.folio,' @'
+folio: guardado.folio,
+registroId: guardado.id,
       import.meta.env.VITE_TELEGRAM_BOT_TOKEN && import.meta.env.VITE_TELEGRAM_CHAT_ID
     );
     const driveConfigOk = Boolean(import.meta.env.VITE_DRIVE_UPLOAD_URL);
@@ -1103,7 +1124,7 @@ let guardado;
                 </span>
                 <button
                   type="button"
-                  onClick={() => abrirDrawerCoResp("update", 0)}
+                  onClick={() => abrirDrawerCoResp("update", idxBuscar)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold"
                 >
                   <Users className="w-3.5 h-3.5" />
