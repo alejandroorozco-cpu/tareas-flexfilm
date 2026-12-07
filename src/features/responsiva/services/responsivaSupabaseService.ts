@@ -69,6 +69,8 @@ export interface CoResponsableDb {
   empleado_id: string;
   empleado_nombre: string;
   codigo: string;
+  firma_url?: string | null;
+  firma_base64?: string | null;
   momento_firma?: string | null;
   fecha_texto?: string | null;
   user_id: string;
@@ -665,33 +667,72 @@ export async function guardarCoResponsableEnSupabase(input: {
   empleadoId: string;
   empleadoNombre: string;
   codigo: string;
+  firmaBase64?: string | null;
+  firmaUrl?: string | null;
   registroId?: number | null;
   momentoFirma?: string;
   fechaTexto?: string;
   userId: string;
   creadoPor: string | null;
 }): Promise<CoResponsableDb> {
-  const { data, error } = await supabase
+  const folioLimpio = input.folio.trim().toUpperCase();
+  const empLimpio = input.empleadoId.trim().toUpperCase();
+  const codLimpio = input.codigo.trim().toUpperCase();
+
+  let firmaResuelta = input.firmaUrl || null;
+  if (!firmaResuelta && input.firmaBase64) {
+    firmaResuelta = await subirFirmaCoResponsableStorage(
+      input.firmaBase64,
+      folioLimpio,
+      empLimpio,
+      codLimpio
+    );
+  }
+  if (!firmaResuelta && input.firmaBase64 && /^https?:\/\//i.test(input.firmaBase64)) {
+    firmaResuelta = input.firmaBase64;
+  }
+
+  const filaInsert: Record<string, unknown> = {
+    folio: folioLimpio,
+    empleado_id: empLimpio,
+    empleado_nombre: input.empleadoNombre.trim().toUpperCase(),
+    codigo: codLimpio,
+    firma_url: firmaResuelta,
+    momento_firma: input.momentoFirma || "Firma Co-Responsable",
+    fecha_texto: input.fechaTexto || new Date().toLocaleString("es-MX"),
+    user_id: input.userId,
+    creado_por: input.creadoPor,
+  };
+
+  let { data, error } = await supabase
     .from("responsiva_coresponsables")
-    .insert([
-      {
-        folio: input.folio.trim().toUpperCase(),
-        empleado_id: input.empleadoId.trim().toUpperCase(),
-        empleado_nombre: input.empleadoNombre.trim().toUpperCase(),
-        codigo: input.codigo.trim().toUpperCase(),
-        momento_firma: input.momentoFirma || "Firma Co-Responsable",
-        fecha_texto: input.fechaTexto || new Date().toLocaleString("es-MX"),
-        user_id: input.userId,
-        creado_por: input.creadoPor,
-      },
-    ])
+    .insert([filaInsert])
     .select("*")
     .single();
+
+  if (error && /firma_url/i.test(error.message || "")) {
+    delete filaInsert.firma_url;
+    const reintento = await supabase
+      .from("responsiva_coresponsables")
+      .insert([filaInsert])
+      .select("*")
+      .single();
+    data = reintento.data;
+    error = reintento.error;
+  }
 
   if (error) {
     throw new Error(error.message || "Error al guardar co-responsable");
   }
-  return data as CoResponsableDb;
+
+  const guardado = data as CoResponsableDb;
+  if (!guardado.firma_url && firmaResuelta) {
+    guardado.firma_url = firmaResuelta;
+  }
+  if (!guardado.firma_base64 && input.firmaBase64) {
+    guardado.firma_base64 = firmaResuelta || input.firmaBase64;
+  }
+  return guardado;
 }
 
 function partirEnLineasImpresion(
@@ -749,6 +790,15 @@ export async function construirHojaDesdePlantilla(datos: {
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(htmlRaw, "text/html");
+  const origenActual = typeof window !== "undefined" ? window.location.origin : "";
+  if (origenActual) {
+    for (const imgEl of Array.from(doc.querySelectorAll("img"))) {
+      const srcActual = (imgEl.getAttribute("src") || "").trim();
+      if (srcActual.startsWith("/") && !srcActual.startsWith("//")) {
+        imgEl.setAttribute("src", `${origenActual}${srcActual}`);
+      }
+    }
+  }
 
   if (datos.folio) {
     doc.title = `${datos.folio} — Carta Responsiva`;
@@ -897,18 +947,22 @@ export async function imprimirRegistroResponsiva(
               user_id: reg.user_id,
               creado_por: reg.creado_por,
               creado_en: reg.creado_en,
-              firma_base64: "",
-              momento_firma: "FIRMA INICIAL",
+              firma_url: r.firmaBase64 && /^https?:\/\//i.test(r.firmaBase64) ? r.firmaBase64 : null,
+              firma_base64: r.firmaBase64 || "",
+              momento_firma: "FIRMA CO-RESPONSABLE",
             }));
           })
         : [];
 
   if (filasCoResp.length > 0) {
+    const origenLogo = typeof window !== "undefined" ? window.location.origin : "";
+    const logoAnexoSrc = origenLogo ? `${origenLogo}/vacaciones.jpg` : "/vacaciones.jpg";
+
     const filasHtml = filasCoResp
       .map((co) => {
         const rawObj = co as unknown as Record<string, unknown>;
-        const firmaCoRaw = String(rawObj.firma_url || rawObj.firma_base64 || "");
-        const firmaCo = /^https?:\/\//i.test(firmaCoRaw) ? firmaCoRaw : "";
+        const firmaCoRaw = String(rawObj.firma_url || rawObj.firma_base64 || "").trim();
+        const firmaCo = /^(https?:\/\/|data:image\/)/i.test(firmaCoRaw) ? firmaCoRaw : "";
         const herramientaTexto = `${escaparHtml(
           (co.codigo || cod || "").toUpperCase()
         )}<br/>${escaparHtml((desc || "").toUpperCase())}`;
@@ -918,9 +972,9 @@ export async function imprimirRegistroResponsiva(
         const firmaHtml = firmaCo
           ? `<img src="${escaparHtml(
               firmaCo
-            )}" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
+            )}" alt="Firma co-responsable" style="display:block;margin:0 auto;max-height:54px;max-width:130px;object-fit:contain;" />`
           : `<span style="color:#64748b;font-size:11px;">${escaparHtml(
-              String(rawObj.momento_firma || "FIRMADO").toUpperCase()
+              String(rawObj.momento_firma || "SIN FIRMA").toUpperCase()
             )}</span>`;
 
         return `
@@ -935,7 +989,7 @@ export async function imprimirRegistroResponsiva(
     const anexoHtml = `
       <div class="anexo-coresponsables" style="padding:42px 64px 24px 64px;font-family:Arial,sans-serif;color:#0f172a;background:#fff;box-sizing:border-box;">
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px;">
-          <img src="/vacaciones.jpg" alt="Logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
+          <img src="${escaparHtml(logoAnexoSrc)}" alt="Logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
           <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
         </div>
         <div style="text-align:center;font-size:13px;font-weight:800;letter-spacing:0.6px;margin-bottom:14px;">
