@@ -932,15 +932,15 @@ export async function imprimirRegistroResponsiva(
 
         return `
           <tr>
-            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:top;font-size:12px;font-weight:700;width:36%;overflow-wrap:anywhere;word-break:break-word;">${herramientaTexto}</td>
-            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:top;font-size:12px;font-weight:700;width:36%;overflow-wrap:anywhere;word-break:break-word;">${coRespTexto}</td>
+            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:top;font-size:10px;font-weight:700;width:36%;overflow-wrap:anywhere;word-break:break-word;max-height:60px;">${herramientaTexto}</td>
+            <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:top;font-size:10px;font-weight:700;width:36%;overflow-wrap:anywhere;word-break:break-word;">${coRespTexto}</td>
             <td style="border:1.5px solid #1e293b;padding:10px;vertical-align:middle;text-align:center;width:28%;">${firmaHtml}</td>
           </tr>`;
       })
       .join("");
 
-    const anexoHtml = `<style>.anexo-coresponsables tr{page-break-inside:avoid;}.anexo-coresponsables thead{display:table-header-group;}.anexo-coresponsables td{overflow:hidden;}</style>
-      <div class="anexo-coresponsables" style="padding:42px 64px 24px 64px;font-family:Arial,sans-serif;color:#0f172a;background:#fff;box-sizing:border-box;">
+    const anexoHtml = `<style>.anexo-coresponsables tr{page-break-inside:avoid;}.anexo-coresponsables thead{display:table-header-group;}.anexo-coresponsables td{overflow:hidden;}.anexo-coresponsables{page-break-inside:auto;}</style>
+      <div class="anexo-coresponsables" style="padding:24px 48px 16px 48px;font-family:Arial,sans-serif;color:#0f172a;background:#fff;box-sizing:border-box;">
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px;">
           <img src="${escaparHtml(logoAnexoSrc)}" alt="Logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
           <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
