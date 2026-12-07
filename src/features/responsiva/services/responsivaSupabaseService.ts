@@ -790,17 +790,7 @@ export async function construirHojaDesdePlantilla(datos: {
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(htmlRaw, "text/html");
-  const origenActual = typeof window !== "undefined" ? window.location.origin : "";
-  if (origenActual) {
-    for (const imgEl of Array.from(doc.querySelectorAll("img"))) {
-      const srcActual = (imgEl.getAttribute("src") || "").trim();
-      if (srcActual.startsWith("/") && !srcActual.startsWith("//")) {
-        imgEl.setAttribute("src", `${origenActual}${srcActual}`);
-      }
-    }
-  }
-
-  if (datos.folio) {
+  for (const imgEl of Array.from(doc.querySelectorAll("img"))) { const srcActual = (imgEl.getAttribute("src") || "").trim(); if (!srcActual.startsWith("/") || srcActual.startsWith("//")) continue; try { const rImg = await fetch(srcActual); if (!rImg.ok) continue; const bImg = await rImg.blob(); const dImg = await new Promise<string>((resolve) => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result || "")); fr.onerror = () => resolve(""); fr.readAsDataURL(bImg); }); if (dImg) imgEl.setAttribute("src", dImg); } catch { /* conserva ruta */ } } if (datos.folio) {
     doc.title = `${datos.folio} — Carta Responsiva`;
   }
 
@@ -817,40 +807,7 @@ export async function construirHojaDesdePlantilla(datos: {
         : [];
 
   const primerItem = listaItems[0] || { cant: 1, cod: "", desc: "", obs: "" };
-  const campoCantInicial = doc.querySelector('[data-field="cantidad"]');
-  const filaBase = campoCantInicial?.closest("tr") || null;
-  const tbody = filaBase?.parentElement || null;
-
-  if (tbody && filaBase && listaItems.length > 0) {
-    listaItems.forEach((it, indice) => {
-      const fila =
-        indice === 0 ? filaBase : (filaBase.cloneNode(true) as HTMLTableRowElement);
-      const descCols = partirEnLineasImpresion(it.desc || "", 18, 3);
-      const setEnFila = (campo: string, valor: string) => {
-        const el = fila.querySelector(`[data-field="${campo}"]`);
-        if (el) el.textContent = valor;
-      };
-      setEnFila("cantidad", String(it.cant ?? ""));
-      setEnFila("codigo", String(it.cod || "").toUpperCase());
-      setEnFila("descripcion_1", descCols[0]);
-      setEnFila("descripcion_2", descCols[1]);
-      setEnFila("descripcion_3", descCols[2]);
-      setEnFila("observaciones", String(it.obs || "").toUpperCase());
-      if (indice > 0) {
-        tbody.appendChild(fila);
-      }
-    });
-  } else {
-    const descLineas = partirEnLineasImpresion(primerItem.desc || "", 18, 3);
-    setField("cantidad", String(primerItem.cant ?? ""));
-    setField("codigo", String(primerItem.cod || "").toUpperCase());
-    setField("descripcion_1", descLineas[0]);
-    setField("descripcion_2", descLineas[1]);
-    setField("descripcion_3", descLineas[2]);
-    setField("observaciones", String(primerItem.obs || "").toUpperCase());
-  }
-
-  const nombreLineas = partirEnLineasImpresion(datos.empleadoNombre, 18, 2);
+  const campoCantInicial = doc.querySelector('[data-field="cantidad"]'); const filaBase = campoCantInicial?.closest("tr") || null; const tbody = filaBase?.parentElement || null; if (tbody && filaBase && listaItems.length > 0) { listaItems.forEach((it, indice) => { const fila = indice === 0 ? filaBase : (filaBase.cloneNode(true) as HTMLTableRowElement); const descCols = partirEnLineasImpresion(it.desc || "", 18, 3); const setEnFila = (campo: string, valor: string) => { const el = fila.querySelector(`[data-field="$${campo}"]`); if (el) el.textContent = valor; }; setEnFila("cantidad", String(it.cant ?? "")); setEnFila("codigo", String(it.cod || "").toUpperCase()); setEnFila("descripcion_1", descCols[0]); setEnFila("descripcion_2", descCols[1]); setEnFila("descripcion_3", descCols[2]); setEnFila("observaciones", String(it.obs || "").toUpperCase()); if (indice > 0) { tbody.appendChild(fila); } }); } else { const descLineas = partirEnLineasImpresion(primerItem.desc || "", 18, 3); setField("cantidad", String(primerItem.cant ?? "")); setField("codigo", String(primerItem.cod || "").toUpperCase()); setField("descripcion_1", descLineas[0]); setField("descripcion_2", descLineas[1]); setField("descripcion_3", descLineas[2]); setField("observaciones", String(primerItem.obs || "").toUpperCase()); } const nombreLineas = partirEnLineasImpresion(datos.empleadoNombre, 18, 2);
   setField("fecha", ` ${datos.fechaTexto}`);
   setField("empleado_nombre_1", nombreLineas[0]);
   setField("empleado_nombre_2", nombreLineas[1]);
@@ -861,9 +818,7 @@ export async function construirHojaDesdePlantilla(datos: {
   const firmaSrc = /^(https?:\/\/|data:image\/)/i.test(firmaRaw) ? firmaRaw : "";
   const firmaSlot = doc.querySelector('[data-slot="firma"]');
   if (firmaSlot && firmaSrc) {
-    firmaSlot.innerHTML = `<img src="${escaparHtml(
-      firmaSrc
-    )}" alt="Firma" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;" />`;
+    firmaSlot.innerHTML = `<div style="width:100%;height:70px;line-height:70px;text-align:center;overflow:hidden;"><img src="${escaparHtml(firmaSrc)}" alt="Firma" style="display:inline-block;vertical-align:middle;max-width:100%;max-height:70px;width:auto;height:auto;object-fit:contain;" /></div>`;
   } else if (!firmaSrc) {
     console.warn("FIRMA_VACIA_EN_PLANTILLA", { folio: datos.folio || "" });
   }
@@ -927,7 +882,7 @@ export async function imprimirRegistroResponsiva(
     );
   }
 
-  const filasCoResp =
+  let filasCoResp =
     coRespLista.length > 0
       ? coRespLista
       : Array.isArray(reg.materiales)
@@ -954,7 +909,7 @@ export async function imprimirRegistroResponsiva(
           })
         : [];
 
-  if (filasCoResp.length > 0) {
+  const matsReg = Array.isArray(reg.materiales) ? reg.materiales : []; const leerExtras = (m: unknown) => (m as unknown as { responsables?: Array<{ id?: string; nombre?: string; firmaBase64?: string }> }).responsables || []; const normCo = (v: unknown) => String(v || "").trim().toUpperCase(); const firmaEmbebida = (codigoCo: unknown, idCo: unknown) => { const c = normCo(codigoCo); const e = normCo(idCo); for (const m of matsReg) { for (const r of leerExtras(m)) { if (normCo(r.id) === e && (!c || normCo(m.cod) === c)) { const f = String(r.firmaBase64 || ""); if (f) return f; } } } return ""; }; const descItem = (codigoCo: unknown) => { const c = normCo(codigoCo); const hit = matsReg.find((m) => normCo(m.cod) === c); return String(hit?.desc || desc || "").toUpperCase(); }; const vistosCo = new Set<string>(); const combinadosCo: Array<Record<string, unknown>> = []; for (const co of filasCoResp) { const raw = co as unknown as Record<string, unknown>; const clave = normCo(raw.empleado_id) + "|" + normCo(raw.codigo); if (vistosCo.has(clave)) continue; vistosCo.add(clave); const firmaActual = String(raw.firma_url || raw.firma_base64 || ""); combinadosCo.push(Object.assign({}, raw, { firma_url: firmaActual || firmaEmbebida(raw.codigo, raw.empleado_id), descripcion_item: descItem(raw.codigo) })); } for (const m of matsReg) { for (const r of leerExtras(m)) { const clave = normCo(r.id) + "|" + normCo(m.cod); if (vistosCo.has(clave)) continue; vistosCo.add(clave); combinadosCo.push({ id: clave, folio: reg.folio, empleado_id: String(r.id || ""), empleado_nombre: String(r.nombre || ""), codigo: String(m.cod || ""), firma_url: String(r.firmaBase64 || ""), momento_firma: "FIRMA INICIAL", descripcion_item: String(m.desc || "").toUpperCase() }); } } filasCoResp = combinadosCo as unknown as typeof filasCoResp; if (filasCoResp.length > 0) {
     const origenLogo = typeof window !== "undefined" ? window.location.origin : "";
     const logoAnexoSrc = origenLogo ? `${origenLogo}/vacaciones.jpg` : "/vacaciones.jpg";
 
@@ -963,9 +918,7 @@ export async function imprimirRegistroResponsiva(
         const rawObj = co as unknown as Record<string, unknown>;
         const firmaCoRaw = String(rawObj.firma_url || rawObj.firma_base64 || "").trim();
         const firmaCo = /^(https?:\/\/|data:image\/)/i.test(firmaCoRaw) ? firmaCoRaw : "";
-        const herramientaTexto = `${escaparHtml(
-          (co.codigo || cod || "").toUpperCase()
-        )}<br/>${escaparHtml((desc || "").toUpperCase())}`;
+        const herramientaTexto = `${escaparHtml((co.codigo || cod || "").toUpperCase())}<br/>${escaparHtml(String(rawObj.descripcion_item || desc || "").toUpperCase())}`;
         const coRespTexto = `${escaparHtml(
           (co.empleado_nombre || "").toUpperCase()
         )}<br/>(ID: ${escaparHtml((co.empleado_id || "").toUpperCase())})`;
@@ -986,7 +939,7 @@ export async function imprimirRegistroResponsiva(
       })
       .join("");
 
-    const anexoHtml = `
+    const anexoHtml = `<style>.anexo-coresponsables tr{page-break-inside:avoid;}.anexo-coresponsables thead{display:table-header-group;}.anexo-coresponsables td{overflow:hidden;}</style>
       <div class="anexo-coresponsables" style="padding:42px 64px 24px 64px;font-family:Arial,sans-serif;color:#0f172a;background:#fff;box-sizing:border-box;">
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px;">
           <img src="${escaparHtml(logoAnexoSrc)}" alt="Logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
