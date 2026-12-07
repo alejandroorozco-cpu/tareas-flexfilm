@@ -3,51 +3,218 @@
 <head>
 <meta charset="UTF-8" />
 <title>Carta Responsiva</title>
+<style>
+  @page { margin: 14mm; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+    color: #0f172a;
+    background: #fff;
+  }
+  .hoja-responsiva {
+    page-break-after: always;
+    break-after: page;
+    padding: 12px 18px;
+    box-sizing: border-box;
+  }
+  .hoja-responsiva:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .encabezado-logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 10px;
+  }
+  .encabezado-titulo {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    margin: 14px 0 10px 0;
+  }
+  .aviso-coresponsables {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    margin: 0 0 10px 0;
+    padding: 6px 10px;
+    border-left: 4px solid #1e88e5;
+    background: #f1f5f9;
+  }
+  .texto-intro {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 14px 0;
+  }
+  .tabla-cuerpo {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 16px;
+    table-layout: fixed;
+  }
+  .tabla-cuerpo th, .tabla-cuerpo td {
+    border: 1.5px solid #1e293b;
+    padding: 8px;
+    font-size: 12px;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .tabla-cuerpo th {
+    background: #1e88e5;
+    color: #fff;
+    text-align: left;
+  }
+  .tabla-cuerpo tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .col-cant { width: 12%; }
+  .col-cod  { width: 18%; }
+  .col-desc { width: 42%; }
+  .col-obs  { width: 28%; }
+
+  .col-co-herr { width: 38%; }
+  .col-co-resp { width: 34%; }
+  .col-co-firm { width: 28%; }
+
+  .pie-aviso {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 10px 0;
+  }
+  .pie-fecha {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 16px 0;
+  }
+  .tabla-firma {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .tabla-firma th {
+    border: 1.5px solid #1e293b;
+    background: #1e88e5;
+    color: #fff;
+    padding: 8px;
+    font-size: 12px;
+    text-align: left;
+  }
+  .tabla-firma td {
+    border: 1.5px solid #1e293b;
+    padding: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+</style>
 </head>
-<body style="margin:0;padding:42px 64px;font-family:Arial,sans-serif;color:#0f172a;background:#fff;">
-<div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;">
-<img src="/vacaciones.jpg" alt="Logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
-<div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
-</div>
-<div style="font-size:13px;font-weight:800;letter-spacing:0.4px;margin:14px 0 10px 0;">CARTA RESPONSIVA DE ASIGNACIÓN DE MATERIALES, HERRAMIENTA Y/O EQUIPO.</div>
-<p style="font-size:12px;line-height:1.5;margin:0 0 14px 0;">Por este conducto declaro bajo protesta de decir la verdad que recibo la siguiente HERRAMIENTA, Que en adelante se detalla, en perfectas condiciones y a mi entera satisfacción. Reconozco que LA HERRAMIENTA es propiedad de Flex Américas, y se me entrega como préstamo para cubrir las tareas y responsabilidades que se me asignan, así como mantener en perfectas condiciones y hacer el uso adecuado del mismo</p>
-<table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
-<thead>
-<tr>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">CANTIDAD</th>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">CÓDIGO</th>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">DESCRIPCIÓN</th>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">OBSERVACIONES</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;" data-field="cantidad"></td>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;" data-field="codigo"></td>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;"><span data-field="descripcion_1"></span><br /><span data-field="descripcion_2"></span><br /><span data-field="descripcion_3"></span></td>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;" data-field="observaciones"></td>
-</tr>
-</tbody>
-</table>
-<p style="font-size:12px;line-height:1.5;margin:0 0 10px 0;">En caso de pérdida o daño de los materiales, equipo o herramienta que me fue asignado, estoy de acuerdo en que el costo de estos, se me descuente de salario por parte del departamento de nóminas (Recursos Humanos)</p>
-<p style="font-size:12px;line-height:1.5;margin:0 0 16px 0;">Habiendo leído y estando de acuerdo, firmo este documento con fecha: <span data-field="fecha"></span></p>
-<table style="width:100%;border-collapse:collapse;">
-<thead>
-<tr>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">NOMBRE DEL EMPLEADO</th>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">NUMERO DE EMPLEADO</th>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">ÁREA</th>
-<th style="border:1.5px solid #1e293b;background:#1e88e5;color:#fff;padding:8px;font-size:12px;text-align:left;">FIRMA</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;height:80px;vertical-align:top;"><span data-field="empleado_nombre_1"></span><br /><span data-field="empleado_nombre_2"></span></td>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;vertical-align:top;" data-field="empleado_id"></td>
-<td style="border:1.5px solid #1e293b;padding:10px;font-size:12px;font-weight:700;vertical-align:top;" data-field="area"></td>
-<td style="border:1.5px solid #1e293b;padding:6px;height:80px;text-align:center;vertical-align:middle;" data-slot="firma"></td>
-</tr>
-</tbody>
-</table>
+<body>
+<section class="hoja-responsiva" data-hoja="principal">
+  <div data-bloque="encabezado">
+    <div class="encabezado-logo">
+      <img src="/vacaciones.jpg" alt="Logo" data-slot="logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
+      <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
+    </div>
+    <div class="encabezado-titulo">CARTA RESPONSIVA DE ASIGNACIÓN DE MATERIALES, HERRAMIENTA Y/O EQUIPO.</div>
+    <p class="texto-intro">Por este conducto declaro bajo protesta de decir la verdad que recibo la siguiente HERRAMIENTA, Que en adelante se detalla, en perfectas condiciones y a mi entera satisfacción. Reconozco que LA HERRAMIENTA es propiedad de Flex Américas, y se me entrega como préstamo para cubrir las tareas y responsabilidades que se me asignan, así como mantener en perfectas condiciones y hacer el uso adecuado del mismo</p>
+  </div>
+
+  <table class="tabla-cuerpo" data-tabla="items">
+    <thead>
+      <tr>
+        <th class="col-cant">CANTIDAD</th>
+        <th class="col-cod">CÓDIGO</th>
+        <th class="col-desc">DESCRIPCIÓN</th>
+        <th class="col-obs">OBSERVACIONES</th>
+      </tr>
+    </thead>
+    <tbody data-body="items">
+      <tr>
+        <td style="font-weight:700;" data-field="cantidad"></td>
+        <td style="font-weight:700;" data-field="codigo"></td>
+        <td style="font-weight:700;"><span data-field="descripcion_1"></span><br /><span data-field="descripcion_2"></span><br /><span data-field="descripcion_3"></span></td>
+        <td style="font-weight:700;" data-field="observaciones"></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div data-bloque="pie">
+    <p class="pie-aviso">En caso de pérdida o daño de los materiales, equipo o herramienta que me fue asignado, estoy de acuerdo en que el costo de estos, se me descuente de salario por parte del departamento de nóminas (Recursos Humanos)</p>
+    <p class="pie-fecha">Habiendo leído y estando de acuerdo, firmo este documento con fecha: <span data-field="fecha"></span></p>
+    <table class="tabla-firma">
+      <thead>
+        <tr>
+          <th style="width:28%;">NOMBRE DEL EMPLEADO</th>
+          <th style="width:18%;">NUMERO DE EMPLEADO</th>
+          <th style="width:24%;">ÁREA</th>
+          <th style="width:30%;">FIRMA</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="height:80px;"><span data-field="empleado_nombre_1"></span><br /><span data-field="empleado_nombre_2"></span></td>
+          <td data-field="empleado_id"></td>
+          <td data-field="area"></td>
+          <td style="padding:6px;height:80px;text-align:center;vertical-align:middle;" data-slot="firma"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<template id="tpl-cuerpo-items">
+  <table class="tabla-cuerpo" data-tabla="items">
+    <thead>
+      <tr>
+        <th class="col-cant">CANTIDAD</th>
+        <th class="col-cod">CÓDIGO</th>
+        <th class="col-desc">DESCRIPCIÓN</th>
+        <th class="col-obs">OBSERVACIONES</th>
+      </tr>
+    </thead>
+    <tbody data-body="items">
+      <tr>
+        <td style="font-weight:700;" data-field="cantidad"></td>
+        <td style="font-weight:700;" data-field="codigo"></td>
+        <td style="font-weight:700;"><span data-field="descripcion_1"></span><br /><span data-field="descripcion_2"></span><br /><span data-field="descripcion_3"></span></td>
+        <td style="font-weight:700;" data-field="observaciones"></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+<template id="tpl-cuerpo-coresponsables">
+  <div data-bloque="cuerpo-coresponsables">
+    <div class="aviso-coresponsables">SECCIÓN DE CO-RESPONSABLES — FIRMAS Y ASIGNACIONES DE CO-RESPONSABLES</div>
+    <table class="tabla-cuerpo" data-tabla="coresponsables">
+      <thead>
+        <tr>
+          <th class="col-co-herr">HERRAMIENTA / CÓDIGO</th>
+          <th class="col-co-resp">CO-RESPONSABLE</th>
+          <th class="col-co-firm">FIRMA DEL CO-RESPONSABLE</th>
+        </tr>
+      </thead>
+      <tbody data-body="coresponsables">
+        <tr>
+          <td style="font-weight:700;" data-field="co_herramienta"></td>
+          <td style="font-weight:700;" data-field="co_responsable"></td>
+          <td style="text-align:center;vertical-align:middle;" data-slot="co_firma"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>
+
+<template id="tpl-pie-coresponsables">
+  <div data-bloque="pie-coresponsables">
+    <p class="pie-aviso">En caso de pérdida o daño de los materiales, equipo o herramienta asignados, el co-responsable listado en la tabla superior acepta la corresponsabilidad conforme a las políticas de Almacén General y Recursos Humanos.</p>
+    <p class="pie-fecha">Documento de co-responsables emitido con fecha: <span data-field="fecha"></span> — Responsable principal: <span data-field="empleado_nombre_completo"></span> (<span data-field="empleado_id"></span>) · Área: <span data-field="area"></span></p>
+  </div>
+</template>
 </body>
 </html>

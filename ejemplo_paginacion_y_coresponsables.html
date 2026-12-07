@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<!DOCTYPE html []>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Carta Responsiva</title>
+    <style>
+  @page { margin: 14mm; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+    color: #0f172a;
+    background: #fff;
+  }
+  .hoja-responsiva {
+    page-break-after: always;
+    break-after: page;
+    padding: 12px 18px;
+    box-sizing: border-box;
+  }
+  .hoja-responsiva:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .encabezado-logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 10px;
+  }
+  .encabezado-titulo {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    margin: 14px 0 10px 0;
+  }
+  .aviso-coresponsables {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    margin: 0 0 10px 0;
+    padding: 6px 10px;
+    border-left: 4px solid #1e88e5;
+    background: #f1f5f9;
+  }
+  .texto-intro {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 14px 0;
+  }
+  .tabla-cuerpo {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 16px;
+    table-layout: fixed;
+  }
+  .tabla-cuerpo th, .tabla-cuerpo td {
+    border: 1.5px solid #1e293b;
+    padding: 8px;
+    font-size: 12px;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .tabla-cuerpo th {
+    background: #1e88e5;
+    color: #fff;
+    text-align: left;
+  }
+  .tabla-cuerpo tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .col-cant { width: 12%; }
+  .col-cod  { width: 18%; }
+  .col-desc { width: 42%; }
+  .col-obs  { width: 28%; }
+
+  .col-co-herr { width: 38%; }
+  .col-co-resp { width: 34%; }
+  .col-co-firm { width: 28%; }
+
+  .pie-aviso {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 10px 0;
+  }
+  .pie-fecha {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0 0 16px 0;
+  }
+  .tabla-firma {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .tabla-firma th {
+    border: 1.5px solid #1e293b;
+    background: #1e88e5;
+    color: #fff;
+    padding: 8px;
+    font-size: 12px;
+    text-align: left;
+  }
+  .tabla-firma td {
+    border: 1.5px solid #1e293b;
+    padding: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+</style>
+  </head>
+  <body>
+    <section class="hoja-responsiva" data-hoja="items-1">
+      <div data-bloque="encabezado">
+        <div class="encabezado-logo">
+          <img src="data:image/jpeg;base64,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" alt="Logo" data-slot="logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
+          <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
+        </div>
+        <div class="encabezado-titulo">CARTA RESPONSIVA DE ASIGNACIÓN DE MATERIALES, HERRAMIENTA Y/O EQUIPO.</div>
+        <p class="texto-intro">Por este conducto declaro bajo protesta de decir la verdad que recibo la siguiente HERRAMIENTA, Que en adelante se detalla, en perfectas condiciones y a mi entera satisfacción. Reconozco que LA HERRAMIENTA es propiedad de Flex Américas, y se me entrega como préstamo para cubrir las tareas y responsabilidades que se me asignan, así como mantener en perfectas condiciones y hacer el uso adecuado del mismo</p>
+      </div>
+      <table class="tabla-cuerpo" data-tabla="items">
+        <thead>
+          <tr>
+            <th class="col-cant">CANTIDAD</th>
+            <th class="col-cod">CÓDIGO</th>
+            <th class="col-desc">DESCRIPCIÓN</th>
+            <th class="col-obs">OBSERVACIONES</th>
+          </tr>
+        </thead>
+        <tbody data-body="items">
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">2</td>
+            <td style="font-weight:700;" data-field="codigo">MT-101</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">BALERO DE RUEDA</span>
+              <br />
+              <span data-field="descripcion_2">DELANTERA</span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">SERIE 101</td>
+          </tr>
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">1</td>
+            <td style="font-weight:700;" data-field="codigo">MT-102</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">BUJE DE MASTIL</span>
+              <br />
+              <span data-field="descripcion_2">PRINCIPAL</span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">OK</td>
+          </tr>
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">4</td>
+            <td style="font-weight:700;" data-field="codigo">EL-201</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">FUSIBLE TIPO MIDI</span>
+              <br />
+              <span data-field="descripcion_2">60A</span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">BOLSA 1</td>
+          </tr>
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">2</td>
+            <td style="font-weight:700;" data-field="codigo">HY-301</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">MANGUERA</span>
+              <br />
+              <span data-field="descripcion_2">HIDRAULICA 1/2</span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">SIN FUGAS</td>
+          </tr>
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">1</td>
+            <td style="font-weight:700;" data-field="codigo">MT-105</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">CADENA DE</span>
+              <br />
+              <span data-field="descripcion_2">ELEVACION</span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">REVISADA</td>
+          </tr>
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">3</td>
+            <td style="font-weight:700;" data-field="codigo">EL-209</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">RELAY ARRANQUE 24V</span>
+              <br />
+              <span data-field="descripcion_2"></span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">NUEVO</td>
+          </tr>
+        </tbody>
+      </table>
+      <div data-bloque="pie">
+        <p class="pie-aviso">En caso de pérdida o daño de los materiales, equipo o herramienta que me fue asignado, estoy de acuerdo en que el costo de estos, se me descuente de salario por parte del departamento de nóminas (Recursos Humanos)</p>
+        <p class="pie-fecha">Habiendo leído y estando de acuerdo, firmo este documento con fecha: <span data-field="fecha"> 07/12/2026</span></p>
+        <table class="tabla-firma">
+          <thead>
+            <tr>
+              <th style="width:28%;">NOMBRE DEL EMPLEADO</th>
+              <th style="width:18%;">NUMERO DE EMPLEADO</th>
+              <th style="width:24%;">ÁREA</th>
+              <th style="width:30%;">FIRMA</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="height:80px;">
+                <span data-field="empleado_nombre_1">CARLOS MENDOZA</span>
+                <br />
+                <span data-field="empleado_nombre_2">RUIZ</span>
+              </td>
+              <td data-field="empleado_id">627</td>
+              <td data-field="area">MANTENIMIENTO</td>
+              <td style="padding:6px;height:80px;text-align:center;vertical-align:middle;" data-slot="firma"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="hoja-responsiva" data-hoja="items-2">
+      <div data-bloque="encabezado">
+        <div class="encabezado-logo">
+          <img src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAkGBxISEhUREBAVFRMXGBYYGBgXGBcYFRYVFRYXFhUVFhUYISggGB4lHxcVITEhJSkrLi4uFx81ODMtNygtLisBCgoKDg0OGxAQGy0lICUtLS0tLS0tLy0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLf/AABEIAEsBGAMBEQACEQEDEQH/xAAbAAABBQEBAAAAAAAAAAAAAAAAAQQFBgcDAv/EAEsQAAECAwMHBgoFCwMFAAAAAAECAwAEEQUGIRIxQVFUkZIWFzJhcYEHEyI0U3OhsbLSFDVCctEVIzNSVWKTwcLh8IOU4iQlRIKz/8QAGwEAAQUBAQAAAAAAAAAAAAAAAAECBAUGAwf/xAA0EQABAwIDBgMIAgMBAQAAAAABAAIDBBEFEiETFBUxUVIyQWEiIzM0QnGBoVORBuHwwST/2gAMAwEAAhEDEQA/ANqeeShJWsgJSCSTmAGcw4NcTYJjnhrLlRnKeT2lG+OwpZuii7/TgalLyok9pRvhd0m7Uu/wdyTlRJ7SjfBuk3ajiEHcjlRJ7S3vg3KYfSmjEaY/Ul5USe0o3w00knmE/foOqTlPJ7S3vhRSydEm/U3VLyok9pRvh25zH6UnEKcfUk5USe0o3whpJh9KOIU480G88ntLe+AUkx+lKK6mPNyOVEntLe+G7rKDqEproTycuZvXJD/ym98RHyNa+zuatGUk0gDmtuEvK6R2pvfBtmdU8YfU9qOV0jtTe+DbM6peH1PajldI7U3vhNszqjh9T2o5XSO1N74Nszqjh9T2pDe6R2pvfC7ZnVJw2c82o5XSO1N74TbNRw+oH0o5WyO1N74XbNKXh1UeTUcrpHam98G0Z1QcNqe1Lytkdqb3wm2j6o4fUdiOV0jtTe+DbR9UcOqOxHK6R2pvfC7VvVAw2o7UcrpHam98Jt2jzSHD6lv0o5XSO1N74Nszqjh9T2o5XSO1N74Nszqjh9T2o5XSO1N74BM0+aBh9R5NRyukdqb3wplaPNLw6o82pBe6R2pvfCGZoQcOqhzag3tkdqb3wCZpSDD6o8mo5WyO1N74XatS8Oqhzal5XSO1N74TbN6o4dUDXKkF7pHam98G2aUcOquZag3ukdqb3wu0b1QMPqHcmqWlZlDiA42oKSoVBGYiHtN1EdGWOIKZXm80f9Uv4THanvnCiVnwSsVjVjRixRsSUkCS69tNqUQlCSpR0AVJ7oQuA5ldGsJ5BT8jcubcxKA2P3zQ7hUxCkroW8tVPjw6R3PRSzPg7UelNIB00ST/ADERzijR9ClDB783r254OVfZmUntQR/MwnE2nmxLwUeT1FTtx5tvFKUuD9w47jSO8dfCeeiiyYXO3w6qvPsKQrJcSpChoUCDuMTmStcL3UExSNNi1cSqkNfO1psCu7KGaQXy2XqHPILSowBY4KOf6R7TGBriNuQvccHsKNjvRWJm4s8tIWlpNFAEeWkVBFRpjnur+iR2L0wNr/pe+QM/6EcaPxg3V/RN4zTdf0jkBP8AoRxo/GDdH9EcZpuv6RyAn/QjjR+MG6P6I4zTdf0oO1rLdlnPFPJyV0BpUHA5sRHJ0TgpsEsNU3O0p9L3UnFth5DFWynKCspAqnPWlaw5sLiFxdidM12zJ1Xizbszb6A6yzlINRXKQMRnwJBgbC9LLiMMJyEqJUmhoY5va4KW1rbZ7pINE+zUQaIs1WGy7nTcw0l5pKShVaVUAcCRm7RHZkLiqqoxKCJ+W/6Xfm/n/Qp40fjDzTOTTjVMRz/SOb+f9CnjR+MN3R/RHGabr+kc38/6FPGj8YN0f0Rxmm6/pRVt2C/KFImEBOVWlCDWlK5u0RzfE5ilwVcFR8M/pdbJuzNTKfGMNBSakVy0ChGihNYVkLn6ps9dBTnK86/ZN5CxH3nFMtN1cTXKSSlJFDQ5yNMNbC5xslkrooxmedElr2O9LKCH0ZKiKjEEEdowgfE5i6QVUU/wymENDXFdyBlzEqZmLrTjbfjVsFLYGUSVIFE9YrXujpsXKDHiNO5+S652XdyamU5bDJUmtK1SBXvIgbC9Onr4YHZXlR83LKbWptdApJINCCARnFRhHNzXAqS3JKzNGVuFy/MZf1Yi2h8Kw+IaVLgnV5vNH/VOfCYlQaSBVFbrC5YmI1trsCxr1OXbu6ubVXoNJ6S/5DWfdEKoq9iLN5qdS0LpTd/JTs1eGWkgWpBpKl5i4cQT251ewRDjpnz+8lKnyVcNP7EYTCyzOWi4Q4+sNDpkYJA1ADAmOkuwgbZrdVwh29TJdx0TqavAlDjcpJeS0HEBShnWcoVx1densjnHSXaZJF2dV2k2TF1t63nJWfWU+U2QjLQcxGSM2ow2CmZLBcmxCfPUOZUANbf0UPbl4EMuBdnTCwlQqpvHxaFaqHDu0RWy10bG7N1ieq0tJgE9SRLfK1Q1rXimZwpS6pNNASkJAOuuf2xVNqKiV+SNaV1BSUTMzwCVIWtdNyVQl3KDqFAErTiEk6OzUdMaHDImMd7Z9pYnH62WZvuhZvooikX8gsFjWH2xdRz/AEj2mPP683qCvb8J0pG/ZbfOTqmLO8a3TKQykiuIrkjPEq7hGs1HGJanK7qVVZO3rZdQlxuXbUhWIIAxHeuOIfKW6BWUlLRseWuK7/lS3NlRuT88Lnl6Juww/uR+VLc2VG5PzwZ5eiNhh/cqRet6ZXMEzaAh3JSKCgGTo0mIsw9pXlEIGRAQ6rVrv/ViPUH4TE6PRiy1UP8A7DfqE18GXmCfvOfFCQeFOxX5n+lkEz01feV74rZPGtjD8ILlDV1RAhbZcA0s5kjUv/6Li2pxaMLDYkL1jwVWbMvdakwCpiWaWAaEgKGNK0xX1xwbM62gU+XD6WEDO7mn35YtzYm/8/1Ifml6LkKag/kR+V7c2Fv/AD/UgzS9Egp6C/xCqlfebnXC19OZS0QF5GTpBplV8o9URqglXWFx08ZOxdfqvFyLwmTf8o/mV0C+rUvu91YSCfKdUuJ0O8MuBqOStd+rNWy4i05XOkpLlMQRmCusEYHuiRM0h20CqMOlEoNNL+FKWlLNWtJBbdMsYpOlCx0kHqObcY6PAlZcKPC99BVZTyVOuDdhTswVvIIQwrEHS4Mye7Oe7XEaCC78zlbYniLWx5YzzUve6fXPTKbOlj5CT+cUM1Rnr1J9p7o6Sm77NUKijFPEaiTn5KWvTabdmyaWGMFkZKNYH2lnrx3mOskgibZR6OB9bPtHclkJNTU9vbFXyddbIxiNtwt2uV5jL+rEW0PgWDr/AJhycXm80f8AVOfCYlwayBVNZpA5Y7ZciX3UNJzqIHYNJ7hUxpZpdnFdZKnj2jwFodp29KSY+hllSkpSAQmlMcaGpFSc57YpY6aWc51fzVUFOMllGS9t2ctSUJs8lSiAPIRiSaDTHZ9PUMF3O0XCOopHmzWaqZtm15SRAl/E4LSSUoCQKHDHEZ6eyI8UEtQc11KnqIqf2QFBJvNZiSFfQSKEY5CKg74fVMkhb7x6dh7W1kloWaqpXqvEZx0rDaUJ7BlkDAFS9PZmjPvq5i3JewXoVFgkMREjxd/VQraCohKRUmgAzkk5hENrbm3NW73NYLnl/SvkgzKWePFTksp15QSomiSkAjBKKnRiCdY7I0eHUEmzzM5rzjHsabLLkePZVgsm88m6RKJZKELqkAhORjooDp95iTJRyxe8PNVEVZDL7u1gqPeKzDLPra+znSf3Dm/Dui1p5trGqWqg2Uot1Vcf6R7TGIrRapcvZcJ1o2fZbLb31Ur1CfcmJL8wjWdp/nQPUp1cxVJBk6m6+0w6AnJqmYg0GrIVI5z5j0DW9X4xGNWeiuBgbCL5kc58x6Brer8YN7PRLwNncqteC2FTbxeWkJUQkUTWmHbEWR93K4o6eOmhAGq1ywPqxv1H9JizZ4FkanWsN+oTbwZeYJ+858UNg8KfivzJ/Cx+Z6avvK98VsnjWwh+EFyhq6ogQtsuCf8AtzPYv41Raw6RBYfEtatx9VD+CQf9O960/AiGwEZV3xgAvaPReLQvhPIdWhEgpSUrUArIcNUgkA4a4YZTfknw0FO5oJksuQvtaH7OVwO/hBtXdqfw6m/kVXvlbMxMlszEuWckLyahQyq0r0tVBvjhK+/NW2FUzIy7Zuuq3EZWl2kAW5LTPBzbyXmzIzFFeScjKxykUxQez3dkT6eUObsysxi9Jsn7eP8AKZSTyrIni0sn6K6cDoA0K7U5j1Y6oGe4dY8k+QNrqYOHiCsd+LwplWclkjxztcmmgEULn8h/aOk77Ns1V+H0jppPb5Bcrm2UiQllTMx5LihlrJzpTnCe3X1mmiCFmRmZyfXzmqlEcfILNLw2wubfU8vMTRKf1UDMP80kxAmkMputNQ0zYIso5qNjnzFlKAJbYrd7leYy/qxFtD4Fha/5hycXm80f9U58JiZB8RqqKz4Llnvg3bBmyT9ltZHbVA9xMXOJEiOyosKaDKpa1LkOPPOOmZQMtSldE1AJwGfQMIjQV5iYGhqkVOHGSUuLua72BcssPoeW8lQRU0AINaED31hlRiDpWluVdKXDNnIHZuSZ33sHynZx2ZSlOFE5JKjQUCRjnNIbDiDadlrKTwd9XUWYdSs0dcKjGfrax1Q/Qr0XCcIhoIMjfF5rxEI5lbanVW26V0XZhHjw4GwFURUEkkZyO/DfFrh7SBncFkf8iqXutFE63VXq9l2TNqbWlxKFJBSagmorUU9u+LWlqjCDYLIV1DtbXKhWLhOIUlQmkVSQoHJOcGuuJb8RD2WLVBZhRbKCHLn4UGwHWVDOUKHcDh7zBhx925LijcsjVnL/AEj2mMtW/HK9VwnWjb9ls1vfVSvUJ9yYkv8AhrOU2tYLdSoq698JJmUaadeIWlNFDIWaGp1CkMiks1SqzDp5JyWt/a7cobF/Va/gH5IXaxLlulb6/wB/7RyhsX9Vr+Afkg2sSN0rfX+/9qgXwmpd2ZK5UDxWSkeSnIFaY4UEQp/GtHh0T2wja89VqdgfVjfqP6TFg3wLLVPzp+4TbwZeYJ+858UNg8KfivzJ/Cx+Z6avvK98VsnjWxhHuguUMXXVEKi5W23B+rmexfxqi2i0iCw+JDLVut1CplwLZeYZcS1JuPguVykmgByQKZjq9sRaeR1uSs8Tp2SOaXPtorQb1zf7Ke4v+MSM7+1Vwoof5R/35Qb1Tf7Je4v+MG0f2pBRw/yj/vyqV4QLUdfLPjZVTGSF0yjXKysmtMBmp7Yh1L3eYV7hMDYi4iS6qURwrlpzDRdZWYU2tLjaslSSFA6QRDmu2brBc5mCSMsdyWtXqlUzNnB2ZAacSgLFfsrp0f8A2zU6xqixeLsuVkKN7oqvJHqL/wDf0qh4PZFM1NBT7mV4lKShCsSaYJA6k6uyI1OMz8xVxizzTxWj81K+Fe0nAW5YAhsjLJ0LUD0e7P3jqjpUkk+ii4FAx5Mh5rOogrTWRAkOgW73K8xl/ViLaHwLCV/zDk4vN5pMeqc+ExMg0laqmq1hcssulaAYmm1qNEmqVdisK9xoe6NBWxZ4jZZigm2cwUhfWw3UzSlttrUhzyxkgmij0wadePfEWiqGZA1yk19PLti5o0Kb3VbdYmmnFsuBNSFHIUAEqBFThmFa90dKx0boiGplAyYTtLgbKJvY+ZiacdbaWEE4eScaADKzaaVjIVErn6WXq2FUcFKNrf2jzUI42pPSSR21EQRGG81dtdG7wHVepaXU4oIQkqUdABJ68BEmmja6QMUWuqhTU5cFYbOsN5xxDfiXEhSkgqKVABOk1pqjZh8cMVhZeMyNqaipLnk6lWXwhoccdbbQ0tSW050pURVRzYDUBHDD8jWkuK74o2YkABQt3LBddmGwtpaUAhSipJAyRjTHXm74k1VQ0M9myi0tNKZQXXXe/wBaAemilJqGxkdRVWqvaad0JQx2hJTsQmzygKlP9I9pjH1vxyvXsJ0om/ZbLb31Ur1CfcmJL9Y1naYk1g08z/6m1x7Kl1yLS3GGlKouqlISVYLVnJFc0Mij9hOr5JBUkAlNvyzYX6jP+3PyQm0gXUUuIHr/AGj8s2F+oz/tz8kG0gRumIev9qiXvmJZyYKpMJDWSOinIGVpwoIiTm79FoKCKZsI23qtTsD6sb9R/SYsG+BZao+cP3CbeDLzBP3nPihIPCn4r8yfwskmZVzLV+bX0joOuK6QHOtZFM0RjVc/ojno1cJhuUroKhvVc3G1JNFJI041EJZdQ8OGi2u4H1cz2L+NUWkHwgsPiIO9Ov1ChvBJ5u760/AiG01sqk4zfaNsPJJP3+dbdcbEiVBC1JrlKFQkkV6PVAahwPhSw4W17QdouPOM9+zlcSvkjnvL+1dODt/kVXvpeFU4WyuXLORl5yTlVprSNXtjjPKHK3wuh2BdZ91WoikX5Kzvcaq5eDq7nj3fHuJ/NNHDUpecDsGc90S6aL6nKlxiv2bdkzmVJ3rnV2jNpkJY/m0Hy1DNVPSJ6k5us90dpXbT2QoVGxtHFt5OZ5J5ee7RlUNTUiMlcuBlAZ1oGdR1nPXWCdUOkjytzNXKkrRPmim+r9KTm2WrWkQpNAvOnWhwDFJ6v5EGFIEseijxvfRT28lj8wwptSkLTkqSSCDnBEVpFithDKHgELnCLo7kt3uV5jL+rEW0PgWDr/mHJxefzR/1TnwmJdP8UfcKqrPguWJxqxqsVexutCubesFIl5hWSsYIWcyh9kHr9/vpa6hIdnbyWiw/EGkZH8+q929bNpSpJKGlN6FpQoinX5WBhkMNPILXsUtTPUwHMNQnN2b0maSppZQiYAOTh5KtWFdGkVhlRSCP2hq1dKXEXyNId4lSb8zky4tKJpCErbJoUggFK6Y1riMPfEOvpYzDnjWh/wAcrpGVGzl81HXYtFyWcLrSUlZGSMoE0rStADngwigbL7cmgXT/ACzFnRubDDzPNacu3HZeV8dO5AdV0G0jJObAHE9p1dsSRC2SbLHy6rPGodFHtJdT0UTY14LSmlANttBOlakqCB31xPUIkzU9PE3ncqLBU1MztRYJ7eq9QYR4hpYW+RRShgEaz26ho0xypKMyuueS6V1e2FuVurlmhNYviLMWcabuB9VHP9I9pjAVnzDl7hhPyLfstlt76qV6hPuTEl99ms9SAmtA9T/6luL9Wt/dc+NUEN8iSvuKwj1CxaKs81tWeEIhE5EL5pbDKVt13wTZjYHoP6TFpGTlWEqbNqj9wqvdC8v0SWSy5KzClAqNUt1Tia6SI5RPt5KfXUm1kDmuHJTXL1vYpr+GPmjoJhfkofDnD6gjl63sU1/DHzQolJS8NefqCod+7XTNPpWltxuiAmjiQFHylGtKnDGIdQblaDCqZ0UJ1utIuD9XM9i/jVEyIe6WdxO++OPqFSrl3mEk0ttyXdUVLyvJTgBkgaeyI8b3RhW9fS7y8ODhyVi5xm9kf4RHXefRV/CT3hJzjN7I/wAIg3n0S8JPeqjfq8KZwtFLS28gL6YGNaZt0R55C7mrjC6Z1MXBpvdQVjWYuZeQy3nUc+hKdKj2RHYxxOinVlS2Bhc5adee0U2dKolJb9IsZKKdID7Sz1knDrPVFlIRGzKOazFHEauQzSchzXq79nt2XKKff/SqFV66/YbH+Z4IwGsu5JO81cwjZ4fJR9yL5KffWzMkfnCS3+6fRdlM3frjnBUZvZcu+IYYIRmj8ua8OA2ROZQB+hvmhGhCv7e0dkK4bE3CNK6DTxtS+Em7wcT9NZFSAPGUxykaFjs93ZCVEOYZmp2E1ezdsnfhZpEAe2bFaguDhYrd7leYy/qxFrD4FhK/5hycXm80f9U58JiXT/FH3Cqaz4LlicasLFHmlgsRoElidQrBYt7phgBJIdbH2V5wNQVnHtEQpqCN+o0KsqfEXwiztVLN2nZb5C3G1y7la5SKih1go99IhviqWNyDUKdFU0sjru0KmLTckZqXLS5ltSgk5C1qSlYVTAnN1VwxiDLTTZbWVpSV0DZNo06hM7vydnSoQ4uYaU6Ep+0khKqeWQBprXGHRx1Gz2dtEVdTTz1LpSdfJeLUtqzfGeNUFzDmgEEpA1AGgp3GJUVPU5MnIKumq6YvzjU9FC2tfN90eLaAZbzUR0qasrR3UiZDh7GG7tSoFTiT5RZmgVaOsxYABo1VZmJSQjvClZzCj3+ke0x59W/MOXuWEC9Ez7K+WlfhhySVKpbdyi2EAkJyagD96tMNUOdUDZqBFhUzKgSepS3cvwxLyiJdbbpUkLBKQkjFROlXXBFUDIkqsKmfOZAs/iEVo2iwCIEqITwlI4E6LSbAv/LsS7TK0OlSEhJoEkEjV5UWMdUwNssvU4TLJMXBSHOZKeie4UfNDxVCy4DBanLdHOZKeie4UfNDRVAo4NUEXSc5kp6J7hR80ONSxHBp/IhUW+lstzcwHmkqCchKfKoDUE6idcQZpA4q/wANpZYISCrJdi/bEtKtsLbdKk5VSkJyTVROFVDXEiKoDWaqrrMImmnc4KU5zZX0L25HzR03lhaoowWfql5zZX0D25HzQb01LwSo6o5zZX0D25HzQu9NRwSo6qo36vI1OlotIWnIC65YArlUpShOqIs8ok5K5wqikpg/P5rvcq8crJJUVtuKdVnUAmgSMyRVVes/2h0EzYxYrjiFHUVTtOQXGz7ytGcVOzaFrI/RpTkkJ1ZyMwzdZrCbUGS7ks1A5sAhi/K530vUZ1SQgKSynMk0qV6SaGnUO/XCVM+c5Wp+G4duwOfmVW21lJCkmhFCCMCCMxEcL3NwrV8bXDKFfp6+0tMyniJppwuFOJQE0yxmWmqh207REzbgts5Z1mFTU9Rnj5LldC+yGWDLzQUpI6BABJQc6SCc2rtpCQ1GVtnJ2IYW50m0hVPtVTJdUZfKDZNUhQAIB0YE5oivsX3arqnDhCNpzW2XK8xl/ViLSHwLFV/zDk/tWULrLjQNCtCk10DKFKxIjflfdV0zNowhUQeDt3aEcJi44oA21lRcGLnXujm4d2hHCYOLDtRwV3cjm4d2hHCYOLDtRwV3cjm4d2hHCYOLDtRwV3ck5uHfTo4TBxVvajgru5HNw7tCOEwcVb2o4M7uRzcO7QjhMLxYdqOCu7kvNw7tCOEwnFh2o4K7uRzcO7QjhMHFh2o4Ke5HNy7tCOEwjsUzNtZKMGcHA3TZzwYOkk/SUcKozs9OJX5lv6LF2wQCItuvHNc9tKOFUcNzUnj47Uc1z20o4VQbml4+O1HNc9tKOFUG5pOPt7Uc1z20o4VQbml4+O1LzXvbQjhVBuaOPt7UnNc9tKOFUG5pOPt7Uc1z20o4VQbml4+3tS81720I4VQbmk4+3tRzXvbQjhVBuaOPt7Uc1720I4VQbml4+O1JzXPbSjhVBuaOPjtS81720I4VQbmk4+3tRzXvbQjhVBuaXj7e1HNe9tCOFUG5o4+3tRzXvbQjhVBuaOPjtSc1z20o4VQbmjj47UvNe9tCOFUG5pOPt7Uc1720I4VQbml4+3tRzXvbQjhVBuaOPt7UnNc9tKOFUG5o4+3tS81720I4VQbmk4+3tSc1720I4VQu6IOPNt4VoVgyBYYbZKsooSE1GANImMbZZ2pk2ry7qpCOi5pYY5IiFuiwRCosEQIsEQIsEUhLosEUguiwRCosEkCLBJCJbI0woTLnMlhUtyiBJcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcogRcohEoX/2Q==" alt="Logo" data-slot="logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
+          <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
+        </div>
+        <div class="encabezado-titulo">CARTA RESPONSIVA DE ASIGNACIÓN DE MATERIALES, HERRAMIENTA Y/O EQUIPO.</div>
+        <p class="texto-intro">Por este conducto declaro bajo protesta de decir la verdad que recibo la siguiente HERRAMIENTA, Que en adelante se detalla, en perfectas condiciones y a mi entera satisfacción. Reconozco que LA HERRAMIENTA es propiedad de Flex Américas, y se me entrega como préstamo para cubrir las tareas y responsabilidades que se me asignan, así como mantener en perfectas condiciones y hacer el uso adecuado del mismo</p>
+      </div>
+      <table class="tabla-cuerpo" data-tabla="items">
+        <thead>
+          <tr>
+            <th class="col-cant">CANTIDAD</th>
+            <th class="col-cod">CÓDIGO</th>
+            <th class="col-desc">DESCRIPCIÓN</th>
+            <th class="col-obs">OBSERVACIONES</th>
+          </tr>
+        </thead>
+        <tbody data-body="items">
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">2</td>
+            <td style="font-weight:700;" data-field="codigo">MT-110</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">RODAMIENTO DE</span>
+              <br />
+              <span data-field="descripcion_2">EMPUJE</span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">HOJA 2 ITEM 1</td>
+          </tr>
+          <tr>
+            <td style="font-weight:700;" data-field="cantidad">1</td>
+            <td style="font-weight:700;" data-field="codigo">HY-315</td>
+            <td style="font-weight:700;">
+              <span data-field="descripcion_1">VALVULA SOLENOIDE</span>
+              <br />
+              <span data-field="descripcion_2"></span>
+              <br />
+              <span data-field="descripcion_3"></span>
+            </td>
+            <td style="font-weight:700;" data-field="observaciones">HOJA 2 ITEM 2</td>
+          </tr>
+        </tbody>
+      </table>
+      <div data-bloque="pie">
+        <p class="pie-aviso">En caso de pérdida o daño de los materiales, equipo o herramienta que me fue asignado, estoy de acuerdo en que el costo de estos, se me descuente de salario por parte del departamento de nóminas (Recursos Humanos)</p>
+        <p class="pie-fecha">Habiendo leído y estando de acuerdo, firmo este documento con fecha: <span data-field="fecha"> 07/12/2026</span></p>
+        <table class="tabla-firma">
+          <thead>
+            <tr>
+              <th style="width:28%;">NOMBRE DEL EMPLEADO</th>
+              <th style="width:18%;">NUMERO DE EMPLEADO</th>
+              <th style="width:24%;">ÁREA</th>
+              <th style="width:30%;">FIRMA</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="height:80px;">
+                <span data-field="empleado_nombre_1">CARLOS MENDOZA</span>
+                <br />
+                <span data-field="empleado_nombre_2">RUIZ</span>
+              </td>
+              <td data-field="empleado_id">627</td>
+              <td data-field="area">MANTENIMIENTO</td>
+              <td style="padding:6px;height:80px;text-align:center;vertical-align:middle;" data-slot="firma"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="hoja-responsiva" data-hoja="coresponsables">
+      <div data-bloque="encabezado">
+        <div class="encabezado-logo">
+          <img src="data:image/jpeg;base64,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" alt="Logo" data-slot="logo" style="width:174px;height:48px;object-fit:contain;flex-shrink:0;" />
+          <div style="font-size:30px;font-weight:900;letter-spacing:0.5px;line-height:1;">ALMACÉN GENERAL</div>
+        </div>
+        <div class="encabezado-titulo">CARTA RESPONSIVA DE ASIGNACIÓN DE MATERIALES, HERRAMIENTA Y/O EQUIPO.</div>
+        <p class="texto-intro">Por este conducto declaro bajo protesta de decir la verdad que recibo la siguiente HERRAMIENTA, Que en adelante se detalla, en perfectas condiciones y a mi entera satisfacción. Reconozco que LA HERRAMIENTA es propiedad de Flex Américas, y se me entrega como préstamo para cubrir las tareas y responsabilidades que se me asignan, así como mantener en perfectas condiciones y hacer el uso adecuado del mismo</p>
+      </div>
+      <div data-bloque="cuerpo-coresponsables">
+        <div class="aviso-coresponsables">SECCIÓN DE CO-RESPONSABLES — FIRMAS Y ASIGNACIONES DE CO-RESPONSABLES</div>
+        <table class="tabla-cuerpo" data-tabla="coresponsables">
+          <thead>
+            <tr>
+              <th class="col-co-herr">HERRAMIENTA / CÓDIGO</th>
+              <th class="col-co-resp">CO-RESPONSABLE</th>
+              <th class="col-co-firm">FIRMA DEL CO-RESPONSABLE</th>
+            </tr>
+          </thead>
+          <tbody data-body="coresponsables">
+            <tr>
+              <td style="font-weight:700;" data-field="co_herramienta">MT-101 - BALERO DE RUEDA DELANTERA</td>
+              <td style="font-weight:700;" data-field="co_responsable">LUIS HERRERA (ID: 412)</td>
+              <td style="text-align:center;vertical-align:middle;" data-slot="co_firma">FIRMA DIGITAL #412</td>
+            </tr>
+            <tr>
+              <td style="font-weight:700;" data-field="co_herramienta">HY-301 - MANGUERA HIDRAULICA 1/2</td>
+              <td style="font-weight:700;" data-field="co_responsable">ANA TORRES (ID: 519)</td>
+              <td style="text-align:center;vertical-align:middle;" data-slot="co_firma">FIRMA DIGITAL #519</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div data-bloque="pie-coresponsables">
+        <p class="pie-aviso">En caso de pérdida o daño de los materiales, equipo o herramienta asignados, el co-responsable listado en la tabla superior acepta la corresponsabilidad conforme a las políticas de Almacén General y Recursos Humanos.</p>
+        <p class="pie-fecha">Documento de co-responsables emitido con fecha: <span data-field="fecha"> 07/12/2026</span> — Responsable principal: <span data-field="empleado_nombre_completo">CARLOS MENDOZA RUIZ</span> (<span data-field="empleado_id">627</span>) · Área: <span data-field="area">MANTENIMIENTO</span></p>
+      </div>
+    </section>
+  </body>
+</html>
