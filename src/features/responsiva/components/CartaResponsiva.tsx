@@ -39,18 +39,17 @@ import {
   construirHojaDesdePlantilla,
   consultarCodigoYStock,
   consultarResponsivasGuardadas,
-consultarResponsivasPorFolio,
-subirFotoEvidenciaStorage,
+  consultarResponsivasPorFolio,
+  subirFotoEvidenciaStorage,
   enviarFotosTelegram,
   guardarCoResponsableEnSupabase,
   guardarResponsivaLocal,
   obtenerSiguienteFolioReal,
-  subirFirmaCoResponsableStorage,
   subirFirmaResponsivaStorage,
   crearThumbnailFirma,
   subirHojaADrive,
   type SugerenciaCodigoResponsiva,
-type RegistroResponsivaDb,
+  type RegistroResponsivaDb,
   type UsuarioCatalogo,
 } from "../services/responsivaSupabaseService";
 import { TablaResponsivasSupabase } from "./TablaResponsivasSupabase";
@@ -120,11 +119,12 @@ export function CartaResponsiva() {
   const [modalEmpId, setModalEmpId] = useState("");
   const [modalEmpNombre, setModalEmpNombre] = useState("");
   const [guardandoCoResp, setGuardandoCoResp] = useState(false);
-const [idxBuscar, setIdxBuscar] = useState(0);
-const [resultadoServidor, setResultadoServidor] = useState<RegistroResponsivaDb[]>([]);
+  const [idxBuscar, setIdxBuscar] = useState(0);
+  const [resultadoServidor, setResultadoServidor] = useState<RegistroResponsivaDb[]>([]);
+  const [buscandoServidor, setBuscandoServidor] = useState(false);
 
   const codigoDebounceRef = useRef<Record<number, number>>({});
-const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const padMainRef = useRef<SignaturePad | null>(null);
   const modalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const padModalRef = useRef<SignaturePad | null>(null);
@@ -134,7 +134,7 @@ const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
     control,
     handleSubmit,
     watch,
-getValues,
+    getValues,
     setValue,
     reset,
     formState: { errors, isSubmitting },
@@ -181,6 +181,13 @@ getValues,
     queryFn: () => consultarResponsivasGuardadas(500),
   });
 
+  useEffect(() => {
+    const timers = codigoDebounceRef.current;
+    return () => {
+      Object.values(timers).forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
   const refrescarFolioSugerido = async () => {
     try {
       const sig = await obtenerSiguienteFolioReal();
@@ -190,10 +197,15 @@ getValues,
     }
   };
 
-  const resultadosFolio = folioConsultado
-    ? registrosGuardados.filter((r) => r.folio.toUpperCase() === folioConsultado.toUpperCase())
-    : [];
-  const buscandoFolio = cargandoGuardados && Boolean(folioConsultado);
+  const resultadosFolio =
+    resultadoServidor.length > 0
+      ? resultadoServidor
+      : folioConsultado
+        ? registrosGuardados.filter(
+            (r) => r.folio.toUpperCase() === folioConsultado.toUpperCase()
+          )
+        : [];
+  const buscandoFolio = buscandoServidor || (cargandoGuardados && Boolean(folioConsultado));
 
   useEffect(() => {
     if (tab !== "nueva") {
@@ -310,30 +322,33 @@ getValues,
     }
   };
 
+  const programarSugerenciasCodigo = (idx: number, termino: string) => {
+    if (codigoDebounceRef.current[idx]) {
+      window.clearTimeout(codigoDebounceRef.current[idx]);
+    }
+    codigoDebounceRef.current[idx] = window.setTimeout(() => {
+      void buscarSugerenciasCodigo(termino, 12).then((items) => {
+        if (items.length > 0) {
+          setSugerenciasCodigoFila({ fila: idx, items });
+        } else {
+          setSugerenciasCodigoFila((prev) => (prev?.fila === idx ? null : prev));
+        }
+      });
+    }, 140);
+  };
+
   const handleCodigoChange = (idx: number, raw: string) => {
     const limpio = raw.toUpperCase();
     setValue(`items.${idx}.cod`, limpio);
     void resolverCodigoEnStockYHallazgos(idx, limpio);
-    void buscarSugerenciasCodigo(limpio, 12).then((items) => {
-      if (items.length > 0) {
-        setSugerenciasCodigoFila({ fila: idx, items });
-      } else if (sugerenciasCodigoFila?.fila === idx) {
-        setSugerenciasCodigoFila(null);
-      }
-    });
+    programarSugerenciasCodigo(idx, limpio);
   };
 
   const handleDescripcionChange = (idx: number, raw: string) => {
     const limpio = raw.toUpperCase();
     setValue(`items.${idx}.desc`, limpio);
-    if (!itemsWatch[idx]?.cod?.trim() && limpio.trim().length >= 2) {
-      void buscarSugerenciasCodigo(limpio, 12).then((items) => {
-        if (items.length > 0) {
-          setSugerenciasCodigoFila({ fila: idx, items });
-        } else if (sugerenciasCodigoFila?.fila === idx) {
-          setSugerenciasCodigoFila(null);
-        }
-      });
+    if (!getValues(`items.${idx}.cod`)?.trim() && limpio.trim().length >= 2) {
+      programarSugerenciasCodigo(idx, limpio);
     }
   };
 
@@ -367,7 +382,10 @@ getValues,
   };
 
   const guardarCoResp = async () => {
-if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return; }
+    if (!usuarioActivo) {
+      toast.error("Debes iniciar sesión para guardar");
+      return;
+    }
     const id = modalEmpId.trim().toUpperCase();
     const nombre = modalEmpNombre.trim().toUpperCase();
     if (!id || !nombre) {
@@ -382,11 +400,11 @@ if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return;
 
     if (modalMode === "new") {
       if (modalTargetIdx === null) return;
-      const actuales = itemsWatch[modalTargetIdx]?.responsables || [];
-      setValue(
-        `items.${modalTargetIdx}.responsables`,
-        actuales.concat([{ id, nombre, firmaBase64: firma }])
-      );
+      const actuales = getValues(`items.${modalTargetIdx}.responsables`) || [];
+      setValue(`items.${modalTargetIdx}.responsables`, [
+        ...actuales,
+        { id, nombre, firmaBase64: firma },
+      ]);
       toast.success("Co-responsable agregado al renglón");
       cerrarDrawer();
       return;
@@ -395,10 +413,13 @@ if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return;
     setGuardandoCoResp(true);
     try {
       const folioObjetivo = (folioConsultado || folioInput || "").trim().toUpperCase();
-      const codigoObjetivo =
+      const registroObjetivo =
         modalTargetIdx !== null && resultadosFolio[modalTargetIdx]
-          ? String(resultadosFolio[modalTargetIdx].codigo || "").trim().toUpperCase()
-          : "";
+          ? resultadosFolio[modalTargetIdx]
+          : resultadosFolio[0];
+      const codigoObjetivo = registroObjetivo
+        ? String(registroObjetivo.codigo || "").trim().toUpperCase()
+        : "";
 
       if (!folioObjetivo) {
         toast.warning("Indica o consulta un folio primero para guardarlo en Supabase.");
@@ -410,10 +431,11 @@ if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return;
         empleadoId: id,
         empleadoNombre: nombre,
         codigo: codigoObjetivo,
+        registroId: registroObjetivo?.id ?? null,
         momentoFirma: "Firma Co-Responsable",
         fechaTexto: new Date().toLocaleString("es-MX"),
-        userId: usuarioActivo?.uid || "sin_uid",
-        creadoPor: usuarioActivo?.email || null,
+        userId: usuarioActivo.uid || "sin_uid",
+        creadoPor: usuarioActivo.email || null,
       });
 
       await queryClient.invalidateQueries({ queryKey: ["responsiva_registros_supabase"] });
@@ -433,13 +455,25 @@ if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return;
       return;
     }
     setFolioConsultado(f);
-setIdxBuscar(0);
-setResultadoServidor(await consultarResponsivasPorFolio(f));
-    void recargarGuardados();
+    setIdxBuscar(0);
+    setBuscandoServidor(true);
+    try {
+      const filas = await consultarResponsivasPorFolio(f);
+      setResultadoServidor(filas);
+    } catch (e) {
+      toast.error((e as Error).message || "Error al consultar el folio");
+      setResultadoServidor([]);
+    } finally {
+      setBuscandoServidor(false);
+      void recargarGuardados();
+    }
   };
 
   const onSubmitResponsiva = async (values: ResponsivaFormValues) => {
-if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return; }
+    if (!usuarioActivo) {
+      toast.error("Debes iniciar sesión para guardar");
+      return;
+    }
     if (!padMainRef.current || padMainRef.current.isEmpty()) {
       toast.error("La firma del responsable es obligatoria");
       return;
@@ -461,16 +495,13 @@ if (!usuarioActivo) { toast.error("Debes iniciar sesión para guardar"); return;
     }));
 
     const fotoUrlsPorCodigo: Record<string, string | null> = {};
-for (const h of itemsFinal) {
-if (h.fotoBase64) {
-fotoUrlsPorCodigo[h.cod] = await subirFotoEvidenciaStorage(h.fotoBase64, h.cod);
-}
-}
-const tgConfigOk = Boolean('@ 'fotoUrlsPorCodigo'
-Aplicar ([ref]$tC) 'materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),' 'materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => ({ ...resto, fotoUrl: fotoUrlsPorCodigo[resto.cod] || null })),' 'fotoUrlsPorCodigo[resto.cod]'
-Aplicar ([ref]$tC) 'folio: guardado.folio,' @'
-folio: guardado.folio,
-registroId: guardado.id,
+    for (const h of itemsFinal) {
+      if (h.fotoBase64) {
+        fotoUrlsPorCodigo[h.cod] = await subirFotoEvidenciaStorage(h.fotoBase64, h.cod);
+      }
+    }
+
+    const tgConfigOk = Boolean(
       import.meta.env.VITE_TELEGRAM_BOT_TOKEN && import.meta.env.VITE_TELEGRAM_CHAT_ID
     );
     const driveConfigOk = Boolean(import.meta.env.VITE_DRIVE_UPLOAD_URL);
@@ -498,14 +529,20 @@ registroId: guardado.id,
 
       let driveUrl: string | null = null;
       let driveFileId: string | null = null;
-      let firmaUrlResuelta: string | null = await subirFirmaResponsivaStorage(firmaThumb || firmaBase64, folioGenerado, values.empId.trim().toUpperCase());
+      const empIdLimpio = values.empId.trim().toUpperCase();
+      const empNombreLimpio = values.empNombre.trim().toUpperCase();
+      const areaLimpia = values.area.trim().toUpperCase();
+      const lineaLimpia = values.linea.trim().toUpperCase();
+      const firmaFuente = firmaThumb || firmaBase64;
+      let firmaUrlResuelta: string | null = await subirFirmaResponsivaStorage(
+        firmaFuente,
+        folioGenerado,
+        empIdLimpio
+      );
       let driveEstadoTexto = driveConfigOk ? "OK" : "Sin configurar (VITE_DRIVE_UPLOAD_URL)";
 
       try {
         const primerItem = itemsFinal[0];
-        const empIdLimpio = values.empId.trim().toUpperCase();
-        const empNombreLimpio = values.empNombre.trim().toUpperCase();
-        const areaLimpia = values.area.trim().toUpperCase();
         const fechaHoja = new Date().toLocaleDateString("es-MX");
         const itemHoja = {
           cant: primerItem.cant,
@@ -522,6 +559,7 @@ registroId: guardado.id,
           area: areaLimpia,
           firmaBase64: null,
           item: itemHoja,
+          items: itemsFinal,
         });
 
         const driveRes = await subirHojaADrive(folioGenerado, htmlSinFirma, {
@@ -529,12 +567,14 @@ registroId: guardado.id,
           empleadoNombre: empNombreLimpio,
           codigo: primerItem.cod,
           fotoBase64: primerItem.fotoBase64,
-          firmaBase64: firmaThumb || firmaBase64,
+          firmaBase64: firmaFuente,
         });
 
         driveUrl = driveRes.driveUrl;
         driveFileId = driveRes.driveFileId;
-        if (!firmaUrlResuelta) firmaUrlResuelta = driveRes.firmaDirectUrl || driveRes.firmaUrl || null;
+        if (!firmaUrlResuelta) {
+          firmaUrlResuelta = driveRes.firmaDirectUrl || driveRes.firmaUrl || null;
+        }
 
         if (firmaUrlResuelta) {
           const htmlConUrlFirma = await construirHojaDesdePlantilla({
@@ -545,6 +585,7 @@ registroId: guardado.id,
             area: areaLimpia,
             firmaBase64: firmaUrlResuelta,
             item: itemHoja,
+            items: itemsFinal,
           });
 
           const subidaFinal = await subirHojaADrive(folioGenerado, htmlConUrlFirma, {
@@ -569,38 +610,51 @@ registroId: guardado.id,
         toast.warning("Hoja no enviada a Drive; se guardará el registro en Supabase");
       }
 
-      const fechaRegistroTexto = new Date().toLocaleString("es-MX");
-      const comentariosAuditoria = `TG: ${tgEstadoTexto} | Drive: ${driveEstadoTexto} | Por: ${
-        usuarioActivo?.email || usuarioActivo?.uid || "usuario"
-      }`;
-
-            if (!firmaUrlResuelta && firmaBase64) {
+      if (!firmaUrlResuelta && firmaBase64) {
         firmaUrlResuelta = await subirFirmaResponsivaStorage(
-          firmaThumb || firmaBase64,
+          firmaFuente,
           folioGenerado,
-          values.empId.trim().toUpperCase()
+          empIdLimpio
         );
         if (!firmaUrlResuelta) {
           toast.warning("No se pudo subir la firma a Supabase Storage; revisa la consola.");
         }
       }
-let guardado;
+
+      const primeraFotoUrl =
+        itemsFinal.map((it) => fotoUrlsPorCodigo[it.cod]).find((u) => Boolean(u)) ?? null;
+      const materialesPayload = itemsFinal.map(({ fotoBase64: _f, ...resto }) => ({
+        ...resto,
+        fotoUrl: fotoUrlsPorCodigo[resto.cod] ?? null,
+      }));
+      const fechaRegistroTexto = new Date().toLocaleString("es-MX");
+      const comentariosAuditoria = `TG: ${tgEstadoTexto} | Drive: ${driveEstadoTexto} | Por: ${
+        usuarioActivo.email || usuarioActivo.uid || "usuario"
+      }`;
+
+      const payloadRegistro = {
+        empleadoId: empIdLimpio,
+        fechaRegistro: fechaRegistroTexto,
+        empleadoNombre: empNombreLimpio,
+        area: areaLimpia,
+        linea: lineaLimpia,
+        materiales: materialesPayload,
+        fotoUrl: primeraFotoUrl,
+        comentarios: comentariosAuditoria,
+        firmaUrl: firmaUrlResuelta,
+        firmaBase64: firmaFuente,
+        telegramEvidencias,
+        driveUrl,
+        driveFileId,
+        userId: usuarioActivo.uid || "sin_uid",
+        creadoPor: usuarioActivo.email || null,
+      };
+
+      let guardado: RegistroResponsivaDb;
       try {
         guardado = await guardarResponsivaLocal({
           folio: folioGenerado,
-          empleadoId: values.empId.trim().toUpperCase(),
-          fechaRegistro: fechaRegistroTexto,
-          empleadoNombre: values.empNombre.trim().toUpperCase(),
-          area: values.area.trim().toUpperCase(),
-          linea: values.linea.trim().toUpperCase(),
-          materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
-          comentarios: comentariosAuditoria, firmaUrl: firmaUrlResuelta,
-          firmaBase64: firmaThumb || firmaBase64,
-          telegramEvidencias,
-          driveUrl,
-          driveFileId,
-          userId: usuarioActivo?.uid || "sin_uid",
-          creadoPor: usuarioActivo?.email || null,
+          ...payloadRegistro,
         });
       } catch (errGuardado) {
         const msg = (errGuardado as Error).message || "";
@@ -608,19 +662,7 @@ let guardado;
           folioGenerado = await obtenerSiguienteFolioReal();
           guardado = await guardarResponsivaLocal({
             folio: folioGenerado,
-            empleadoId: values.empId.trim().toUpperCase(),
-            fechaRegistro: fechaRegistroTexto,
-            empleadoNombre: values.empNombre.trim().toUpperCase(),
-            area: values.area.trim().toUpperCase(),
-            linea: values.linea.trim().toUpperCase(),
-            materiales: itemsFinal.map(({ fotoBase64: _f, ...resto }) => resto),
-            comentarios: comentariosAuditoria, firmaUrl: firmaUrlResuelta,
-            firmaBase64: firmaThumb || firmaBase64,
-            telegramEvidencias,
-            driveUrl,
-            driveFileId,
-            userId: usuarioActivo?.uid || "sin_uid",
-            creadoPor: usuarioActivo?.email || null,
+            ...payloadRegistro,
           });
         } else {
           throw errGuardado;
@@ -634,10 +676,11 @@ let guardado;
             empleadoId: co.id,
             empleadoNombre: co.nombre,
             codigo: it.cod,
+            registroId: guardado.id,
             momentoFirma: "Firma Inicial",
             fechaTexto: fechaRegistroTexto,
-            userId: usuarioActivo?.uid || "sin_uid",
-            creadoPor: usuarioActivo?.email || null,
+            userId: usuarioActivo.uid || "sin_uid",
+            creadoPor: usuarioActivo.email || null,
           });
         }
       }
@@ -1095,7 +1138,7 @@ let guardado;
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  ejecutarBusquedaFolio();
+                  void ejecutarBusquedaFolio();
                 }
               }}
               placeholder="Ej. CR73 o CR77"
@@ -1103,7 +1146,7 @@ let guardado;
             />
             <button
               type="button"
-              onClick={ejecutarBusquedaFolio}
+              onClick={() => void ejecutarBusquedaFolio()}
               disabled={buscandoFolio}
               className="inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
             >
@@ -1120,7 +1163,8 @@ let guardado;
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>
-                  <strong className="font-mono text-slate-800">{folioConsultado}</strong> ({resultadosFolio.length})
+                  <strong className="font-mono text-slate-800">{folioConsultado}</strong> (
+                  {resultadosFolio.length})
                 </span>
                 <button
                   type="button"
@@ -1133,14 +1177,17 @@ let guardado;
               </div>
 
               {resultadosFolio.length === 0 ? (
-                <p className="text-sm text-slate-400 py-4 text-center">
-                  Sin registros
-                </p>
+                <p className="text-sm text-slate-400 py-4 text-center">Sin registros</p>
               ) : (
-                resultadosFolio.map((reg) => (
+                resultadosFolio.map((reg, rIdx) => (
                   <div
                     key={reg.id}
-                    className="border border-slate-200 rounded-xl p-4 space-y-2 text-sm"
+                    onClick={() => setIdxBuscar(rIdx)}
+                    className={`border rounded-xl p-4 space-y-2 text-sm cursor-pointer ${
+                      idxBuscar === rIdx
+                        ? "border-blue-300 bg-blue-50/40"
+                        : "border-slate-200 hover:bg-slate-50"
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -1175,7 +1222,10 @@ let guardado;
         />
       )}
 
-      <Drawer.Root open={drawerOpen} onOpenChange={(o) => (!o ? cerrarDrawer() : setDrawerOpen(true))}>
+      <Drawer.Root
+        open={drawerOpen}
+        onOpenChange={(o) => (!o ? cerrarDrawer() : setDrawerOpen(true))}
+      >
         <Drawer.Portal>
           <Drawer.Overlay className="fixed inset-0 bg-black/40 z-40" />
           <Drawer.Content className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl p-5 max-w-lg mx-auto space-y-4 shadow-xl">
@@ -1204,7 +1254,9 @@ let guardado;
                     setModalEmpId(val);
                     const norm = normalizeEmpId(val);
                     const found = empleadosCatalogo.find(
-                      (emp) => normalizeEmpId(emp.id) === norm || emp.id.toUpperCase() === val.trim()
+                      (emp) =>
+                        normalizeEmpId(emp.id) === norm ||
+                        emp.id.toUpperCase() === val.trim()
                     );
                     if (found) setModalEmpNombre(found.nombre.toUpperCase());
                   }}

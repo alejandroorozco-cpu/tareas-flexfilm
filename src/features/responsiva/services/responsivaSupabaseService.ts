@@ -30,7 +30,7 @@ export interface EvidenciaTelegram {
 }
 
 export interface MaterialResponsiva {
-fotoUrl?: string | null;
+  fotoUrl?: string | null;
   cant: number;
   cod: string;
   desc: string;
@@ -78,6 +78,28 @@ export interface CoResponsableDb {
 
 function escaparIlike(valor: string): string {
   return valor.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+
+function escaparHtml(valor: unknown): string {
+  return String(valor ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function dataUrlABlob(dataUrl: string): Blob {
+  const partes = dataUrl.split(",");
+  const mimeMatch = partes[0]?.match(/data:([^;]+);base64/i);
+  const mime = mimeMatch?.[1] || "image/png";
+  const base64 = partes[1] || "";
+  const binario = atob(base64);
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) {
+    bytes[i] = binario.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
 }
 
 function normalizarClaveEmpleado(raw: unknown): string {
@@ -337,57 +359,58 @@ export async function obtenerSiguienteFolioReal(): Promise<string> {
 }
 
 async function subirFirmaDataUrlAStorage(
-dataUrlOrUrl: string | null | undefined,
-carpeta: string,
-nombreBase: string
+  dataUrlOrUrl: string | null | undefined,
+  carpeta: string,
+  nombreBase: string
 ): Promise<string | null> {
-const raw = String(dataUrlOrUrl || "").trim();
-if (!raw) return null;
-if (/^https?:\/\//i.test(raw)) return raw;
-try {
-const resp = await fetch(raw);
-const blob = await resp.blob();
-const rutaArchivo = `${carpeta}/${nombreBase}_${Date.now()}.png`;
-const { error } = await supabase.storage
-  .from("responsiva-evidencias")
-  .upload(rutaArchivo, blob, { contentType: "image/png", upsert: false });
-if (error) {
-  console.error("ERROR_STORAGE_FIRMA:", {
-    message: error.message,
-    statusCode: (error as { statusCode?: unknown }).statusCode ?? null,
-    error: (error as { error?: unknown }).error ?? null,
-    rutaArchivo,
-  });
-  return null;
-}
-const { data } = supabase.storage
-  .from("responsiva-evidencias")
-  .getPublicUrl(rutaArchivo);
-return data?.publicUrl || null;
-} catch (err) {
-console.error("EXCEPCION_STORAGE_FIRMA:", err);
-return null;
-}
+  const raw = String(dataUrlOrUrl || "").trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  try {
+    const blob = raw.startsWith("data:")
+      ? dataUrlABlob(raw)
+      : await (await fetch(raw)).blob();
+    const rutaArchivo = `${carpeta}/${nombreBase}_${Date.now()}.png`;
+    const { error } = await supabase.storage
+      .from("responsiva-evidencias")
+      .upload(rutaArchivo, blob, { contentType: blob.type || "image/png", upsert: false });
+    if (error) {
+      console.error("ERROR_STORAGE_FIRMA:", {
+        message: error.message,
+        statusCode: (error as { statusCode?: unknown }).statusCode ?? null,
+        error: (error as { error?: unknown }).error ?? null,
+        rutaArchivo,
+      });
+      return null;
+    }
+    const { data } = supabase.storage
+      .from("responsiva-evidencias")
+      .getPublicUrl(rutaArchivo);
+    return data?.publicUrl || null;
+  } catch (err) {
+    console.error("EXCEPCION_STORAGE_FIRMA:", err);
+    return null;
+  }
 }
 
 export async function subirFirmaResponsivaStorage(
-firmaDataUrl: string,
-folio: string,
-empleadoId: string
+  firmaDataUrl: string,
+  folio: string,
+  empleadoId: string
 ): Promise<string | null> {
-const emp = String(empleadoId || "EMP").trim().toUpperCase();
-return subirFirmaDataUrlAStorage(firmaDataUrl, `${folio}/${emp}`, `firma_resp_${folio}`);
+  const emp = String(empleadoId || "EMP").trim().toUpperCase();
+  return subirFirmaDataUrlAStorage(firmaDataUrl, `${folio}/${emp}`, `firma_resp_${folio}`);
 }
 
 export async function subirFirmaCoResponsableStorage(
-firmaDataUrl: string,
-folio: string,
-empleadoId: string,
-codigo: string
+  firmaDataUrl: string,
+  folio: string,
+  empleadoId: string,
+  codigo: string
 ): Promise<string | null> {
-const emp = String(empleadoId || "CORESP").trim().toUpperCase();
-const cod = String(codigo || "ITEM").trim().toUpperCase();
-return subirFirmaDataUrlAStorage(firmaDataUrl, `${folio}/${emp}`, `firma_co_${cod}`);
+  const emp = String(empleadoId || "CORESP").trim().toUpperCase();
+  const cod = String(codigo || "ITEM").trim().toUpperCase();
+  return subirFirmaDataUrlAStorage(firmaDataUrl, `${folio}/${emp}`, `firma_co_${cod}`);
 }
 
 export async function enviarFotosTelegram(
@@ -415,7 +438,9 @@ export async function enviarFotosTelegram(
       continue;
     }
     try {
-      const blob = await (await fetch(item.fotoBase64)).blob();
+      const blob = item.fotoBase64.startsWith("data:")
+        ? dataUrlABlob(item.fotoBase64)
+        : await (await fetch(item.fotoBase64)).blob();
       const form = new FormData();
       form.append("chat_id", chatId);
       form.append("photo", blob, `${folio}_${item.cod || "item"}.jpg`);
@@ -518,6 +543,7 @@ export async function guardarResponsivaLocal(input: {
   area: string;
   linea: string;
   materiales: MaterialResponsiva[];
+  fotoUrl?: string | null;
   observaciones?: string;
   comentarios?: string;
   firmaUrl?: string | null;
@@ -550,7 +576,8 @@ export async function guardarResponsivaLocal(input: {
         descripcion: primerItem?.desc ?? "",
         observaciones: input.observaciones ?? primerItem?.obs ?? "",
         comentarios: input.comentarios ?? "",
-        firma_url: firmaResuelta, foto_url: input.fotoUrl ?? null,
+        firma_url: firmaResuelta,
+        foto_url: input.fotoUrl ?? primerItem?.fotoUrl ?? null,
         formato_firmado_url: input.driveUrl,
         materiales: input.materiales,
         firma_base64: "",
@@ -570,33 +597,29 @@ export async function guardarResponsivaLocal(input: {
   return data as RegistroResponsivaDb;
 }
 
-export async function consultarResponsivasPorFolio(folio: string): Promise<RegistroResponsivaDb[]> {
-const limpio = folio.trim().toUpperCase();
-if (!limpio) return [];
-const { data, error } = await supabase.from("responsiva_registros").select("*").eq("folio", limpio).order("id", { ascending: true });
-if (error || !Array.isArray(data)) return [];
-return data as RegistroResponsivaDb[];
+export async function consultarResponsivasPorFolio(
+  folio: string
+): Promise<RegistroResponsivaDb[]> {
+  const limpio = folio.trim().toUpperCase();
+  if (!limpio) return [];
+  const { data, error } = await supabase
+    .from("responsiva_registros")
+    .select("*")
+    .eq("folio", limpio)
+    .order("id", { ascending: true });
+  if (error || !Array.isArray(data)) return [];
+  return data as RegistroResponsivaDb[];
 }
-async function expandirItemsLegacy(reg: RegistroResponsivaDb, fallback: { cant: number; cod: string; desc: string; obs: string }) {
-if (Array.isArray(reg.materiales) && reg.materiales.length > 0) {
-return reg.materiales.map((m) => ({ cant: m.cant ?? 1, cod: m.cod || "", desc: m.desc || "", obs: m.obs || "" }));
-}
-const hermanos = await consultarResponsivasPorFolio(reg.folio);
-if (hermanos.length > 1) {
-return hermanos.map((h) => ({ cant: h.cantidad ?? 1, cod: h.codigo || "", desc: h.descripcion || "", obs: h.observaciones || "" }));
-}
-return [fallback];
-}
-export async function subirFotoEvidenciaStorage(fotoDataUrl: string, codigo: string): Promise<string | null> {
-const cod = String(codigo || "ITEM").trim().toUpperCase();
-return subirFirmaDataUrlAStorage(fotoDataUrl, "fotos", "foto_" + cod);
-}
-export async function consultarResponsivasGuardadas('@ 'expandirItemsLegacy'
 
-Aplicar ([ref]$tS) ': [{ cant, cod, desc, obs }];' ': await expandirItemsLegacy(reg, { cant, cod, desc, obs });' 'expandirItemsLegacy(reg,'
-Aplicar ([ref]$tS) 'const htmlRaw = await resp.text();' @'
-const htmlRaw = await resp.text();
-if (!resp.ok || !htmlRaw.includes("data-field=")) throw new Error("Plantilla Carta_Responsiva.html no disponible");
+export async function subirFotoEvidenciaStorage(
+  fotoDataUrl: string,
+  codigo: string
+): Promise<string | null> {
+  const cod = String(codigo || "ITEM").trim().toUpperCase();
+  return subirFirmaDataUrlAStorage(fotoDataUrl, "fotos", `foto_${cod}`);
+}
+
+export async function consultarResponsivasGuardadas(
   limite = 500
 ): Promise<RegistroResponsivaDb[]> {
   const { data, error } = await supabase
@@ -643,7 +666,7 @@ export async function guardarCoResponsableEnSupabase(input: {
   empleadoNombre: string;
   codigo: string;
   registroId?: number | null;
-momentoFirma?: string;
+  momentoFirma?: string;
   fechaTexto?: string;
   userId: string;
   creadoPor: string | null;
@@ -670,31 +693,43 @@ momentoFirma?: string;
   }
   return data as CoResponsableDb;
 }
-function partirEnLineasImpresion(textoRaw: string, maxChars: number, maxLineas: number): string[] {
-const limpio = String(textoRaw || "").trim();
-if (!limpio) return Array.from({ length: maxLineas }, () => "");
-const palabras = limpio.split(/\s+/);
-const lineas: string[] = [];
-let actual = "";
-for (const p of palabras) {
-let palabra = p;
-while (palabra.length > maxChars) {
-if (actual) { lineas.push(actual); actual = ""; }
-lineas.push(palabra.slice(0, maxChars - 1) + "-");
-palabra = palabra.slice(maxChars - 1);
-}
-const candidato = actual ? actual + " " + palabra : palabra;
-if (candidato.length <= maxChars) { actual = candidato; }
-else { if (actual) lineas.push(actual); actual = palabra; }
-}
-if (actual) lineas.push(actual);
-if (lineas.length > maxLineas) {
-const cortadas = lineas.slice(0, maxLineas);
-cortadas[maxLineas - 1] = (cortadas[maxLineas - 1] + " ...").slice(0, maxChars);
-return cortadas;
-}
-while (lineas.length < maxLineas) lineas.push("");
-return lineas;
+
+function partirEnLineasImpresion(
+  textoRaw: string,
+  maxChars: number,
+  maxLineas: number
+): string[] {
+  const limpio = String(textoRaw || "").trim();
+  if (!limpio) return Array.from({ length: maxLineas }, () => "");
+  const palabras = limpio.split(/\s+/);
+  const lineas: string[] = [];
+  let actual = "";
+  for (const p of palabras) {
+    let palabra = p;
+    while (palabra.length > maxChars) {
+      if (actual) {
+        lineas.push(actual);
+        actual = "";
+      }
+      lineas.push(`${palabra.slice(0, maxChars - 1)}-`);
+      palabra = palabra.slice(maxChars - 1);
+    }
+    const candidato = actual ? `${actual} ${palabra}` : palabra;
+    if (candidato.length <= maxChars) {
+      actual = candidato;
+    } else {
+      if (actual) lineas.push(actual);
+      actual = palabra;
+    }
+  }
+  if (actual) lineas.push(actual);
+  if (lineas.length > maxLineas) {
+    const cortadas = lineas.slice(0, maxLineas);
+    cortadas[maxLineas - 1] = `${cortadas[maxLineas - 1]} ...`.slice(0, maxChars);
+    return cortadas;
+  }
+  while (lineas.length < maxLineas) lineas.push("");
+  return lineas;
 }
 
 export async function construirHojaDesdePlantilla(datos: {
@@ -709,6 +744,9 @@ export async function construirHojaDesdePlantilla(datos: {
 }): Promise<string> {
   const resp = await fetch("/templates/Carta_Responsiva.html");
   const htmlRaw = await resp.text();
+  if (!resp.ok || !htmlRaw.includes("data-field=")) {
+    throw new Error("Plantilla Carta_Responsiva.html no disponible");
+  }
   const parser = new DOMParser();
   const doc = parser.parseFromString(htmlRaw, "text/html");
 
@@ -735,7 +773,8 @@ export async function construirHojaDesdePlantilla(datos: {
 
   if (tbody && filaBase && listaItems.length > 0) {
     listaItems.forEach((it, indice) => {
-      const fila = indice === 0 ? filaBase : (filaBase.cloneNode(true) as HTMLTableRowElement);
+      const fila =
+        indice === 0 ? filaBase : (filaBase.cloneNode(true) as HTMLTableRowElement);
       const descCols = partirEnLineasImpresion(it.desc || "", 18, 3);
       const setEnFila = (campo: string, valor: string) => {
         const el = fila.querySelector(`[data-field="${campo}"]`);
@@ -772,13 +811,16 @@ export async function construirHojaDesdePlantilla(datos: {
   const firmaSrc = /^(https?:\/\/|data:image\/)/i.test(firmaRaw) ? firmaRaw : "";
   const firmaSlot = doc.querySelector('[data-slot="firma"]');
   if (firmaSlot && firmaSrc) {
-    firmaSlot.innerHTML = `<img src="${firmaSrc}" alt="Firma" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;" />`;
+    firmaSlot.innerHTML = `<img src="${escaparHtml(
+      firmaSrc
+    )}" alt="Firma" style="display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;" />`;
   } else if (!firmaSrc) {
     console.warn("FIRMA_VACIA_EN_PLANTILLA", { folio: datos.folio || "" });
   }
 
-  return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+  return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
 }
+
 export async function imprimirRegistroResponsiva(
   reg: RegistroResponsivaDb
 ): Promise<void> {
@@ -867,11 +909,19 @@ export async function imprimirRegistroResponsiva(
         const rawObj = co as unknown as Record<string, unknown>;
         const firmaCoRaw = String(rawObj.firma_url || rawObj.firma_base64 || "");
         const firmaCo = /^https?:\/\//i.test(firmaCoRaw) ? firmaCoRaw : "";
-        const herramientaTexto = `${(co.codigo || cod || "").toUpperCase()}<br/>${(desc || "").toUpperCase()}`;
-        const coRespTexto = escaparHtml(`${(co.empleado_nombre || "").toUpperCase()}<br/>(ID: ${(co.empleado_id || "").toUpperCase()})`);
+        const herramientaTexto = `${escaparHtml(
+          (co.codigo || cod || "").toUpperCase()
+        )}<br/>${escaparHtml((desc || "").toUpperCase())}`;
+        const coRespTexto = `${escaparHtml(
+          (co.empleado_nombre || "").toUpperCase()
+        )}<br/>(ID: ${escaparHtml((co.empleado_id || "").toUpperCase())})`;
         const firmaHtml = firmaCo
-          ? `<img src="${firmaCo}" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
-          : `<span style="color:#64748b;font-size:11px;">${String(rawObj.momento_firma || "FIRMADO").toUpperCase()}</span>`;
+          ? `<img src="${escaparHtml(
+              firmaCo
+            )}" alt="Firma co-responsable" style="max-height:54px;max-width:130px;object-fit:contain;" />`
+          : `<span style="color:#64748b;font-size:11px;">${escaparHtml(
+              String(rawObj.momento_firma || "FIRMADO").toUpperCase()
+            )}</span>`;
 
         return `
           <tr>
