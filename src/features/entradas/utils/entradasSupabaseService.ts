@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { useAuthStore } from "@/store/authStore";
 import type { FilaGuardado } from "./types";
 
 export const ENCABEZADOS_ENTRADAS: string[] = [
@@ -55,6 +56,9 @@ export async function guardarEntradasEnSupabase(
 ): Promise<{ success: boolean; sheetIds: string[]; error?: string }> {
   if (!rows.length) return { success: true, sheetIds: [] };
 
+  const usuarioActual = useAuthStore.getState().usuario;
+  const uidUsuario = usuarioActual?.uid ? String(usuarioActual.uid).trim() : "";
+
   const fechaHoy = formatoFechaTampicoISO();
   const sheetIds: string[] = [];
 
@@ -70,6 +74,7 @@ export async function guardarEntradasEnSupabase(
       .toUpperCase();
 
     return {
+      user_id: uidUsuario || null,
       sheet_id: entryId,
       Fecha: fechaHoy,
       PR: (r.pr || "").toString().trim().toUpperCase(),
@@ -218,6 +223,7 @@ export async function eliminarEntradaEnSupabase(
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
+
 export async function consultarHistorialPorRangoEnSupabase(
   fechaDesde: string,
   fechaHasta: string,
