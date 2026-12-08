@@ -369,15 +369,91 @@ export async function construirHtmlResponsiva(params: {
   return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
 }
 
+function esperarMs(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+async function fetchTelegramConReintento(
+  url: string,
+  init: RequestInit,
+  maxReintentos = 3
+): Promise<Response> {
+  let intento = 0;
+  while (true) {
+    const resp = await fetch(url, init);
+    if (resp.status !== 429 || intento >= maxReintentos) {
+      return resp;
+    }
+    intento += 1;
+    let esperaSeg = 3 * intento;
+    try {
+      const data = (await resp.clone().json()) as { parameters?: { retry_after?: number } };
+      if (typeof data?.parameters?.retry_after === "number" && data.parameters.retry_after > 0) {
+        esperaSeg = data.parameters.retry_after + 1;
+      }
+    } catch {
+      // Usa espera por defecto
+    }
+    await esperarMs(esperaSeg * 1000);
+  }
+}
+
+function dividirTextoEnPartes(textoLargo: string, maxChars = 3400): string[] {
+  if (textoLargo.length <= maxChars) return [textoLargo];
+  const lineas = textoLargo.split("\n");
+  const partes: string[] = [];
+  let actual = "";
+
+  for (const linea of lineas) {
+    const candidato = actual ? `${actual}\n${linea}` : linea;
+    if (candidato.length <= maxChars) {
+      actual = candidato;
+    } else {
+      if (actual) partes.push(actual);
+      actual = linea.length <= maxChars ? linea : linea.slice(0, maxChars);
+    }
+  }
+  if (actual) partes.push(actual);
+  return partes;
+}
+
+export interface ResultadoEnvioTelegram {
+  fotosEnviadas: number;
+  fotosPendientes: number;
+  partesMensajeEnviadas: number;
+  documentoEnviado: boolean;
+}
+
 export async function enviarEvidenciasTelegram(
   folio: string,
   empleadoNombre: string,
   items: MaterialFormItem[],
   htmlResumen: string
-): Promise<void> {
-  if (!TELEGRAM_CONFIG.token || !TELEGRAM_CONFIG.chatId) return;
+): Promise<ResultadoEnvioTelegram> {
+  const resultado: ResultadoEnvioTelegram = {
+    fotosEnviadas: 0,
+    fotosPendientes: 0,
+    partesMensajeEnviadas: 0,
+    documentoEnviado: false,
+  };
 
-  for (const it of items) {
+  if (!TELEGRAM_CONFIG.token || !TELEGRAM_CONFIG.chatId) {
+    return resultado;
+  }
+
+  const ritmoMs = 2600;
+  const detalleLineas = items
+    .map((it, idx) => {
+      const cod = String(it.cod || "").trim().toUpperCase();
+      const desc = String(it.desc || "").trim().toUpperCase();
+      const cant = Number(it.cant) || 1;
+      const obs = String(it.obs || "").trim().toUpperCase();
+      const extraObs = obs ? ` (${obs})` : "";
+      return `L${idx + 1}/${items.length} | Cant: ${cant} | ${cod} - ${desc}${extraObs}`;
+    })
+    .join("\n");
+
+  for (const [idx, it] of items.entries()) {
     if (!it.fotoBase64) continue;
     try {
       const blob = it.fotoBase64.startsWith("data:")
@@ -385,33 +461,102 @@ export async function enviarEvidenciasTelegram(
         : await (await fetch(it.fotoBase64)).blob();
       const form = new FormData();
       form.append("chat_id", TELEGRAM_CONFIG.chatId);
-      form.append("photo", blob, `${folio}_${it.cod || "item"}.jpg`);
+      form.append("photo", blob, `${folio}_L${idx + 1}_${it.cod || "item"}.jpg`);
       form.append(
         "caption",
-        `EVIDENCIA RESPONSIVA\nFolio: ${folio}\nEmpleado: ${empleadoNombre}\nCódigo: ${it.cod}\nCant: ${it.cant}`
+        `EVIDENCIA RESPONSIVA (${folio}) [${idx + 1}/${items.length}]\nResponsable: ${empleadoNombre}\nCant: ${it.cant} | Código: ${String(it.cod || "").toUpperCase()}\nDesc: ${String(it.desc || "").toUpperCase()}`
       );
-      await fetch(`https://api.telegram.org/bot${TELEGRAM_CONFIG.token}/sendPhoto`, {
-        method: "POST",
-        body: form,
-      });
+      const respFoto = await fetchTelegramConReintento(
+        `https://api.telegram.org/bot${TELEGRAM_CONFIG.token}/sendPhoto`,
+        { method: "POST", body: form }
+      );
+      if (respFoto.ok) {
+        resultado.fotosEnviadas += 1;
+      } else {
+        resultado.fotosPendientes += 1;
+      }
     } catch {
-      // Continúa con el siguiente envío
+      resultado.fotosPendientes += 1;
+    }
+    await esperarMs(ritmoMs);
+  }
+
+  const encabezado = `CARTA RESPONSIVA ${folio}\nResponsable: ${empleadoNombre}\nTotal de líneas: ${items.length}\n\nDetalle completo (sin omisiones):\n`;
+  const partes = dividirTextoEnPartes(`${encabezado}${detalleLineas}`, 3350);
+
+  for (let i = 0; i < partes.length; i += 1) {
+    const prefijoParte = partes.length > 1 ? `[Parte ${i + 1}/${partes.length}] ` : "";
+    try {
+      const respMsg = await fetchTelegramConReintento(
+        `https://api.telegram.org/bot${TELEGRAM_CONFIG.token}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: TELEGRAM_CONFIG.chatId,
+            text: `${prefijoParte}${partes[i]}`,
+          }),
+        }
+      );
+      if (respMsg.ok) {
+        resultado.partesMensajeEnviadas += 1;
+      }
+    } catch {
+      // No bloquea guardado en Supabase
+    }
+    if (i < partes.length - 1) {
+      await esperarMs(ritmoMs);
     }
   }
+
+  await esperarMs(ritmoMs);
 
   try {
     const htmlBlob = new Blob([htmlResumen], { type: "text/html;charset=utf-8" });
     const formDoc = new FormData();
     formDoc.append("chat_id", TELEGRAM_CONFIG.chatId);
     formDoc.append("document", htmlBlob, `Carta_Responsiva_${folio}.html`);
-    formDoc.append("caption", `Formato Responsiva ${folio} — ${empleadoNombre}`);
-    await fetch(`https://api.telegram.org/bot${TELEGRAM_CONFIG.token}/sendDocument`, {
-      method: "POST",
-      body: formDoc,
-    });
+    formDoc.append(
+      "caption",
+      `Formato Responsiva ${folio} — ${empleadoNombre} (${items.length} líneas)`
+    );
+    const respDoc = await fetchTelegramConReintento(
+      `https://api.telegram.org/bot${TELEGRAM_CONFIG.token}/sendDocument`,
+      { method: "POST", body: formDoc }
+    );
+    resultado.documentoEnviado = respDoc.ok;
   } catch {
     // No bloquea guardado en Supabase
   }
+
+  return resultado;
+}
+
+export async function listarTodasResponsivasParaExcel(filtro?: string): Promise<RegistroResponsivaDb[]> {
+  const q = String(filtro || "").trim();
+  const loteSize = 1000;
+  let desde = 0;
+  const acumulado: RegistroResponsivaDb[] = [];
+
+  while (true) {
+    let query = supabase.from("responsiva_registros").select("*");
+    if (q) {
+      const pat = `%${escapeLike(q)}%`;
+      query = query.or(
+        `folio.ilike.${pat},empleado_nombre.ilike.${pat},empleado_id.ilike.${pat},area.ilike.${pat},codigo.ilike.${pat},descripcion.ilike.${pat}`
+      );
+    }
+    const { data, error } = await query
+      .order("id", { ascending: false })
+      .range(desde, desde + loteSize - 1);
+
+    if (error || !Array.isArray(data) || data.length === 0) break;
+    acumulado.push(...(data as RegistroResponsivaDb[]));
+    if (data.length < loteSize) break;
+    desde += loteSize;
+  }
+
+  return acumulado;
 }
 
 export async function subirFormatoADrive(params: {
@@ -469,8 +614,7 @@ export async function guardarResponsivaCompleta(input: {
   driveFileId: string;
   userId: string;
   creadoPor: string | null;
-}): Promise<RegistroResponsivaDb> {
-  const primer = input.items[0];
+}): Promise<RegistroResponsivaDb[]> {
   const materialesLimpios: MaterialFormItem[] = input.items.map((it) => ({
     cant: Number(it.cant) || 1,
     cod: String(it.cod || "").trim().toUpperCase(),
@@ -485,47 +629,54 @@ export async function guardarResponsivaCompleta(input: {
     })),
   }));
 
+  const filasAInsertar = materialesLimpios.map((it) => ({
+    folio: input.folio,
+    empleado_id: input.empleadoId,
+    empleado_nombre: input.empleadoNombre,
+    area: input.area,
+    linea: input.linea,
+    fecha_registro: input.fechaRegistro,
+    cantidad: it.cant,
+    codigo: it.cod,
+    descripcion: it.desc,
+    observaciones: it.obs,
+    materiales: materialesLimpios,
+    firma_base64: input.firmaBase64,
+    firma_url: "",
+    drive_url: input.driveUrl,
+    drive_file_id: input.driveFileId,
+    user_id: input.userId,
+    creado_por: input.creadoPor,
+  }));
+
   const { data, error } = await supabase
     .from("responsiva_registros")
-    .insert([
-      {
-        folio: input.folio,
-        empleado_id: input.empleadoId,
-        empleado_nombre: input.empleadoNombre,
-        area: input.area,
-        linea: input.linea,
-        fecha_registro: input.fechaRegistro,
-        cantidad: primer?.cant ?? 1,
-        codigo: primer?.cod ?? "",
-        descripcion: primer?.desc ?? "",
-        observaciones: primer?.obs ?? "",
-        materiales: materialesLimpios,
-        firma_base64: input.firmaBase64,
-        firma_url: "",
-        drive_url: input.driveUrl,
-        drive_file_id: input.driveFileId,
-        user_id: input.userId,
-        creado_por: input.creadoPor,
-      },
-    ])
-    .select("*")
-    .single();
+    .insert(filasAInsertar)
+    .select("*");
 
-  if (error) {
-    throw new Error(error.message || "Error al guardar responsiva en Supabase");
+  if (error || !Array.isArray(data) || data.length === 0) {
+    throw new Error(error?.message || "Error al guardar responsiva en Supabase");
   }
 
-  const guardado = data as RegistroResponsivaDb;
+  const guardados = data as RegistroResponsivaDb[];
 
+  const coVistos = new Set<string>();
   for (const it of input.items) {
+    const codItem = String(it.cod || "").trim().toUpperCase();
+    const descItem = String(it.desc || "").trim().toUpperCase();
     for (const co of it.responsables || []) {
+      const empCo = String(co.id || "").trim().toUpperCase();
+      const nomCo = String(co.nombre || "").trim().toUpperCase();
+      const claveCo = `${input.folio}::${codItem}::${empCo}::${nomCo}`;
+      if (!empCo || !nomCo || coVistos.has(claveCo)) continue;
+      coVistos.add(claveCo);
       await supabase.from("responsiva_coresponsables").insert([
         {
-          folio: guardado.folio,
-          empleado_id: String(co.id || "").trim().toUpperCase(),
-          empleado_nombre: String(co.nombre || "").trim().toUpperCase(),
-          codigo: String(it.cod || "").trim().toUpperCase(),
-          descripcion_item: String(it.desc || "").trim().toUpperCase(),
+          folio: input.folio,
+          empleado_id: empCo,
+          empleado_nombre: nomCo,
+          codigo: codItem,
+          descripcion_item: descItem,
           firma_base64: co.firmaBase64 || "",
           firma_url: "",
           momento_firma: "Firma Inicial",
@@ -537,15 +688,58 @@ export async function guardarResponsivaCompleta(input: {
     }
   }
 
-  return guardado;
+  return guardados;
 }
 
-export async function listarResponsivas(limite = 300): Promise<RegistroResponsivaDb[]> {
+export interface PaginaResponsivasResultado {
+  filas: RegistroResponsivaDb[];
+  total: number;
+}
+
+export async function listarResponsivasPaginado(params: {
+  page: number;
+  pageSize?: number;
+  filtro?: string;
+}): Promise<PaginaResponsivasResultado> {
+  const pageSize = params.pageSize ?? 15;
+  const page = Math.max(1, params.page);
+  const desde = (page - 1) * pageSize;
+  const hasta = desde + pageSize - 1;
+  const q = String(params.filtro || "").trim();
+
+  let query = supabase
+    .from("responsiva_registros")
+    .select("*", { count: "exact" });
+
+  if (q) {
+    const pat = `%${escapeLike(q)}%`;
+    query = query.or(
+      `folio.ilike.${pat},empleado_nombre.ilike.${pat},empleado_id.ilike.${pat},area.ilike.${pat},codigo.ilike.${pat},descripcion.ilike.${pat}`
+    );
+  }
+
+  const { data, error, count } = await query
+    .order("id", { ascending: false })
+    .range(desde, hasta);
+
+  if (error || !Array.isArray(data)) {
+    return { filas: [], total: 0 };
+  }
+
+  return {
+    filas: data as RegistroResponsivaDb[],
+    total: typeof count === "number" ? count : data.length,
+  };
+}
+
+export async function listarRegistrosPorFolio(folio: string): Promise<RegistroResponsivaDb[]> {
+  const limpio = folio.trim().toUpperCase();
+  if (!limpio) return [];
   const { data, error } = await supabase
     .from("responsiva_registros")
     .select("*")
-    .order("id", { ascending: false })
-    .limit(limite);
+    .ilike("folio", escapeLike(limpio))
+    .order("id", { ascending: true });
   if (error || !Array.isArray(data)) return [];
   return data as RegistroResponsivaDb[];
 }
@@ -603,6 +797,15 @@ export async function imprimirRegistroDesdeSupabase(reg: RegistroResponsivaDb): 
     }
   }
 
+
+  const vistosBase = new Set<string>();
+  const matsBaseUnicos: MaterialFormItem[] = matsBase.filter((m: MaterialFormItem) => {
+    const clave = `${Number(m.cant) || 1}::${String(m.cod || "").trim().toUpperCase()}::${String(m.desc || "").trim().toUpperCase()}::${String(m.obs || "").trim().toUpperCase()}`;
+    if (vistosBase.has(clave)) return false;
+    vistosBase.add(clave);
+    return true;
+  });
+
   const html = await construirHtmlResponsiva({
     folio: reg.folio,
     fechaTexto:
@@ -612,7 +815,206 @@ export async function imprimirRegistroDesdeSupabase(reg: RegistroResponsivaDb): 
     empleadoNombre: reg.empleado_nombre,
     area: reg.area,
     firmaBase64: reg.firma_base64 || reg.firma_url || "",
-    items: matsBase,
+    items: matsBaseUnicos,
+  });
+
+  const win = window.open("", "_blank", "width=880,height=1040");
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+
+  const lanzarPrint = () => {
+    const imgs = Array.from(win.document.images || []);
+    if (imgs.length === 0) {
+      window.setTimeout(() => {
+        win.focus();
+        win.print();
+      }, 120);
+      return;
+    }
+    void Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            if (img.complete) return resolve();
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+            window.setTimeout(resolve, 2000);
+          })
+      )
+    ).then(() => {
+      window.setTimeout(() => {
+        win.focus();
+        win.print();
+      }, 150);
+    });
+  };
+
+  if (win.document.readyState === "complete") {
+    lanzarPrint();
+  } else {
+    win.addEventListener("load", lanzarPrint, { once: true });
+  }
+}
+
+export interface AuditoriaResponsivaDb {
+  id: number;
+  folio: string;
+  codigo: string;
+  accion: string;
+  empleado_id: string;
+  empleado_nombre: string;
+  detalle: string;
+  actor_user_id: string;
+  actor_email: string | null;
+  creado_en: string;
+}
+
+export async function agregarCoResponsableRpc(params: {
+  folio: string;
+  codigo: string;
+  descripcionItem: string;
+  empleadoId: string;
+  empleadoNombre: string;
+  firmaBase64: string;
+  momentoFirma?: string;
+  fechaTexto?: string;
+  actorUserId: string;
+  actorEmail: string | null;
+}): Promise<void> {
+  const { error } = await supabase.rpc("rpc_agregar_coresponsable_responsiva", {
+    p_folio: params.folio,
+    p_codigo: params.codigo,
+    p_descripcion_item: params.descripcionItem,
+    p_empleado_id: params.empleadoId,
+    p_empleado_nombre: params.empleadoNombre,
+    p_firma_base64: params.firmaBase64,
+    p_momento_firma: params.momentoFirma || "Firma Posterior",
+    p_fecha_texto: params.fechaTexto || new Date().toLocaleString("es-MX"),
+    p_actor_user_id: params.actorUserId,
+    p_actor_email: params.actorEmail || "",
+  });
+
+  if (error) {
+    throw new Error(error.message || "No se pudo agregar el co-responsable");
+  }
+}
+
+export async function eliminarCoResponsableRpc(params: {
+  coResponsableId: number;
+  motivo?: string;
+  actorUserId: string;
+  actorEmail: string | null;
+}): Promise<void> {
+  const { error } = await supabase.rpc("rpc_eliminar_coresponsable_responsiva", {
+    p_coresponsable_id: params.coResponsableId,
+    p_motivo: params.motivo || "Corrección de número/asignación",
+    p_actor_user_id: params.actorUserId,
+    p_actor_email: params.actorEmail || "",
+  });
+
+  if (error) {
+    throw new Error(error.message || "No se pudo eliminar el co-responsable");
+  }
+}
+
+export async function listarAuditoriaPorFolio(folio: string): Promise<AuditoriaResponsivaDb[]> {
+  const limpio = folio.trim().toUpperCase();
+  if (!limpio) return [];
+  const { data, error } = await supabase
+    .from("responsiva_auditoria")
+    .select("*")
+    .ilike("folio", escapeLike(limpio))
+    .order("id", { ascending: false })
+    .limit(50);
+  if (error || !Array.isArray(data)) return [];
+  return data as AuditoriaResponsivaDb[];
+}
+
+export async function imprimirCartaCompletaDesdeSupabase(
+  regBase: RegistroResponsivaDb,
+  todosLosRegistrosFolio: RegistroResponsivaDb[],
+  soloEstaLinea = false
+): Promise<void> {
+  const coRespDb = await listarCoResponsablesPorFolio(regBase.folio);
+
+  const grupoCompleto =
+    todosLosRegistrosFolio.length > 0
+      ? todosLosRegistrosFolio
+      : await listarRegistrosPorFolio(regBase.folio);
+  const origen = soloEstaLinea ? [regBase] : grupoCompleto;
+  const matsAcumulados: MaterialFormItem[] = [];
+
+  for (const r of origen) {
+    if (Array.isArray(r.materiales) && r.materiales.length > 0) {
+      for (const m of r.materiales) {
+        matsAcumulados.push({
+          cant: Number(m.cant) || 1,
+          cod: String(m.cod || "").toUpperCase(),
+          desc: String(m.desc || "").toUpperCase(),
+          obs: String(m.obs || "").toUpperCase(),
+          responsables: Array.isArray(m.responsables) ? [...m.responsables] : [],
+        });
+      }
+    } else {
+      matsAcumulados.push({
+        cant: Number(r.cantidad) || 1,
+        cod: String(r.codigo || "").toUpperCase(),
+        desc: String(r.descripcion || "").toUpperCase(),
+        obs: String(r.observaciones || "").toUpperCase(),
+        responsables: [],
+      });
+    }
+  }
+
+  for (const co of coRespDb) {
+    const codCo = String(co.codigo || "").trim().toUpperCase();
+    const target = matsAcumulados.find((m) => m.cod === codCo) || matsAcumulados[0];
+    if (target) {
+      const existe = target.responsables.some(
+        (itemCo) =>
+          String(itemCo.id).toUpperCase() === String(co.empleado_id).toUpperCase() &&
+          String(itemCo.nombre).toUpperCase() === String(co.empleado_nombre).toUpperCase()
+      );
+      if (!existe) {
+        target.responsables.push({
+          id: co.empleado_id,
+          nombre: co.empleado_nombre,
+          firmaBase64: co.firma_base64 || co.firma_url || "",
+        });
+      }
+    }
+  }
+
+
+  const vistosItem = new Set<string>();
+  const itemsUnicos: MaterialFormItem[] = matsAcumulados.filter((m: MaterialFormItem) => {
+    const clave = `${Number(m.cant) || 1}::${String(m.cod || "").trim().toUpperCase()}::${String(m.desc || "").trim().toUpperCase()}::${String(m.obs || "").trim().toUpperCase()}`;
+    if (vistosItem.has(clave)) return false;
+    vistosItem.add(clave);
+    return true;
+  });
+  const firmaPrincipal =
+    grupoCompleto.find((x) => Boolean(x.firma_base64 || x.firma_url))?.firma_base64 ||
+    grupoCompleto.find((x) => Boolean(x.firma_base64 || x.firma_url))?.firma_url ||
+    regBase.firma_base64 ||
+    regBase.firma_url ||
+    "";
+
+  const html = await construirHtmlResponsiva({
+    folio: regBase.folio,
+    fechaTexto:
+      regBase.fecha_registro ||
+      (regBase.creado_en ? new Date(regBase.creado_en).toLocaleDateString("es-MX") : ""),
+    empleadoId: regBase.empleado_id,
+    empleadoNombre: regBase.empleado_nombre,
+    area: regBase.area,
+    firmaBase64: firmaPrincipal,
+    items: itemsUnicos,
   });
 
   const win = window.open("", "_blank", "width=880,height=1040");
