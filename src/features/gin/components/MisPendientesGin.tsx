@@ -51,6 +51,7 @@ export function MisPendientesGin() {
   const [nuevoCompradorUid, setNuevoCompradorUid] = useState("");
   const [notaReasignacion, setNotaReasignacion] = useState("");
   const [guardandoReasignar, setGuardandoReasignar] = useState(false);
+  const [reenviandoPen, setReenviandoPen] = useState<string | null>(null);
 
   // Modal Edición (CRUD Update)
   const [seleccionadoEditar, setSeleccionadoEditar] = useState<GinPendienteAgrupado | null>(null);
@@ -162,7 +163,8 @@ export function MisPendientesGin() {
       });
 
       // Notificar por correo al nuevo comprador
-      if (!destino.email?.trim()) {
+      const correoNuevo = destino.email?.trim() || "";
+      if (!correoNuevo) {
         toast.warning(
           `${seleccionadoReasignar.pen} reasignado a ${destino.nombre}, pero no tiene correo registrado.`
         );
@@ -176,7 +178,7 @@ export function MisPendientesGin() {
             invoiceReceivedDate: seleccionadoReasignar.fecha_factura || "",
             reason: seleccionadoReasignar.motivo,
             buyerName: destino.nombre,
-            buyerEmail: destino.email.trim(),
+            buyerEmail: correoNuevo,
             reportedBy: usuario?.nombre || "Sistema",
             comentarios: `Reasignado por ${usuario?.nombre || "usuario"}. ${notaReasignacion.trim()}`,
             items: seleccionadoReasignar.partidas.map((pt) => ({
@@ -189,6 +191,7 @@ export function MisPendientesGin() {
             facturaUrls: seleccionadoReasignar.foto_factura_urls,
             materialUrls: seleccionadoReasignar.imagen_material_urls,
           });
+          toast.success(`Correo de reasignación enviado a ${correoNuevo}`);
         } catch (mailErr) {
           const msg = (mailErr as Error).message || "Error desconocido al enviar correo";
           console.error("Error enviando correo de reasignación GIN:", mailErr);
@@ -265,6 +268,54 @@ export function MisPendientesGin() {
       });
     } catch (e) {
       toast.error("Error generando etiqueta: " + (e as Error).message);
+    }
+  };
+
+  const handleReenviarCorreo = async (p: GinPendienteAgrupado) => {
+    const compradorCatalogo = p.comprador_uid
+      ? listaCompradores.find((c) => c.uid === p.comprador_uid)
+      : listaCompradores.find(
+          (c) => c.nombre.trim().toLowerCase() === p.comprador_nombre.trim().toLowerCase()
+        );
+    const correoDestino = (compradorCatalogo?.email || p.comprador_email || "").trim();
+
+    if (!correoDestino) {
+      toast.warning(
+        `El comprador ${p.comprador_nombre} no tiene correo registrado para ${p.pen}.`
+      );
+      return;
+    }
+
+    setReenviandoPen(p.pen);
+    try {
+      await apiGin("sendGINNotificationEmail", {
+        folio: p.pen,
+        poNumber: p.po,
+        vendorName: p.proveedor,
+        invoice: p.factura,
+        invoiceReceivedDate: p.fecha_factura || "",
+        reason: p.motivo,
+        buyerName: p.comprador_nombre,
+        buyerEmail: correoDestino,
+        reportedBy: usuario?.nombre || "Sistema",
+        comentarios: `Reenvío manual por ${usuario?.nombre || "usuario"}. ${p.comentarios_almacen || ""}`.trim(),
+        items: p.partidas.map((pt) => ({
+          ITEM_CODE: pt.codigo,
+          DESCRIPTION: pt.descripcion_material,
+          QUANTITY: String(pt.cantidad),
+          UBICACION: pt.ubicacion,
+          COMENTARIOS: pt.comentarios_especificos,
+        })),
+        facturaUrls: p.foto_factura_urls,
+        materialUrls: p.imagen_material_urls,
+      });
+      toast.success(`Correo reenviado a ${correoDestino} (${p.pen})`);
+    } catch (mailErr) {
+      const msg = (mailErr as Error).message || "Error desconocido al reenviar correo";
+      console.error("Error reenviando correo GIN:", mailErr);
+      toast.error(`No se pudo reenviar el correo de ${p.pen}: ${msg}`);
+    } finally {
+      setReenviandoPen(null);
     }
   };
 
@@ -388,6 +439,16 @@ export function MisPendientesGin() {
                     title="Reimprimir etiqueta provisional GIN"
                   >
                     <Printer className="w-3.5 h-3.5" /> Etiqueta
+                  </button>
+
+                  <button
+                    onClick={() => handleReenviarCorreo(p)}
+                    disabled={reenviandoPen === p.pen}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-bold disabled:opacity-50"
+                    title="Reenviar correo de notificación al comprador"
+                  >
+                    <RefreshCw className={"w-3.5 h-3.5 " + (reenviandoPen === p.pen ? "animate-spin" : "")} />
+                    {reenviandoPen === p.pen ? "Enviando…" : "Reenviar correo"}
                   </button>
 
                   <button

@@ -241,7 +241,8 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
         .join(",");
 
       // 4. Enviar correo vía Edge Function / Apps Script
-      if (!compradorSeleccionado.email?.trim()) {
+      const correoDestino = compradorSeleccionado.email?.trim() || "";
+      if (!correoDestino) {
         toast.warning(
           `Pendiente ${penGenerado} guardado, pero ${compradorSeleccionado.nombre} no tiene correo registrado.`
         );
@@ -255,7 +256,7 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
             invoiceReceivedDate: fecha,
             reason,
             buyerName: compradorSeleccionado.nombre,
-            buyerEmail: compradorSeleccionado.email.trim(),
+            buyerEmail: correoDestino,
             ccEmails: ccParts,
             reportedBy: reporterActual,
             comentarios: comments.trim(),
@@ -263,6 +264,7 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
             facturaUrls,
             materialUrls,
           });
+          toast.success(`Correo enviado a ${correoDestino} (${penGenerado})`);
         } catch (mailErr) {
           const msg = (mailErr as Error).message || "Error desconocido al enviar correo";
           console.error("Error enviando correo GIN:", mailErr);
