@@ -33,6 +33,15 @@ export interface CambiosHistorialSupabase {
   rgp?: string;
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function normalizarUuidSeguro(valor?: string | null): string | null {
+  const limpio = (valor ?? "").toString().trim();
+  if (!limpio) return null;
+  return UUID_REGEX.test(limpio) ? limpio : null;
+}
+
 export function generarEntryIdEntradas(indice = 0): string {
   const stamp = Date.now();
   const suffix = Math.floor(10 + Math.random() * 89);
@@ -57,7 +66,7 @@ export async function guardarEntradasEnSupabase(
   if (!rows.length) return { success: true, sheetIds: [] };
 
   const usuarioActual = useAuthStore.getState().usuario;
-  const uidUsuario = usuarioActual?.uid ? String(usuarioActual.uid).trim() : "";
+  const uidValido = normalizarUuidSeguro(usuarioActual?.uid);
 
   const fechaHoy = formatoFechaTampicoISO();
   const sheetIds: string[] = [];
@@ -74,7 +83,7 @@ export async function guardarEntradasEnSupabase(
       .toUpperCase();
 
     return {
-      user_id: uidUsuario || null,
+      user_id: uidValido,
       sheet_id: entryId,
       Fecha: fechaHoy,
       PR: (r.pr || "").toString().trim().toUpperCase(),
