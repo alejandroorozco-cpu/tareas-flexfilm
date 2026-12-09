@@ -240,26 +240,34 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
         .filter(Boolean)
         .join(",");
 
-      // 4. Enviar correo vía Apps Script
-      try {
-        await apiGin("sendGINNotificationEmail", {
-          folio: penGenerado,
-          poNumber: poInput.trim(),
-          vendorName: vendor.trim(),
-          invoice: invoice.trim(),
-          invoiceReceivedDate: fecha,
-          reason,
-          buyerName: compradorSeleccionado.nombre,
-          buyerEmail: compradorSeleccionado.email || "",
-          ccEmails: ccParts,
-          reportedBy: reporterActual,
-          comentarios: comments.trim(),
-          items: itemsSel,
-          facturaUrls,
-          materialUrls,
-        });
-      } catch (mailErr) {
-        console.warn("Pendiente guardado en Supabase, pero falló notificación GAS:", mailErr);
+      // 4. Enviar correo vía Edge Function / Apps Script
+      if (!compradorSeleccionado.email?.trim()) {
+        toast.warning(
+          `Pendiente ${penGenerado} guardado, pero ${compradorSeleccionado.nombre} no tiene correo registrado.`
+        );
+      } else {
+        try {
+          await apiGin("sendGINNotificationEmail", {
+            folio: penGenerado,
+            poNumber: poInput.trim(),
+            vendorName: vendor.trim(),
+            invoice: invoice.trim(),
+            invoiceReceivedDate: fecha,
+            reason,
+            buyerName: compradorSeleccionado.nombre,
+            buyerEmail: compradorSeleccionado.email.trim(),
+            ccEmails: ccParts,
+            reportedBy: reporterActual,
+            comentarios: comments.trim(),
+            items: itemsSel,
+            facturaUrls,
+            materialUrls,
+          });
+        } catch (mailErr) {
+          const msg = (mailErr as Error).message || "Error desconocido al enviar correo";
+          console.error("Error enviando correo GIN:", mailErr);
+          toast.error(`Pendiente ${penGenerado} guardado, pero falló el correo: ${msg}`);
+        }
       }
 
       setSuccessId(penGenerado);

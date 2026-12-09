@@ -162,30 +162,38 @@ export function MisPendientesGin() {
       });
 
       // Notificar por correo al nuevo comprador
-      try {
-        await apiGin("sendGINNotificationEmail", {
-          folio: seleccionadoReasignar.pen,
-          poNumber: seleccionadoReasignar.po,
-          vendorName: seleccionadoReasignar.proveedor,
-          invoice: seleccionadoReasignar.factura,
-          invoiceReceivedDate: seleccionadoReasignar.fecha_factura || "",
-          reason: seleccionadoReasignar.motivo,
-          buyerName: destino.nombre,
-          buyerEmail: destino.email || "",
-          reportedBy: usuario?.nombre || "Sistema",
-          comentarios: `Reasignado por ${usuario?.nombre || "usuario"}. ${notaReasignacion.trim()}`,
-          items: seleccionadoReasignar.partidas.map((pt) => ({
-            ITEM_CODE: pt.codigo,
-            DESCRIPTION: pt.descripcion_material,
-            QUANTITY: String(pt.cantidad),
-            UBICACION: pt.ubicacion,
-            COMENTARIOS: pt.comentarios_especificos,
-          })),
-          facturaUrls: seleccionadoReasignar.foto_factura_urls,
-          materialUrls: seleccionadoReasignar.imagen_material_urls,
-        });
-      } catch {
-        // No bloquear si el correo falla
+      if (!destino.email?.trim()) {
+        toast.warning(
+          `${seleccionadoReasignar.pen} reasignado a ${destino.nombre}, pero no tiene correo registrado.`
+        );
+      } else {
+        try {
+          await apiGin("sendGINNotificationEmail", {
+            folio: seleccionadoReasignar.pen,
+            poNumber: seleccionadoReasignar.po,
+            vendorName: seleccionadoReasignar.proveedor,
+            invoice: seleccionadoReasignar.factura,
+            invoiceReceivedDate: seleccionadoReasignar.fecha_factura || "",
+            reason: seleccionadoReasignar.motivo,
+            buyerName: destino.nombre,
+            buyerEmail: destino.email.trim(),
+            reportedBy: usuario?.nombre || "Sistema",
+            comentarios: `Reasignado por ${usuario?.nombre || "usuario"}. ${notaReasignacion.trim()}`,
+            items: seleccionadoReasignar.partidas.map((pt) => ({
+              ITEM_CODE: pt.codigo,
+              DESCRIPTION: pt.descripcion_material,
+              QUANTITY: String(pt.cantidad),
+              UBICACION: pt.ubicacion,
+              COMENTARIOS: pt.comentarios_especificos,
+            })),
+            facturaUrls: seleccionadoReasignar.foto_factura_urls,
+            materialUrls: seleccionadoReasignar.imagen_material_urls,
+          });
+        } catch (mailErr) {
+          const msg = (mailErr as Error).message || "Error desconocido al enviar correo";
+          console.error("Error enviando correo de reasignación GIN:", mailErr);
+          toast.error(`Reasignado, pero falló el envío de correo: ${msg}`);
+        }
       }
 
       toast.success(`${seleccionadoReasignar.pen} reasignado a ${destino.nombre}`);
