@@ -191,7 +191,7 @@ export function MisPendientesGin() {
             facturaUrls: seleccionadoReasignar.foto_factura_urls,
             materialUrls: seleccionadoReasignar.imagen_material_urls,
           });
-          toast.success(`Correo de reasignación enviado a ${correoNuevo}`);
+          toast.success(`Solicitud de correo de reasignación enviada a ${correoNuevo} (verifica bandeja/logs)`);
         } catch (mailErr) {
           const msg = (mailErr as Error).message || "Error desconocido al enviar correo";
           console.error("Error enviando correo de reasignación GIN:", mailErr);
@@ -309,7 +309,7 @@ export function MisPendientesGin() {
         facturaUrls: p.foto_factura_urls,
         materialUrls: p.imagen_material_urls,
       });
-      toast.success(`Correo reenviado a ${correoDestino} (${p.pen})`);
+      toast.success(`Solicitud de reenvío enviada a ${correoDestino} (${p.pen}); verifica recepción o logs`);
     } catch (mailErr) {
       const msg = (mailErr as Error).message || "Error desconocido al reenviar correo";
       console.error("Error reenviando correo GIN:", mailErr);

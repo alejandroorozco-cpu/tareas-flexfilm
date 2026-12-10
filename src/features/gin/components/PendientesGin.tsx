@@ -264,7 +264,7 @@ export function PendientesGin({ onRegistrado }: { onRegistrado?: () => void }) {
             facturaUrls,
             materialUrls,
           });
-          toast.success(`Correo enviado a ${correoDestino} (${penGenerado})`);
+          toast.success(`Solicitud de correo enviada a ${correoDestino} (${penGenerado}); verifica recepción o logs`);
         } catch (mailErr) {
           const msg = (mailErr as Error).message || "Error desconocido al enviar correo";
           console.error("Error enviando correo GIN:", mailErr);
